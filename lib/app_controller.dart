@@ -90,6 +90,7 @@ class LumareelController extends ChangeNotifier {
   String? _lastClipboardText;
   String? _dismissedClipboardUrl;
   bool _clipboardPolling = false;
+  final Set<String> _previewInFlight = {};
 
   List<String>? _playQueue;
   int _queueIndex = 0;
@@ -699,6 +700,43 @@ class LumareelController extends ChangeNotifier {
     final s = total % 60;
     String two(int n) => n.toString().padLeft(2, '0');
     return h > 0 ? '${two(h)}:${two(m)}:${two(s)}' : '${two(m)}:${two(s)}';
+  }
+
+  /// Returns a cached 240px JPEG preview for [seconds], generating it with
+  /// ffmpeg on first request. Returns null while a frame is being generated or
+  /// when ffmpeg is unavailable.
+  Future<String?> previewFrameAt(int seconds) async {
+    final media = current;
+    if (media == null) return null;
+    final ffmpeg = await YtDlpService.ffmpegPath();
+    if (ffmpeg == null) return null;
+    final maxSec = math.max(0, duration.inSeconds);
+    final sec = seconds.clamp(0, maxSec);
+    final support = await getApplicationSupportDirectory();
+    final dir = Directory(p.join(support.path, 'previews', media.path.hashCode.abs().toString()));
+    if (!await dir.exists()) await dir.create(recursive: true);
+    final target = p.join(dir.path, 'frame_$sec.jpg');
+    if (await File(target).exists()) return target;
+    final key = '${media.path}|$sec';
+    if (_previewInFlight.contains(key)) return null;
+    _previewInFlight.add(key);
+    try {
+      final result = await Process.run(ffmpeg, [
+        '-hide_banner', '-loglevel', 'error', '-y',
+        '-ss', '$sec',
+        '-i', media.path,
+        '-frames:v', '1',
+        '-vf', 'scale=240:-2',
+        '-q:v', '5',
+        target,
+      ]).timeout(const Duration(seconds: 25));
+      if (result.exitCode == 0 && await File(target).exists()) return target;
+    } catch (_) {
+      // A transient ffmpeg failure just means no preview this time.
+    } finally {
+      _previewInFlight.remove(key);
+    }
+    return null;
   }
 
   Future<void> playNextInQueue() async {

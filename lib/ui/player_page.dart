@@ -1,5 +1,7 @@
 // ignore_for_file: deprecated_member_use
 
+import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -480,7 +482,6 @@ class _PlayerControls extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = controller;
     final totalMs = c.duration.inMilliseconds;
-    final progress = dragValue ?? c.progress;
     final shownPosition = dragValue != null && totalMs > 0
         ? Duration(milliseconds: (totalMs * dragValue!).round())
         : c.position;
@@ -505,24 +506,11 @@ class _PlayerControls extends StatelessWidget {
                 child: Text(formatClock(shownPosition), style: const TextStyle(fontSize: 10.5, color: Color(0xD9FFFFFF), fontFeatures: [FontFeature.tabularFigures()])),
               ),
               Expanded(
-                child: SliderTheme(
-                  data: SliderTheme.of(context).copyWith(
-                    trackHeight: 3.5,
-                    activeTrackColor: LColors.lime,
-                    inactiveTrackColor: const Color(0x3DFFFFFF),
-                    thumbColor: LColors.lime,
-                    overlayColor: LColors.lime.withValues(alpha: 0.12),
-                    thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6, elevation: 0, pressedElevation: 0),
-                    overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
-                  ),
-                  child: Slider(
-                    value: progress.clamp(0.0, 1.0),
-                    min: 0,
-                    max: 1,
-                    onChanged: totalMs > 0 ? onDragChanged : null,
-                    onChangeStart: totalMs > 0 ? (_) {} : null,
-                    onChangeEnd: totalMs > 0 ? onDragEnd : null,
-                  ),
+                child: _TimelineScrubber(
+                  controller: c,
+                  dragValue: dragValue,
+                  onChanged: onDragChanged,
+                  onChangeEnd: onDragEnd,
                 ),
               ),
               SizedBox(
@@ -998,6 +986,248 @@ class _MetaRow extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Custom timeline with hover frame preview, click-to-seek and drag scrubbing.
+/// Built on LayoutBuilder + MouseRegion so the pointer location can be mapped
+/// to a timestamp; frames are generated lazily by the controller via ffmpeg.
+class _TimelineScrubber extends StatefulWidget {
+  const _TimelineScrubber({
+    required this.controller,
+    required this.dragValue,
+    required this.onChanged,
+    required this.onChangeEnd,
+  });
+
+  final LumareelController controller;
+  final double? dragValue;
+  final ValueChanged<double> onChanged;
+  final ValueChanged<double> onChangeEnd;
+
+  @override
+  State<_TimelineScrubber> createState() => _TimelineScrubberState();
+}
+
+class _TimelineScrubberState extends State<_TimelineScrubber> {
+  double? _hoverRatio;
+  int? _hoverSeconds;
+  String? _previewPath;
+  bool _loading = false;
+  double? _dragRatio;
+  Timer? _debounce;
+  int _token = 0;
+  final Map<int, String> _cache = {};
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  void _onHover(double dx, double width) {
+    if (width <= 0) return;
+    final total = widget.controller.duration.inMilliseconds;
+    if (total <= 0) return;
+    final ratio = (dx / width).clamp(0.0, 1.0);
+    final seconds = (ratio * total / 1000).floor().clamp(0, widget.controller.duration.inSeconds);
+    if (_hoverSeconds == seconds && _hoverRatio != null) {
+      setState(() => _hoverRatio = ratio);
+      return;
+    }
+    _debounce?.cancel();
+    final token = ++_token;
+    final cached = _cache[seconds];
+    setState(() {
+      _hoverRatio = ratio;
+      _hoverSeconds = seconds;
+      _previewPath = cached;
+      _loading = cached == null;
+    });
+    if (cached != null) return;
+    _debounce = Timer(const Duration(milliseconds: 90), () async {
+      final path = await widget.controller.previewFrameAt(seconds);
+      if (!mounted || token != _token) return;
+      if (path != null) _cache[seconds] = path;
+      setState(() {
+        _previewPath = path;
+        _loading = false;
+      });
+    });
+  }
+
+  void _clearHover() {
+    _debounce?.cancel();
+    _token++;
+    if (_hoverRatio == null && _hoverSeconds == null) return;
+    setState(() {
+      _hoverRatio = null;
+      _hoverSeconds = null;
+      _previewPath = null;
+      _loading = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    final total = c.duration.inMilliseconds;
+    final ratio = (widget.dragValue ?? (total > 0 ? c.progress : 0.0)).clamp(0.0, 1.0);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final x = ratio * width;
+        final previewLeft = (((_hoverRatio ?? 0.0) * width) - 88).clamp(0.0, math.max(0.0, width - 176)).toDouble();
+        return MouseRegion(
+          cursor: total > 0 ? SystemMouseCursors.click : SystemMouseCursors.basic,
+          onHover: (event) => _onHover(event.localPosition.dx, width),
+          onExit: (_) => _clearHover(),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: total > 0 ? (details) => widget.onChangeEnd((details.localPosition.dx / width).clamp(0.0, 1.0)) : null,
+            onHorizontalDragStart: total > 0
+                ? (details) {
+                    final r = (details.localPosition.dx / width).clamp(0.0, 1.0);
+                    _dragRatio = r;
+                    widget.onChanged(r);
+                  }
+                : null,
+            onHorizontalDragUpdate: total > 0
+                ? (details) {
+                    final r = (details.localPosition.dx / width).clamp(0.0, 1.0);
+                    _dragRatio = r;
+                    widget.onChanged(r);
+                  }
+                : null,
+            onHorizontalDragEnd: total > 0
+                ? (_) {
+                    widget.onChangeEnd(_dragRatio ?? ratio);
+                    _dragRatio = null;
+                  }
+                : null,
+            child: SizedBox(
+              height: 22,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 9,
+                    height: 4,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(color: const Color(0x3DFFFFFF), borderRadius: BorderRadius.circular(99)),
+                    ),
+                  ),
+                  Positioned(
+                    left: 0,
+                    width: x,
+                    top: 9,
+                    height: 4,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: LColors.lime,
+                        borderRadius: BorderRadius.circular(99),
+                        boxShadow: const [BoxShadow(color: Color(0x66D4FF6A), blurRadius: 10)],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: (x - 6).clamp(0.0, math.max(0.0, width - 12)),
+                    top: 5,
+                    width: 12,
+                    height: 12,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: LColors.lime,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: const Color(0x33000000)),
+                        boxShadow: const [BoxShadow(color: Color(0x44D4FF6A), blurRadius: 8)],
+                      ),
+                    ),
+                  ),
+                  if (_hoverRatio != null && _hoverSeconds != null)
+                    Positioned(
+                      left: previewLeft,
+                      bottom: 28,
+                      child: _HoverFramePreview(
+                        time: _hoverSeconds!,
+                        path: _previewPath,
+                        loading: _loading,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _HoverFramePreview extends StatelessWidget {
+  const _HoverFramePreview({required this.time, required this.path, required this.loading});
+
+  final int time;
+  final String? path;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = (time ~/ 60).toString().padLeft(2, '0');
+    final s = (time % 60).toString().padLeft(2, '0');
+    return Container(
+      width: 176,
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: const Color(0xF0101614),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: LColors.lineStrong),
+        boxShadow: const [BoxShadow(color: Color(0x99000000), blurRadius: 22, offset: Offset(0, 8))],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: SizedBox(
+              width: 168,
+              height: 94,
+              child: path != null
+                  ? Image.file(
+                      File(path!),
+                      fit: BoxFit.cover,
+                      gaplessPlayback: true,
+                      errorBuilder: (_, _, _) => const ColoredBox(
+                        color: Color(0xFF101816),
+                        child: Center(child: Icon(Icons.hide_image_outlined, size: 22, color: LColors.muted2)),
+                      ),
+                    )
+                  : ColoredBox(
+                      color: const Color(0xFF101816),
+                      child: Center(
+                        child: loading
+                            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFD8D1B8)))
+                            : const Icon(Icons.hide_image_outlined, size: 22, color: LColors.muted2),
+                      ),
+                    ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: Row(
+              children: [
+                Text('$m:$s', style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w600, color: Color(0xFFE8E2D0), fontFeatures: [FontFeature.tabularFigures()])),
+                const Spacer(),
+                Text(path != null ? '帧预览' : loading ? '加载中…' : '暂无预览', style: const TextStyle(fontSize: 8, color: LColors.muted2)),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
