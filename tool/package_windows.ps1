@@ -1,17 +1,20 @@
-# Builds the portable Windows package for Lumareel.
+# Builds the Windows packages for Lumareel: portable ZIP and Inno Setup installer.
 #
 # Usage (from the repository root):
-#   pwsh -File tool\package_windows.ps1                 # build + stage + zip
+#   pwsh -File tool\package_windows.ps1                 # build + stage + installer + zip
 #   pwsh -File tool\package_windows.ps1 -SkipBuild      # reuse existing Release build
 #   pwsh -File tool\package_windows.ps1 -IncludeTools   # also bundle local AppData tools (personal use only)
+#   pwsh -File tool\package_windows.ps1 -NoInstaller    # skip Inno Setup compilation
 #
 # Output:
 #   build\package\Lumareel-<version>-windows-x64\   (staged folder)
 #   dist\Lumareel-<version>-windows-x64-portable.zip
+#   dist\Lumareel-<version>-windows-x64-setup.exe   (when ISCC.exe / Inno Setup 6 is available)
 param(
   [switch]$SkipBuild,
   [switch]$IncludeTools,
-  [switch]$NoZip
+  [switch]$NoZip,
+  [switch]$NoInstaller
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -74,10 +77,40 @@ if ($IncludeTools) {
   }
 }
 
-# 4. Portable ZIP (zip root contains the Lumareel-... folder).
+# 4. Inno Setup installer (uses ISCC.exe from PATH or the default per-user install).
+$dist = Join-Path $root 'dist'
+$installer = $null
+if (-not $NoInstaller) {
+  $iscc = $null
+  $isccCmd = Get-Command iscc.exe -ErrorAction SilentlyContinue
+  if ($isccCmd) { $iscc = $isccCmd.Source }
+  if (-not $iscc) {
+    $candidates = @(
+      (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'),
+      'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+      'C:\Program Files\Inno Setup 6\ISCC.exe'
+    )
+    foreach ($candidate in $candidates) {
+      if (Test-Path -LiteralPath $candidate) { $iscc = $candidate; break }
+    }
+  }
+  if ($iscc) {
+    New-Item -ItemType Directory -Path $dist -Force | Out-Null
+    $iss = Join-Path $root 'tool\lumareel_installer.iss'
+    & $iscc "/DAppVersion=$version" "/DAppBuild=$build" "/DStageDir=$stage" "/DOutputDir=$dist" $iss
+    if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed' }
+    $installer = Join-Path $dist "Lumareel-$version-windows-x64-setup.exe"
+    if (-not (Test-Path -LiteralPath $installer)) { throw "Installer was not produced: $installer" }
+    $installerMB = [math]::Round((Get-Item -LiteralPath $installer).Length / 1MB, 1)
+    Write-Host "Installer: $installer ($installerMB MB)"
+  } else {
+    Write-Warning 'ISCC.exe (Inno Setup 6) was not found; skipped installer build. Pass -NoInstaller to silence this.'
+  }
+}
+
+# 5. Portable ZIP (zip root contains the Lumareel-... folder).
 $zip = $null
 if (-not $NoZip) {
-  $dist = Join-Path $root 'dist'
   New-Item -ItemType Directory -Path $dist -Force | Out-Null
   $zip = Join-Path $dist "$name-portable.zip"
   if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }

@@ -1,4 +1,4 @@
-Lumareel 0.14.0 — Windows x64 便携版
+Lumareel 0.15.0 — Windows x64 安装版 / 便携版
 ====================================
 
 Lumareel 是一个本地优先的桌面视频播放器：本地/在线播放、字幕叠加与同目录字幕、
@@ -7,8 +7,9 @@ Lumareel 是一个本地优先的桌面视频播放器：本地/在线播放、�
 
 启动
 ----
-1. 直接双击 lumareel.exe 即可使用（便携模式）。
-2. 也可以右键 Install-Lumareel.ps1，选择“使用 PowerShell 运行”，或在 PowerShell 中执行：
+1. 如果使用安装程序（Lumareel-0.15.0-windows-x64-setup.exe）：双击运行，按向导完成安装；默认按当前用户安装到 %LOCALAPPDATA%\Programs\Lumareel，并创建开始菜单快捷方式（桌面快捷方式可在安装向导中勾选）。可在 Windows「设置 → 应用」或开始菜单卸载；卸载不会删除你的媒体库、设置、截图、录制与下载文件。
+2. 便携版：直接双击 lumareel.exe 即可使用。
+3. 也可以右键 Install-Lumareel.ps1，选择“使用 PowerShell 运行”，或在 PowerShell 中执行：
    powershell -ExecutionPolicy Bypass -File .\Install-Lumareel.ps1
    它会把应用复制到 %LOCALAPPDATA%\Programs\Lumareel 并创建开始菜单/桌面快捷方式。
    不想创建桌面快捷方式可加 -NoDesktopShortcut；不想手动双击可加 -Launch。
@@ -72,7 +73,7 @@ Lumareel 是一个本地优先的桌面视频播放器：本地/在线播放、�
 ----------
 - 中性炭黑/深灰配色，品牌青柠只用于主操作与少量强调。
 - 内置 Noto Sans SC 字体（SIL Open Font License 1.1，见 OFL-NotoSansSC.txt）。
-- 版本信息：0.14.0+14。
+- 版本信息：0.15.0+15。
 
 许可证与安全提示
 ----------------
