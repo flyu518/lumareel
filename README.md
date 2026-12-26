@@ -46,6 +46,11 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
   - 截图通过 ffmpeg 截取当前播放位置，PNG 保存到「文档 / Lumareel / Screenshots」
   - 片头片尾按媒体持久化到 SQLite；可自动跳过片头/片尾；用当前播放时间填入
   - A-B 循环：设 A 点 / 设 B 点 / 清除；循环优先于自动跳过
+- [x] **第七阶段（剪贴板与快速打开）**
+  - 应用运行时监听剪贴板：检测到新的 http/https 链接，在右下角弹出「检测到视频链接」卡片
+  - 点击「在线播放」直接解析并播放；「忽略」后不重复提示；12 秒自动收起
+  - 标题栏「快速打开」按钮 / `Ctrl+Shift+Space` 打开输入弹窗，支持从剪贴板粘贴
+  - 剪贴板文字中提取首个 URL；只在本机识别，不保存剪贴板内容
 - [ ] 第四阶段：异步字幕工坊与能力提供方 / 可选组件包
 - [ ] 第五阶段：工具（截图 / 录屏 / A-B / 书签 / 片头片尾）、系统集成与打包
 - [ ] macOS 实机验证与打包
@@ -87,7 +92,7 @@ flutter analyze
 flutter test
 ```
 
-当前 19 项测试覆盖 SRT 解析、剧集文件名识别、SQLite 媒体/剧集/多列表/下载任务/字幕任务/片头片尾、数据库重开、yt-dlp 格式/进度解析、字幕格式化、Provider 接口，以及用真实 ffmpeg + 模拟 Provider 的完整字幕流水线。
+当前 20 项测试覆盖 SRT 解析、剧集文件名识别、SQLite 媒体/剧集/多列表/下载任务/字幕任务/片头片尾、数据库重开、yt-dlp 格式/进度解析、剪贴板 URL 提取、字幕格式化、Provider 接口，以及用真实 ffmpeg + 模拟 Provider 的完整字幕流水线。
 
 ## 当前限制
 
@@ -95,6 +100,7 @@ flutter test
 - 解析/下载需要本机 `yt-dlp.exe`；高画质自动合并需要 `ffmpeg.exe`。可通过 `tool\fetch_tools.ps1` 安装到应用数据目录的 `tools\`，或加入 PATH。
 - 本地识别需要把 `whisper-cli.exe`（whisper.cpp）与 `ggml-*.bin` 放到 `%APPDATA%\com.lumareel\lumareel\tools\`；云端翻译需设置 `LUMAREEL_OPENAI_API_KEY` / `LUMAREEL_OPENAI_BASE_URL` / `LUMAREEL_OPENAI_MODEL`。本轮尚未下载实际 Whisper 模型与未接入云端 ASR、模型包管理器。
 - 播放工具（截图/片头片尾/A-B）的代码与持久化均已接入；由于 CUA 授权未通过，尚未做界面点击级端到端验收。下一步：悬停帧预览、录制、剪贴板/全局快捷键、极简全屏与设置页完善。
+- 剪贴板监听与快速打开已接入应用内；目前是应用运行时轮询（非独立系统弹窗）、快捷键为应用内 `Ctrl+Shift+Space`，尚未接系统级全局热键；CUA 不可用所以未做弹窗点击验收。
 - 无边框窗口的边缘缩放、系统托盘、全局快捷键、录屏与图片预览尚未实现。
 - macOS 运行器已生成，但尚未在 Mac 上构建验证。
 - 许可证待定；正式打包前需确认 ffmpeg / libmpv / 模型的再分发要求。

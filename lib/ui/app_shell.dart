@@ -3,6 +3,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:window_manager/legacy.dart' as wm;
 
 import '../app_controller.dart';
@@ -12,6 +13,7 @@ import 'downloads_page.dart';
 import 'library_page.dart';
 import 'lists_page.dart';
 import 'player_page.dart';
+import 'quick_open.dart';
 import 'roadmap_pages.dart';
 import 'studio_page.dart';
 import 'widgets.dart';
@@ -47,37 +49,58 @@ class AppShell extends StatelessWidget {
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
-        return Scaffold(
-          backgroundColor: LColors.bg,
-          body: ColoredBox(
-            color: LColors.window,
-            child: Column(
-              children: [
-                _TitleBar(onClose: _closeApp),
-                Expanded(
-                  child: Row(
-                    children: [
-                      _Sidebar(controller: controller),
-                      Expanded(
-                        child: ColoredBox(
-                          color: LColors.bg,
-                          child: Column(
-                            children: [
-                              _PageHeader(controller: controller),
-                              Expanded(
-                                child: Padding(
-                                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 18),
-                                  child: _SectionBody(controller: controller),
+        return CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.space, control: true, shift: true): () => showQuickOpenDialog(context, controller),
+            const SingleActivator(LogicalKeyboardKey.space, meta: true, shift: true): () => showQuickOpenDialog(context, controller),
+          },
+          child: Focus(
+            autofocus: true,
+            child: Scaffold(
+              backgroundColor: LColors.bg,
+              body: Stack(
+                children: [
+                  Positioned.fill(
+                    child: ColoredBox(
+                      color: LColors.window,
+                      child: Column(
+                        children: [
+                          _TitleBar(onClose: _closeApp, onQuickOpen: () => showQuickOpenDialog(context, controller)),
+                          Expanded(
+                            child: Row(
+                              children: [
+                                _Sidebar(controller: controller),
+                                Expanded(
+                                  child: ColoredBox(
+                                    color: LColors.bg,
+                                    child: Column(
+                                      children: [
+                                        _PageHeader(controller: controller),
+                                        Expanded(
+                                          child: Padding(
+                                            padding: const EdgeInsets.fromLTRB(24, 0, 24, 18),
+                                            child: _SectionBody(controller: controller),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              ],
+                  if (controller.clipboardUrl != null)
+                    Positioned(
+                      right: 20,
+                      bottom: 20,
+                      child: _ClipboardSuggestionCard(controller: controller, url: controller.clipboardUrl!),
+                    ),
+                ],
+              ),
             ),
           ),
         );
@@ -87,9 +110,10 @@ class AppShell extends StatelessWidget {
 }
 
 class _TitleBar extends StatelessWidget {
-  const _TitleBar({required this.onClose});
+  const _TitleBar({required this.onClose, required this.onQuickOpen});
 
   final Future<void> Function() onClose;
+  final VoidCallback onQuickOpen;
 
   Future<void> _toggleMaximize() async {
     final isMaximized = await wm.windowManager.isMaximized();
@@ -143,18 +167,121 @@ class _TitleBar extends StatelessWidget {
               ),
             ),
           ),
-          const Row(
+          Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              SizedBox(width: 6),
-              Padding(padding: EdgeInsets.symmetric(horizontal: 6), child: _LocalStatus()),
-              SizedBox(width: 10),
+              const SizedBox(width: 6),
+              _QuickOpenButton(onTap: onQuickOpen),
+              const Padding(padding: EdgeInsets.symmetric(horizontal: 10), child: _LocalStatus()),
+              const SizedBox(width: 4),
             ],
           ),
           _WindowButton(icon: Icons.remove_rounded, tooltip: '最小化', onTap: () => wm.windowManager.minimize()),
           _WindowButton(icon: Icons.crop_square_rounded, tooltip: '最大化 / 还原', iconSize: 13, onTap: _toggleMaximize),
           _WindowButton(icon: Icons.close_rounded, tooltip: '关闭', iconSize: 17, isClose: true, onTap: onClose),
           const SizedBox(width: 4),
+        ],
+      ),
+    );
+  }
+}
+
+class _QuickOpenButton extends StatelessWidget {
+  const _QuickOpenButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: '快速打开链接 · Ctrl+Shift+Space',
+      child: Material(
+        color: const Color(0x0DFFFFFF),
+        borderRadius: BorderRadius.circular(8),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          hoverColor: const Color(0x14FFFFFF),
+          child: Container(
+            height: 28,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: LColors.line)),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.link_rounded, size: 14, color: LColors.lime),
+                SizedBox(width: 5),
+                Text('快速打开', style: TextStyle(fontSize: 10.5, color: LColors.text)),
+                SizedBox(width: 6),
+                Text('Ctrl+Shift+Space', style: TextStyle(fontSize: 8, color: LColors.muted2)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ClipboardSuggestionCard extends StatelessWidget {
+  const _ClipboardSuggestionCard({required this.controller, required this.url});
+
+  final LumareelController controller;
+  final String url;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 376,
+      padding: const EdgeInsets.fromLTRB(14, 12, 12, 11),
+      decoration: BoxDecoration(
+        color: const Color(0xF5111715),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: LColors.lime.withValues(alpha: 0.24)),
+        boxShadow: const [BoxShadow(color: Color(0xB3000000), blurRadius: 36, offset: Offset(0, 14))],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(color: LColors.limeSoft, borderRadius: BorderRadius.circular(9), border: Border.all(color: LColors.lime.withValues(alpha: 0.16))),
+                child: const Icon(Icons.link_rounded, size: 16, color: LColors.lime),
+              ),
+              const SizedBox(width: 9),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('检测到视频链接', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, letterSpacing: 1.1, color: LColors.lime)),
+                    SizedBox(height: 2),
+                    Text('复制后直接播放，不用再打开菜单粘贴', style: TextStyle(fontSize: 10, color: LColors.muted2)),
+                  ],
+                ),
+              ),
+              MiniIconButton(icon: Icons.close_rounded, tooltip: '忽略', onTap: controller.dismissClipboardSuggestion, size: 26, iconSize: 15),
+            ],
+          ),
+          const SizedBox(height: 9),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+            decoration: BoxDecoration(color: const Color(0x99050A08), borderRadius: BorderRadius.circular(8), border: Border.all(color: LColors.line)),
+            child: Text(url, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: LColors.muted, fontFamily: 'monospace')),
+          ),
+          const SizedBox(height: 9),
+          Row(
+            children: [
+              const Expanded(child: Text('仅本机识别，不会保存剪贴板内容', style: TextStyle(fontSize: 9, color: LColors.muted2))),
+              LButton(label: '忽略', height: 30, kind: LButtonKind.quiet, onTap: controller.dismissClipboardSuggestion),
+              const SizedBox(width: 5),
+              LButton(label: '在线播放', icon: Icons.play_arrow_rounded, height: 30, kind: LButtonKind.primary, onTap: controller.playClipboardSuggestion),
+            ],
+          ),
         ],
       ),
     );

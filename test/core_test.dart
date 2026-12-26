@@ -348,6 +348,13 @@ void main() {
       expect(raw!['progress'], closeTo(0.5, 0.001));
       expect(YtDlpService.parseProgressLine('[download] Destination: test.mp4'), isNull);
     });
+
+    test('extracts the first URL from copied text', () {
+      expect(extractFirstUrl('看看这个 https://example.com/watch/video?id=1 不错'), 'https://example.com/watch/video?id=1');
+      expect(extractFirstUrl('https://example.com/a.mp4'), 'https://example.com/a.mp4');
+      expect(extractFirstUrl('没有链接的一段文本'), isNull);
+      expect(extractFirstUrl('  '), isNull);
+    });
   });
 
   testWidgets('poster artwork renders without assets', (tester) async {

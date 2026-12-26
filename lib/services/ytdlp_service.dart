@@ -378,3 +378,10 @@ class YtDlpService {
     return '…${normalized.substring(normalized.length - 420)}';
   }
 }
+
+/// Extracts the first http(s) URL from arbitrary clipboard text.
+String? extractFirstUrl(String text) {
+  final match = RegExp(r'https?://[^\s<>"　，。；、）】]+', caseSensitive: false).firstMatch(text.trim());
+  if (match == null) return null;
+  return match.group(0)?.replaceAll(RegExp(r'[),.;!?]+$'), '');
+}

@@ -7,6 +7,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart' hide SubtitleTrack;
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:pasteboard/pasteboard.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -78,6 +79,13 @@ class LumareelController extends ChangeNotifier {
   int? loopAms;
   int? loopBms;
   bool _applyingSkip = false;
+  bool clipboardMonitoring = true;
+  String? clipboardUrl;
+  Timer? _clipboardTimer;
+  Timer? _clipboardHideTimer;
+  String? _lastClipboardText;
+  String? _dismissedClipboardUrl;
+  bool _clipboardPolling = false;
 
   List<String>? _playQueue;
   int _queueIndex = 0;
@@ -173,6 +181,7 @@ class LumareelController extends ChangeNotifier {
     speed = ((settings['speed'] as num?)?.toDouble() ?? 1.0).clamp(0.25, 3.0);
     subtitlesEnabled = settings['subtitles'] as bool? ?? true;
     autoNext = settings['autoNext'] as bool? ?? true;
+    clipboardMonitoring = settings['clipboard'] as bool? ?? true;
 
     _bindStreams();
     try {
@@ -213,6 +222,7 @@ class LumareelController extends ChangeNotifier {
       _setQueueForSeries(existing.first);
       await _openMedia(existing.first, autoplay: false, switchSection: false);
     }
+    _startClipboardWatch();
     _notify();
   }
 
@@ -1390,6 +1400,91 @@ class LumareelController extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
+  // Clipboard detection & quick open
+  // ---------------------------------------------------------------------------
+
+  Future<void> _startClipboardWatch() async {
+    if (!clipboardMonitoring) return;
+    try {
+      _lastClipboardText = (await Pasteboard.text)?.trim();
+    } catch (_) {
+      _lastClipboardText = null;
+    }
+    _clipboardTimer?.cancel();
+    _clipboardTimer = Timer.periodic(const Duration(milliseconds: 850), (_) async {
+      if (_disposed || !clipboardMonitoring || _clipboardPolling) return;
+      _clipboardPolling = true;
+      try {
+        final text = (await Pasteboard.text)?.trim();
+        if (text != null && text.isNotEmpty && text != _lastClipboardText) {
+          _lastClipboardText = text;
+          final url = extractFirstUrl(text);
+          if (url != null && url != _dismissedClipboardUrl && url != current?.path && url != clipboardUrl) {
+            clipboardUrl = url;
+            _clipboardHideTimer?.cancel();
+            _clipboardHideTimer = Timer(const Duration(seconds: 12), dismissClipboardSuggestion);
+            _notify();
+          }
+        }
+      } catch (_) {
+        // Clipboard can be temporarily locked by another app; ignore the tick.
+      } finally {
+        _clipboardPolling = false;
+      }
+    });
+  }
+
+  Future<void> setClipboardMonitoring(bool value) async {
+    clipboardMonitoring = value;
+    if (!value) dismissClipboardSuggestion();
+    await _saveSettings();
+    if (value && _clipboardTimer == null) unawaited(_startClipboardWatch());
+    if (!value) {
+      _clipboardTimer?.cancel();
+      _clipboardTimer = null;
+    }
+    _notify();
+  }
+
+  void dismissClipboardSuggestion() {
+    if (clipboardUrl != null) _dismissedClipboardUrl = clipboardUrl;
+    clipboardUrl = null;
+    _clipboardHideTimer?.cancel();
+    _clipboardHideTimer = null;
+    _notify();
+  }
+
+  Future<void> playClipboardSuggestion() async {
+    final url = clipboardUrl;
+    if (url == null) return;
+    clipboardUrl = null;
+    _dismissedClipboardUrl = url;
+    _clipboardHideTimer?.cancel();
+    _notify();
+    await openQuickUrl(url);
+  }
+
+  Future<void> openQuickUrl(String raw) async {
+    final url = extractFirstUrl(raw);
+    if (url == null) {
+      _setNotice('请粘贴一个 http/https 视频链接');
+      return;
+    }
+    _setNotice('正在解析链接…');
+    try {
+      final info = await YtDlpService.resolve(url);
+      if (info.isPlaylist) {
+        _setNotice('检测到视频列表，请到下载页解析并勾选条目');
+        setSection(AppSection.downloads);
+        return;
+      }
+      await playRemoteUrl(title: info.title, webpageUrl: url);
+    } catch (exception) {
+      _setNotice('解析失败：${exception.toString().replaceFirst('YtDlpException: ', '')}');
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Persistence helpers
   // ---------------------------------------------------------------------------
 
@@ -1428,6 +1523,7 @@ class LumareelController extends ChangeNotifier {
         'speed': speed,
         'subtitles': subtitlesEnabled,
         'autoNext': autoNext,
+        'clipboard': clipboardMonitoring,
       });
     } catch (_) {}
   }
@@ -1447,6 +1543,8 @@ class LumareelController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _noticeTimer?.cancel();
+    _clipboardTimer?.cancel();
+    _clipboardHideTimer?.cancel();
     _positionSub?.cancel();
     _durationSub?.cancel();
     _playingSub?.cancel();
