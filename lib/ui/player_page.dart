@@ -1,0 +1,940 @@
+// ignore_for_file: deprecated_member_use
+
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:media_kit_video/media_kit_video.dart';
+
+import '../app_controller.dart';
+import '../models/subtitle_cue.dart';
+import '../theme.dart';
+import 'widgets.dart';
+
+class PlayerPage extends StatefulWidget {
+  const PlayerPage({super.key, required this.controller});
+
+  final LumareelController controller;
+
+  @override
+  State<PlayerPage> createState() => _PlayerPageState();
+}
+
+class _PlayerPageState extends State<PlayerPage> {
+  double? _dragValue;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stageHeight = (constraints.maxHeight * 0.64).clamp(300.0, 480.0);
+        return Column(
+          children: [
+            SizedBox(
+              height: stageHeight,
+              child: _Stage(
+                controller: c,
+                dragValue: _dragValue,
+                onDragChanged: (value) => setState(() => _dragValue = value),
+                onDragEnd: (value) {
+                  setState(() => _dragValue = null);
+                  c.seekToFraction(value);
+                },
+              ),
+            ),
+            const SizedBox(height: 14),
+            Expanded(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(flex: 13, child: _SubtitleCard(controller: c)),
+                  const SizedBox(width: 14),
+                  Expanded(flex: 10, child: _FileCard(controller: c)),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _Stage extends StatelessWidget {
+  const _Stage({
+    required this.controller,
+    required this.dragValue,
+    required this.onDragChanged,
+    required this.onDragEnd,
+  });
+
+  final LumareelController controller;
+  final double? dragValue;
+  final ValueChanged<double> onDragChanged;
+  final ValueChanged<double> onDragEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final media = c.current;
+    final cue = c.activeCue;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.black,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: LColors.line),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (media != null)
+            Video(
+              controller: c.videoController,
+              controls: NoVideoControls,
+              fit: BoxFit.contain,
+              fill: Colors.black,
+            )
+          else
+            const LumareelPoster(variant: 0),
+
+          // readability gradients
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withValues(alpha: 0.34),
+                    Colors.transparent,
+                    Colors.transparent,
+                    Colors.black.withValues(alpha: 0.80),
+                  ],
+                  stops: const [0, 0.22, 0.55, 1],
+                ),
+              ),
+            ),
+          ),
+
+          // top status chips
+          Positioned(
+            top: 16,
+            left: 18,
+            right: 18,
+            child: Row(
+              children: [
+                _GlassChip(label: media == null ? '本地优先' : '本地文件', dot: true),
+                const SizedBox(width: 7),
+                if (media == null)
+                  const _GlassChip(label: 'Windows 预览版')
+                else
+                  _GlassChip(
+                    label: c.hasSubtitles ? '字幕 · ${c.subtitleName ?? '已加载'}' : '未加载字幕',
+                    dot: c.hasSubtitles,
+                    accent: c.hasSubtitles ? LColors.mint : null,
+                  ),
+                const Spacer(),
+                if (media != null)
+                  _GlassChip(
+                    label: c.playing ? '播放中' : '已暂停',
+                    accent: c.playing ? LColors.lime : null,
+                    dot: c.playing,
+                  ),
+              ],
+            ),
+          ),
+
+          if (media == null) _EmptyStage(controller: c),
+
+          if (media != null && cue != null)
+            Positioned(
+              left: 36,
+              right: 36,
+              bottom: 100,
+              child: IgnorePointer(child: _SubtitleOverlay(cue: cue)),
+            ),
+
+          if (media != null && c.hasError)
+            Positioned(
+              top: 58,
+              left: 22,
+              right: 22,
+              child: _MessageBanner(
+                icon: Icons.error_outline_rounded,
+                color: LColors.danger,
+                message: c.error!,
+                onClose: c.clearError,
+              ),
+            )
+          else if (c.notice != null)
+            Positioned(
+              top: 58,
+              left: 22,
+              right: 22,
+              child: Center(
+                child: _MessageBanner(
+                  icon: Icons.auto_awesome_rounded,
+                  color: LColors.lime,
+                  message: c.notice!,
+                  compact: true,
+                ),
+              ),
+            ),
+
+          if (media != null && c.loading)
+            const Positioned.fill(
+              child: IgnorePointer(
+                child: Center(
+                  child: SizedBox(
+                    width: 26,
+                    height: 26,
+                    child: CircularProgressIndicator(strokeWidth: 2.2, color: LColors.lime),
+                  ),
+                ),
+              ),
+            ),
+
+          if (media != null)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: _PlayerControls(
+                controller: c,
+                dragValue: dragValue,
+                onDragChanged: onDragChanged,
+                onDragEnd: onDragEnd,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyStage extends StatelessWidget {
+  const _EmptyStage({required this.controller});
+
+  final LumareelController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned(
+      left: 44,
+      top: 66,
+      right: 44,
+      bottom: 22,
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'LUMAREEL 原创',
+                style: TextStyle(
+                  color: LColors.lime.withValues(alpha: 0.9),
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 2.2,
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                '把喜欢的片，\n收进一卷光里。',
+                style: TextStyle(
+                  fontFamily: kDisplayFont,
+                  fontSize: 44,
+                  height: 1.12,
+                  fontStyle: FontStyle.italic,
+                  fontWeight: FontWeight.w500,
+                  color: LColors.text,
+                  letterSpacing: -0.8,
+                  shadows: [Shadow(blurRadius: 24, color: Colors.black54, offset: Offset(0, 4))],
+                ),
+              ),
+              const SizedBox(height: 14),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: const Text(
+                  '本地优先的视频播放器：打开本地视频，自动加载同目录字幕，离开后也能从上次的位置继续。',
+                  style: TextStyle(fontSize: 12.5, height: 1.7, color: Color(0xCCF5F1E6)),
+                ),
+              ),
+              const SizedBox(height: 22),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  LButton(
+                    label: '打开本地视频',
+                    icon: Icons.folder_open_rounded,
+                    kind: LButtonKind.primary,
+                    height: 40,
+                    onTap: controller.openFilePicker,
+                  ),
+                  LButton(
+                    label: '下一阶段：链接 / 列表 / 字幕工坊',
+                    icon: Icons.auto_awesome_rounded,
+                    height: 40,
+                    kind: LButtonKind.ghost,
+                    onTap: () => controller.setSection(AppSection.lists),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              const Wrap(
+                spacing: 16,
+                runSpacing: 6,
+                children: [
+                  _FeatureHint(icon: Icons.play_circle_outline_rounded, label: 'MP4 · MKV · WebM · MOV'),
+                  _FeatureHint(icon: Icons.closed_caption_rounded, label: 'SRT 自动挂载'),
+                  _FeatureHint(icon: Icons.history_rounded, label: '进度自动续播'),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FeatureHint extends StatelessWidget {
+  const _FeatureHint({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: LColors.muted),
+        const SizedBox(width: 5),
+        Text(label, style: const TextStyle(fontSize: 10.5, color: LColors.muted)),
+      ],
+    );
+  }
+}
+
+class _SubtitleOverlay extends StatelessWidget {
+  const _SubtitleOverlay({required this.cue});
+
+  final SubtitleCue cue;
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = cue.lines;
+    if (lines.isEmpty) return const SizedBox.shrink();
+    return Center(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.20),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < lines.length; i++)
+              Padding(
+                padding: EdgeInsets.only(top: i == 0 ? 0 : 3),
+                child: Text(
+                  lines[i],
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: i == 0 ? 26 : 16,
+                    fontWeight: i == 0 ? FontWeight.w700 : FontWeight.w500,
+                    height: 1.35,
+                    letterSpacing: 0.2,
+                    shadows: const [
+                      Shadow(blurRadius: 14, color: Colors.black, offset: Offset(0, 2)),
+                      Shadow(blurRadius: 4, color: Colors.black, offset: Offset(0, 1)),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _GlassChip extends StatelessWidget {
+  const _GlassChip({required this.label, this.dot = false, this.accent});
+
+  final String label;
+  final bool dot;
+  final Color? accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = accent ?? LColors.text;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0x73060A0B),
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(color: const Color(0x22FFFFFF)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (dot) ...[
+            Container(width: 5, height: 5, decoration: BoxDecoration(color: accent ?? LColors.lime, shape: BoxShape.circle)),
+            const SizedBox(width: 5),
+          ],
+          Text(label, style: TextStyle(color: color.withValues(alpha: 0.92), fontSize: 9.5, fontWeight: FontWeight.w600, letterSpacing: 0.25)),
+        ],
+      ),
+    );
+  }
+}
+
+class _MessageBanner extends StatelessWidget {
+  const _MessageBanner({
+    required this.icon,
+    required this.color,
+    required this.message,
+    this.onClose,
+    this.compact = false,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String message;
+  final VoidCallback? onClose;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 11, vertical: compact ? 7 : 8),
+      decoration: BoxDecoration(
+        color: const Color(0xE6111715),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withValues(alpha: 0.28)),
+        boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 18, offset: Offset(0, 6))],
+      ),
+      child: Row(
+        mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
+        children: [
+          Icon(icon, size: 15, color: color),
+          const SizedBox(width: 7),
+          if (compact)
+            Flexible(child: Text(message, style: const TextStyle(fontSize: 11, color: LColors.text), overflow: TextOverflow.ellipsis))
+          else
+            Expanded(child: Text(message, style: const TextStyle(fontSize: 11, color: LColors.text, height: 1.4))),
+          if (onClose != null) ...[
+            const SizedBox(width: 6),
+            MiniIconButton(icon: Icons.close_rounded, onTap: onClose, size: 22, iconSize: 14),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _PlayerControls extends StatelessWidget {
+  const _PlayerControls({
+    required this.controller,
+    required this.dragValue,
+    required this.onDragChanged,
+    required this.onDragEnd,
+  });
+
+  final LumareelController controller;
+  final double? dragValue;
+  final ValueChanged<double> onDragChanged;
+  final ValueChanged<double> onDragEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final totalMs = c.duration.inMilliseconds;
+    final progress = dragValue ?? c.progress;
+    final shownPosition = dragValue != null && totalMs > 0
+        ? Duration(milliseconds: (totalMs * dragValue!).round())
+        : c.position;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 72, 20, 14),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Colors.transparent, Color(0x99040708), Color(0xF2040708)],
+          stops: [0, 0.48, 1],
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              SizedBox(
+                width: 42,
+                child: Text(formatClock(shownPosition), style: const TextStyle(fontSize: 10.5, color: Color(0xD9FFFFFF), fontFeatures: [FontFeature.tabularFigures()])),
+              ),
+              Expanded(
+                child: SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    trackHeight: 3.5,
+                    activeTrackColor: LColors.lime,
+                    inactiveTrackColor: const Color(0x3DFFFFFF),
+                    thumbColor: LColors.lime,
+                    overlayColor: LColors.lime.withValues(alpha: 0.12),
+                    thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6, elevation: 0, pressedElevation: 0),
+                    overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+                  ),
+                  child: Slider(
+                    value: progress.clamp(0.0, 1.0),
+                    min: 0,
+                    max: 1,
+                    onChanged: totalMs > 0 ? onDragChanged : null,
+                    onChangeStart: totalMs > 0 ? (_) {} : null,
+                    onChangeEnd: totalMs > 0 ? onDragEnd : null,
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 42,
+                child: Text(
+                  formatClock(c.duration),
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(fontSize: 10.5, color: Color(0x99FFFFFF), fontFeatures: [FontFeature.tabularFigures()]),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Row(
+            children: [
+              _TransportButton(icon: Icons.replay_10_rounded, tooltip: '后退 10 秒', onTap: () => c.seekBy(-10)),
+              const SizedBox(width: 4),
+              _PlayButton(controller: c),
+              const SizedBox(width: 4),
+              _TransportButton(icon: Icons.forward_10_rounded, tooltip: '前进 10 秒', onTap: () => c.seekBy(10)),
+              const SizedBox(width: 8),
+              MiniIconButton(
+                icon: c.volume <= 0.001 ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                tooltip: '静音 / 恢复音量',
+                size: 32,
+                iconSize: 18,
+                color: const Color(0xCCFFFFFF),
+                onTap: c.toggleMute,
+              ),
+              SizedBox(
+                width: 76,
+                child: SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    trackHeight: 2.5,
+                    activeTrackColor: const Color(0xBFFFFFFF),
+                    inactiveTrackColor: const Color(0x38FFFFFF),
+                    thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 4, elevation: 0, pressedElevation: 0),
+                    overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
+                    overlayColor: Colors.white24,
+                  ),
+                  child: Slider(value: c.volume.clamp(0.0, 1.0), min: 0, max: 1, onChanged: c.setVolume),
+                ),
+              ),
+              const Spacer(),
+              _TextControl(
+                icon: Icons.closed_caption_rounded,
+                label: c.subtitlesEnabled ? (c.hasSubtitles ? '双语' : '字幕') : '字幕关',
+                active: c.subtitlesEnabled,
+                tooltip: '显示 / 隐藏字幕',
+                onTap: c.toggleSubtitles,
+              ),
+              const SizedBox(width: 2),
+              _TextControl(label: '${c.speed}x', tooltip: '播放速度', onTap: c.cycleSpeed),
+              const SizedBox(width: 2),
+              const _TextControl(label: '本地', tooltip: '本地文件 · 不联网'),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PlayButton extends StatelessWidget {
+  const _PlayButton({required this.controller});
+
+  final LumareelController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: controller.playing ? '暂停 · Space' : '播放 · Space',
+      child: Material(
+        color: LColors.lime,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: controller.togglePlay,
+          hoverColor: const Color(0x22000000),
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: Icon(
+              controller.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+              size: 25,
+              color: const Color(0xFF11170B),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TransportButton extends StatelessWidget {
+  const _TransportButton({required this.icon, required this.tooltip, required this.onTap});
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return MiniIconButton(icon: icon, tooltip: tooltip, onTap: onTap, size: 32, iconSize: 19, color: const Color(0xE6FFFFFF));
+  }
+}
+
+class _TextControl extends StatelessWidget {
+  const _TextControl({required this.label, this.icon, this.active = false, this.tooltip, this.onTap});
+
+  final String label;
+  final IconData? icon;
+  final bool active;
+  final String? tooltip;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = active ? LColors.lime : const Color(0xCCFFFFFF);
+    final content = Material(
+      color: active ? LColors.lime.withValues(alpha: 0.10) : Colors.transparent,
+      borderRadius: BorderRadius.circular(8),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        hoverColor: const Color(0x1AFFFFFF),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 16, color: color),
+                const SizedBox(width: 5),
+              ],
+              Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: color)),
+            ],
+          ),
+        ),
+      ),
+    );
+    return tooltip == null ? content : Tooltip(message: tooltip!, child: content);
+  }
+}
+
+class _SubtitleCard extends StatefulWidget {
+  const _SubtitleCard({required this.controller});
+
+  final LumareelController controller;
+
+  @override
+  State<_SubtitleCard> createState() => _SubtitleCardState();
+}
+
+class _SubtitleCardState extends State<_SubtitleCard> {
+  final ScrollController _scrollController = ScrollController();
+  int _lastActive = -1;
+
+  @override
+  void didUpdateWidget(covariant _SubtitleCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final cues = widget.controller.cues;
+    final active = widget.controller.activeCue;
+    final index = active == null ? -1 : cues.indexOf(active);
+    if (index != _lastActive) {
+      _lastActive = index;
+      if (index >= 0 && _scrollController.hasClients) {
+        final target = (index * 44.0).clamp(0.0, math.max(0.0, _scrollController.position.maxScrollExtent)).toDouble();
+        _scrollController.animateTo(target, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    final cues = c.cues;
+    final active = c.activeCue;
+
+    return LPanel(
+      padding: const EdgeInsets.fromLTRB(16, 13, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.closed_caption_rounded, size: 16, color: LColors.lime),
+              const SizedBox(width: 7),
+              const Text('字幕轨道', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              const SizedBox(width: 8),
+              Flexible(
+                child: LTag(
+                  label: c.hasSubtitles ? '已加载 ${c.subtitleName ?? 'SRT'}' : '未加载字幕',
+                  color: c.hasSubtitles ? LColors.mint : LColors.muted,
+                  dot: true,
+                ),
+              ),
+              const Spacer(),
+              if (c.hasSubtitles)
+                MiniIconButton(
+                  icon: c.subtitlesEnabled ? Icons.visibility_rounded : Icons.visibility_off_rounded,
+                  tooltip: c.subtitlesEnabled ? '隐藏字幕' : '显示字幕',
+                  onTap: c.toggleSubtitles,
+                ),
+              MiniIconButton(
+                icon: Icons.file_upload_outlined,
+                tooltip: '导入 / 替换 SRT 字幕',
+                onTap: c.hasMedia ? c.importSubtitle : null,
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: !c.hasMedia
+                ? const _EmptyHint(
+                    icon: Icons.closed_caption_rounded,
+                    title: '打开视频后，会自动找同目录的 SRT',
+                    body: '命名规则：视频名.srt、视频名.zh.srt、视频名.dual.srt',
+                  )
+                : cues.isEmpty
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text('这个视频还没有字幕', style: TextStyle(fontSize: 12, color: LColors.muted)),
+                            const SizedBox(height: 4),
+                            const Text('可以把 SRT 放在视频旁边，或手动导入', style: TextStyle(fontSize: 10.5, color: LColors.muted2)),
+                            const SizedBox(height: 10),
+                            LButton(label: '导入 SRT 字幕', icon: Icons.file_upload_outlined, height: 32, onTap: c.importSubtitle),
+                          ],
+                        ),
+                      )
+                    : ListView.builder(
+                        controller: _scrollController,
+                        padding: EdgeInsets.zero,
+                        itemExtent: 40,
+                        itemCount: cues.length,
+                        itemBuilder: (context, index) {
+                          final cue = cues[index];
+                          final isActive = active == cue;
+                          return _CueRow(
+                            cue: cue,
+                            active: isActive,
+                            onTap: () => c.seekToCue(cue),
+                          );
+                        },
+                      ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CueRow extends StatelessWidget {
+  const _CueRow({required this.cue, required this.active, required this.onTap});
+
+  final SubtitleCue cue;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Material(
+        color: active ? LColors.lime.withValues(alpha: 0.09) : Colors.transparent,
+        borderRadius: BorderRadius.circular(9),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          hoverColor: const Color(0x0FFFFFFF),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 40,
+                  child: Text(
+                    formatClock(Duration(milliseconds: cue.startMs)),
+                    style: TextStyle(
+                      fontSize: 9.5,
+                      color: active ? LColors.lime : LColors.muted2,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    cue.text.replaceAll('\n', ' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: active ? LColors.text : const Color(0xCCD8DAD2),
+                      fontWeight: active ? FontWeight.w500 : FontWeight.w400,
+                    ),
+                  ),
+                ),
+                if (active)
+                  Container(
+                    width: 5,
+                    height: 5,
+                    margin: const EdgeInsets.only(left: 6),
+                    decoration: const BoxDecoration(color: LColors.lime, shape: BoxShape.circle),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyHint extends StatelessWidget {
+  const _EmptyHint({required this.icon, required this.title, required this.body});
+
+  final IconData icon;
+  final String title;
+  final String body;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 24, color: LColors.muted2),
+          const SizedBox(height: 6),
+          Text(title, style: const TextStyle(fontSize: 11.5, color: LColors.muted)),
+          const SizedBox(height: 3),
+          Text(body, textAlign: TextAlign.center, style: const TextStyle(fontSize: 9.5, color: LColors.muted2)),
+        ],
+      ),
+    );
+  }
+}
+
+class _FileCard extends StatelessWidget {
+  const _FileCard({required this.controller});
+
+  final LumareelController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final media = c.current;
+    return LPanel(
+      padding: const EdgeInsets.fromLTRB(16, 13, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.insert_drive_file_outlined, size: 16, color: LColors.muted),
+              const SizedBox(width: 7),
+              const Text('当前文件', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              const Spacer(),
+              LButton(
+                label: media == null ? '打开' : '换一个',
+                icon: Icons.folder_open_rounded,
+                kind: LButtonKind.quiet,
+                height: 28,
+                onTap: c.openFilePicker,
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (media == null)
+            const Expanded(
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('尚未打开视频', style: TextStyle(fontSize: 12, color: LColors.muted)),
+                    SizedBox(height: 4),
+                    Text('打开本地视频后，这里会显示文件信息与续播位置', textAlign: TextAlign.center, style: TextStyle(fontSize: 9.5, color: LColors.muted2)),
+                  ],
+                ),
+              ),
+            )
+          else ...[
+            Text(media.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 2),
+            Text(media.fileName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 9.5, color: LColors.muted2)),
+            const SizedBox(height: 9),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  _MetaRow(label: '时长', value: c.duration.inMilliseconds > 0 ? formatClock(c.duration) : '读取中…'),
+                  _MetaRow(label: '上次位置', value: formatClock(Duration(milliseconds: media.lastPositionMs))),
+                  _MetaRow(label: '字幕', value: c.hasSubtitles ? (c.subtitleName ?? '已加载') : '未加载'),
+                  _MetaRow(label: '存储位置', value: '本地 · 不联网'),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _MetaRow extends StatelessWidget {
+  const _MetaRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Text(label, style: const TextStyle(fontSize: 10, color: LColors.muted2)),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            value,
+            textAlign: TextAlign.right,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 10, color: LColors.muted),
+          ),
+        ),
+      ],
+    );
+  }
+}

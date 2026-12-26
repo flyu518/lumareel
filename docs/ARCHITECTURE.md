@@ -1,0 +1,118 @@
+# Lumareel 架构说明
+
+> 面向当前第一阶段竖切片，同时固定后续「能力提供方 + 可选组件包」的演进方向。
+
+## 1. 当前代码结构
+
+```text
+main.dart                入口：绑定初始化、media_kit、window_manager、命令行打开文件
+app_controller.dart      唯一状态源：播放、进度、字幕、媒体库、设置、持久化
+theme.dart               设计 token 与全局主题
+models/                  MediaItem（本地媒体条目）、SubtitleCue（字幕 cue）
+services/
+  subtitle_parser.dart   SRT 解析、同目录字幕发现
+  library_store.dart     JSON 持久化（预留替换成 SQLite）
+ui/
+  app_shell.dart         标题栏、侧边栏、页头、页面路由
+  player_page.dart       播放舞台、字幕叠加、控制条、字幕列表、文件信息
+  library_page.dart      媒体库卡片与空状态
+  roadmap_pages.dart     后续功能路线图与设置页
+  widgets.dart           按钮、标签、海报绘制等基础组件
+```
+
+### 数据流
+
+- `LumareelController` 持有唯一的 `Player` / `VideoController`；所有页面只读它、通过方法修改它。
+- 播放位置来自 `player.stream.position`；时长来自 `player.stream.duration`。
+- `openPath()` 会先查媒体库，不存在则创建 `MediaItem`；打开媒体时同步尝试加载字幕。
+- 字幕来源优先级：`MediaItem.subtitlePath` → 同目录 sidecar（`.dual.srt` → `.zh.srt` → `.srt` → `.en.srt`）。
+- 位置每 3 秒写入一次；暂停、切视频、关闭窗口时也会刷新；启动时自动打开最近视频并停在原位置（不自动播放）。
+- 第一阶段持久化文件写入 `getApplicationSupportDirectory()`（Windows 为 `%APPDATA%\com.lumareel\lumareel\`）。
+
+## 2. 能力提供方（Provider）与可选组件包（Pack）
+
+用户已确认的方向：字幕/语音识别、大模型、下载等能力可以**选择性安装或替换**，但不要把所有东西都做成不受控的任意代码插件。
+
+### 2.1 分层
+
+| 层 | 内容 | 状态 |
+| --- | --- | --- |
+| 核心 | 播放（libmpv）、媒体库、列表、进度、字幕渲染、任务调度、SQLite | 内置，保持稳定 |
+| 能力提供方 | 语音识别、翻译、链接解析 / 下载、后续可能的字幕源 | 通过统一接口接入，内置默认实现 |
+| 组件包 | 模型、运行时（ffmpeg、whisper.cpp、llama.cpp、加速库）、词库 | 清单驱动，安装 / 校验 / 卸载 / 替换 |
+| 外部代码插件（后期） | 第三方进程实现的 Provider | JSON-RPC 子进程，受控安装，默认不自动启用 |
+
+### 2.2 接口草案
+
+```dart
+// 解析视频链接与可用格式
+abstract class MediaResolver {
+  String get id;
+  Future<ResolvedMedia> resolve(String url);
+}
+
+// 下载任务（或由核心统一包装 yt-dlp）
+abstract class DownloadProvider {
+  String get id;
+  Future<DownloadHandle> start(DownloadRequest request);
+}
+
+// 语音识别：输入音频，输出带时间戳的片段
+abstract class AsrProvider {
+  String get id;
+  Future<TranscriptResult> transcribe(TranscribeRequest request);
+}
+
+// 翻译：输入字幕片段与上下文，输出译文片段
+abstract class TranslationProvider {
+  String get id;
+  Future<TranslationResult> translate(TranslationRequest request);
+}
+```
+
+每个任务保存自己的 Provider 选择；支持失败回退、重试、取消。云端 Provider 的 API 密钥由核心持有（系统钥匙串），不直接交给外部插件进程。
+
+### 2.3 组件包 manifest 草案
+
+```json
+{
+  "id": "whisper-turbo",
+  "type": "model",
+  "version": "1.0.0",
+  "platforms": ["windows-x64", "macos-arm64"],
+  "sizeBytes": 1600000000,
+  "sha256": "<checksum>",
+  "license": "MIT",
+  "provider": "asr.whisper.local",
+  "minAppVersion": "0.2.0"
+}
+```
+
+安装器负责下载、SHA 校验、解压、记录安装位置、卸载与版本回滚；缺包时在任务处给出明确的安装引导。
+
+### 2.4 为什么暂不做「任意插件商店」
+
+- Flutter Release 是 AOT 编译，无法安全热加载任意 Dart 代码；
+- 第三方进程拥有与用户相同的文件/网络/录屏权限，需要签名、权限说明、来源校验与隔离；
+- 外部插件 API 兼容与支持成本高，且会拖慢核心播放体验。
+
+因此分阶段：
+
+1. **现在**：Provider 接口 + 内置本地/云端适配器 + 组件包 manifest / 校验 / 安装管理；
+2. **随后**：外部进程 Provider 协议（JSON-RPC over stdio / 本地 IPC）+ 一个官方示例；
+3. **以后**：可选目录 / 社区插件 / 沙箱与签名体系。
+
+## 3. 下一阶段需要改动的点
+
+- 将 `LibraryStore` 替换为 SQLite（保留接口），新增 `media`、`series`、`video_lists`、`series_items`、`download_tasks`、`subtitle_tasks`、`providers`、`app_settings`。
+- 新增 `PlaybackSession`（或将播放逻辑从 `LumareelController` 拆分）：A-B 循环、片头片尾、自动连播、片尾行为与录制状态统一进入状态机。
+- 媒体库增加：加入视频列表选择器、剧集抽屉、列表详情与排序。
+- 建立 `ProviderRegistry` 与 `PackManager`，优先用 manifest 安装本地模型/运行时，而非捆绑进基础安装包。
+- 为 `windows/CMakeLists.txt` 的安装前缀兼容代码保留注释；后续升级 Flutter 时可以再验证是否仍需要。
+
+## 4. 已知技术注意点
+
+- Windows 无边框窗口使用 `window_manager` 的兼容 API（`legacy.dart`），因为它能稳定处理拖拽 / 最大化；后续可迁移到 nativeapi 新接口。
+- 首次构建在 CMake 3.30 + Flutter 3.50 组合下可能把安装前缀默认成 `C:/Program Files/<app>`，已在 `windows/CMakeLists.txt` 里增加兜底修复。
+- media_kit 首次构建会下载 libmpv 与 ANGLE：网络不稳定时 CMake 里的 `file(DOWNLOAD)` 没有重试；如失败可手动把 `ANGLE.7z` / `mpv-dev-*.7z` 放到 `build/windows/x64/` 并校验 MD5。
+- 当前没有后台下载线程/任务队列；播放状态仅在应用运行时保存。后续会加入窗口关闭拦截与写入队列，保证退出时一定落盘。

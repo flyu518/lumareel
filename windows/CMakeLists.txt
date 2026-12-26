@@ -68,6 +68,13 @@ set(CMAKE_VS_INCLUDE_INSTALL_TO_DEFAULT_BUILD 1)
 if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
   set(CMAKE_INSTALL_PREFIX "${BUILD_BUNDLE_DIR}" CACHE PATH "..." FORCE)
 endif()
+# Flutter 3.50 + CMake 3.30 can leave the prefix at the CMake default
+# ("C:/Program Files/<app>") instead of the build bundle, which then fails at
+# install time without admin rights. Force a writable bundle next to the
+# executable whenever that default slips through.
+if(CMAKE_INSTALL_PREFIX MATCHES "^[A-Za-z]:/Program Files")
+  set(CMAKE_INSTALL_PREFIX "${CMAKE_BINARY_DIR}/runner/$<CONFIG>" CACHE PATH "..." FORCE)
+endif()
 
 set(INSTALL_BUNDLE_DATA_DIR "${CMAKE_INSTALL_PREFIX}/data")
 set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}")

@@ -1,0 +1,606 @@
+// ignore_for_file: deprecated_member_use
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:window_manager/legacy.dart' as wm;
+
+import '../app_controller.dart';
+import '../theme.dart';
+import 'library_page.dart';
+import 'player_page.dart';
+import 'roadmap_pages.dart';
+import 'widgets.dart';
+
+class LumareelApp extends StatelessWidget {
+  const LumareelApp({super.key, required this.controller});
+
+  final LumareelController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Lumareel',
+      debugShowCheckedModeBanner: false,
+      theme: lumareelTheme(),
+      home: AppShell(controller: controller),
+    );
+  }
+}
+
+class AppShell extends StatelessWidget {
+  const AppShell({super.key, required this.controller});
+
+  final LumareelController controller;
+
+  Future<void> _closeApp() async {
+    await controller.flush();
+    await wm.windowManager.close();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        return Scaffold(
+          backgroundColor: LColors.bg,
+          body: ColoredBox(
+            color: LColors.window,
+            child: Column(
+              children: [
+                _TitleBar(onClose: _closeApp),
+                Expanded(
+                  child: Row(
+                    children: [
+                      _Sidebar(controller: controller),
+                      Expanded(
+                        child: ColoredBox(
+                          color: LColors.bg,
+                          child: Column(
+                            children: [
+                              _PageHeader(controller: controller),
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 18),
+                                  child: _SectionBody(controller: controller),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _TitleBar extends StatelessWidget {
+  const _TitleBar({required this.onClose});
+
+  final Future<void> Function() onClose;
+
+  Future<void> _toggleMaximize() async {
+    final isMaximized = await wm.windowManager.isMaximized();
+    if (isMaximized) {
+      await wm.windowManager.unmaximize();
+    } else {
+      await wm.windowManager.maximize();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 46,
+      decoration: const BoxDecoration(
+        color: LColors.window,
+        border: Border(bottom: BorderSide(color: LColors.line)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onPanStart: (_) {
+                unawaited(wm.windowManager.startDragging());
+              },
+              onDoubleTap: () {
+                unawaited(_toggleMaximize());
+              },
+              child: Row(
+                children: [
+                  const SizedBox(width: 14),
+                  Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(color: LColors.lime, borderRadius: BorderRadius.circular(9)),
+                    child: const Icon(Icons.play_arrow_rounded, size: 21, color: Color(0xFF0A0E0B)),
+                  ),
+                  const SizedBox(width: 9),
+                  const Text('Lumareel', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, letterSpacing: -0.2)),
+                  const SizedBox(width: 6),
+                  const Text('桌面播放器', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w600, letterSpacing: 1.2, color: LColors.muted)),
+                  const SizedBox(width: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(99), border: Border.all(color: LColors.line)),
+                    child: const Text('预览版', style: TextStyle(fontSize: 8, fontWeight: FontWeight.w600, letterSpacing: 1.2, color: LColors.muted2)),
+                  ),
+                  const Spacer(),
+                ],
+              ),
+            ),
+          ),
+          const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(width: 6),
+              Padding(padding: EdgeInsets.symmetric(horizontal: 6), child: _LocalStatus()),
+              SizedBox(width: 10),
+            ],
+          ),
+          _WindowButton(icon: Icons.remove_rounded, tooltip: '最小化', onTap: () => wm.windowManager.minimize()),
+          _WindowButton(icon: Icons.crop_square_rounded, tooltip: '最大化 / 还原', iconSize: 13, onTap: _toggleMaximize),
+          _WindowButton(icon: Icons.close_rounded, tooltip: '关闭', iconSize: 17, isClose: true, onTap: onClose),
+          const SizedBox(width: 4),
+        ],
+      ),
+    );
+  }
+}
+
+class _LocalStatus extends StatelessWidget {
+  const _LocalStatus();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _PulseDot(),
+        SizedBox(width: 7),
+        Text('本地引擎就绪', style: TextStyle(fontSize: 10.5, color: LColors.muted)),
+      ],
+    );
+  }
+}
+
+class _PulseDot extends StatelessWidget {
+  const _PulseDot();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 6,
+      height: 6,
+      decoration: BoxDecoration(
+        color: LColors.lime,
+        shape: BoxShape.circle,
+        boxShadow: [BoxShadow(color: LColors.lime.withValues(alpha: 0.65), blurRadius: 7, spreadRadius: 1)],
+      ),
+    );
+  }
+}
+
+class _WindowButton extends StatelessWidget {
+  const _WindowButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.iconSize = 16,
+    this.isClose = false,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  final double iconSize;
+  final bool isClose;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 1),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(7),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            hoverColor: isClose ? const Color(0xB3C73A32) : const Color(0x16FFFFFF),
+            child: SizedBox(
+              width: 36,
+              height: 30,
+              child: Icon(icon, size: iconSize, color: const Color(0xD9FFFFFF)),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Sidebar extends StatelessWidget {
+  const _Sidebar({required this.controller});
+
+  final LumareelController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    return Container(
+      width: 222,
+      decoration: const BoxDecoration(
+        color: LColors.sidebar,
+        border: Border(right: BorderSide(color: LColors.line)),
+      ),
+      padding: const EdgeInsets.fromLTRB(13, 15, 13, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(8, 2, 8, 9),
+            child: Text('工作区', style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w700, letterSpacing: 1.8, color: LColors.muted2)),
+          ),
+          _NavItem(icon: Icons.play_circle_outline_rounded, label: '正在播放', active: c.section == AppSection.player, onTap: () => c.setSection(AppSection.player)),
+          _NavItem(icon: Icons.grid_view_rounded, label: '媒体库', active: c.section == AppSection.library, badge: c.libraryItems.isEmpty ? null : '${c.libraryItems.length}', onTap: () => c.setSection(AppSection.library)),
+          _NavItem(icon: Icons.format_list_bulleted_rounded, label: '视频列表', active: c.section == AppSection.lists, onTap: () => c.setSection(AppSection.lists)),
+          _NavItem(icon: Icons.download_rounded, label: '下载', active: c.section == AppSection.downloads, onTap: () => c.setSection(AppSection.downloads)),
+          _NavItem(icon: Icons.auto_awesome_rounded, label: '字幕工坊', active: c.section == AppSection.studio, onTap: () => c.setSection(AppSection.studio)),
+          const SizedBox(height: 13),
+          _NowPlayingCard(controller: c),
+          const Spacer(),
+          _LocalCard(controller: c),
+          const SizedBox(height: 10),
+          _StorageSummary(controller: c),
+          const SizedBox(height: 8),
+          const Divider(height: 1, color: LColors.line),
+          const SizedBox(height: 7),
+          _NavItem(icon: Icons.tune_rounded, label: '设置', active: c.section == AppSection.settings, onTap: () => c.setSection(AppSection.settings)),
+          const SizedBox(height: 2),
+        ],
+      ),
+    );
+  }
+}
+
+class _NavItem extends StatelessWidget {
+  const _NavItem({
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.onTap,
+    this.badge,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+  final String? badge;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Material(
+        color: active ? LColors.limeSoft : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          hoverColor: const Color(0x0DFFFFFF),
+          child: Container(
+            height: 40,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: active ? LColors.lime.withValues(alpha: 0.14) : Colors.transparent),
+            ),
+            child: Row(
+              children: [
+                Icon(icon, size: 18, color: active ? LColors.lime : LColors.muted),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                      color: active ? LColors.text : const Color(0xFFD2D5CD),
+                    ),
+                  ),
+                ),
+                if (badge != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(color: const Color(0x14FFFFFF), borderRadius: BorderRadius.circular(99)),
+                    child: Text(badge!, style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w600, color: LColors.muted)),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NowPlayingCard extends StatelessWidget {
+  const _NowPlayingCard({required this.controller});
+
+  final LumareelController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final media = c.current;
+    return Material(
+      color: LColors.panel,
+      borderRadius: BorderRadius.circular(13),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: media == null ? c.openFilePicker : () => c.setSection(AppSection.player),
+        hoverColor: const Color(0x0FFFFFFF),
+        child: Container(
+          padding: const EdgeInsets.all(9),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(color: LColors.line),
+          ),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: SizedBox(
+                  width: 42,
+                  height: 42,
+                  child: media == null ? const ColoredBox(color: Color(0xFF0F1715), child: Icon(Icons.play_arrow_rounded, color: LColors.muted2, size: 20)) : LumareelPoster(variant: 0),
+                ),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('当前播放', style: TextStyle(fontSize: 7.5, fontWeight: FontWeight.w700, letterSpacing: 1.1, color: LColors.muted2)),
+                    const SizedBox(height: 3),
+                    Text(media?.title ?? '未在播放', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 2),
+                    Text(
+                      media == null ? '点击打开本地视频' : '${formatClock(c.position)} / ${formatClock(c.duration)}${c.hasSubtitles ? ' · 字幕' : ''}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 8.5, color: LColors.muted),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LocalCard extends StatelessWidget {
+  const _LocalCard({required this.controller});
+
+  final LumareelController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(11),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: LColors.line),
+        color: const Color(0xFF0E1411),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0x14D4FF6A), Color(0x00FFFFFF)],
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.shield_outlined, size: 14, color: LColors.mint),
+              const SizedBox(width: 5),
+              const Text('本地优先', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+              const Spacer(),
+              const LTag(label: '本地优先', color: LColors.mint),
+            ],
+          ),
+          const SizedBox(height: 7),
+          const Text('媒体、进度与字幕默认留在这台电脑。\n云端功能由你主动选择后才启用。', style: TextStyle(fontSize: 9.5, color: LColors.muted, height: 1.55)),
+        ],
+      ),
+    );
+  }
+}
+
+class _StorageSummary extends StatelessWidget {
+  const _StorageSummary({required this.controller});
+
+  final LumareelController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final count = controller.libraryItems.length;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              const Text('本地媒体库', style: TextStyle(fontSize: 9.5, color: LColors.muted)),
+              const Spacer(),
+              Text(count == 0 ? '暂无作品' : '$count 部作品', style: const TextStyle(fontSize: 9.5, color: LColors.muted)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: LinearProgressIndicator(
+              value: count == 0 ? 0.015 : (count / 20).clamp(0.05, 1.0),
+              minHeight: 4,
+              backgroundColor: const Color(0x19FFFFFF),
+              valueColor: const AlwaysStoppedAnimation<Color>(LColors.lime),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionMeta {
+  const _SectionMeta({
+    required this.eyebrow,
+    required this.title,
+    required this.description,
+    this.secondary,
+    this.primary,
+  });
+
+  final String eyebrow;
+  final String title;
+  final String description;
+  final _HeaderAction? secondary;
+  final _HeaderAction? primary;
+}
+
+class _HeaderAction {
+  const _HeaderAction({required this.label, required this.icon, required this.onTap});
+
+  final String label;
+  final IconData icon;
+  final VoidCallback? onTap;
+}
+
+class _PageHeader extends StatelessWidget {
+  const _PageHeader({required this.controller});
+
+  final LumareelController controller;
+
+  _SectionMeta _meta() {
+    final c = controller;
+    switch (c.section) {
+      case AppSection.player:
+        final media = c.current;
+        final desc = media == null
+            ? '打开本地视频，字幕和进度会自动记住。'
+            : '${media.title} · ${formatClock(c.position)} / ${formatClock(c.duration)} · ${c.subtitlesEnabled ? (c.hasSubtitles ? '字幕已加载' : '未加载字幕') : '字幕已隐藏'}';
+        return _SectionMeta(
+          eyebrow: '正在播放',
+          title: '正在播放',
+          description: desc,
+          secondary: _HeaderAction(label: '导入字幕', icon: Icons.file_upload_outlined, onTap: c.hasMedia ? c.importSubtitle : null),
+          primary: _HeaderAction(label: '打开本地视频', icon: Icons.folder_open_rounded, onTap: c.openFilePicker),
+        );
+      case AppSection.library:
+        return _SectionMeta(
+          eyebrow: '我的媒体',
+          title: '媒体库',
+          description: '本地视频与字幕 · 进度会自动保存',
+          secondary: c.hasMedia ? _HeaderAction(label: '回到播放', icon: Icons.play_arrow_rounded, onTap: () => c.setSection(AppSection.player)) : null,
+          primary: _HeaderAction(label: '打开本地视频', icon: Icons.folder_open_rounded, onTap: c.openFilePicker),
+        );
+      case AppSection.lists:
+        return _SectionMeta(
+          eyebrow: '列表与剧集',
+          title: '视频列表与剧集',
+          description: '跨作品视频列表与当前视频的剧集列表将在这里汇合',
+          secondary: _HeaderAction(label: '回到播放', icon: Icons.play_arrow_rounded, onTap: () => c.setSection(AppSection.player)),
+        );
+      case AppSection.downloads:
+        return _SectionMeta(
+          eyebrow: '下载管理',
+          title: '下载',
+          description: '粘贴链接 → 解析格式 → 确认后加入下载队列',
+          secondary: _HeaderAction(label: '回到播放', icon: Icons.play_arrow_rounded, onTap: () => c.setSection(AppSection.player)),
+        );
+      case AppSection.studio:
+        return _SectionMeta(
+          eyebrow: '字幕工坊',
+          title: '字幕工坊',
+          description: '异步识别、整段翻译与双语 SRT 导出',
+          secondary: _HeaderAction(label: '回到播放', icon: Icons.play_arrow_rounded, onTap: () => c.setSection(AppSection.player)),
+        );
+      case AppSection.settings:
+        return _SectionMeta(
+          eyebrow: '偏好设置',
+          title: '设置',
+          description: '本地优先、云端边界与后续的组件管理',
+          secondary: _HeaderAction(label: '回到播放', icon: Icons.play_arrow_rounded, onTap: () => c.setSection(AppSection.player)),
+        );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final meta = _meta();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 13, 24, 13),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(meta.eyebrow, style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, letterSpacing: 1.7, color: LColors.lime)),
+                const SizedBox(height: 4),
+                Text(meta.title, style: const TextStyle(fontSize: 27, fontWeight: FontWeight.w700, letterSpacing: -0.6, height: 1.15)),
+                const SizedBox(height: 4),
+                Text(meta.description, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: LColors.muted)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 16),
+          if (meta.secondary != null) LButton(label: meta.secondary!.label, icon: meta.secondary!.icon, onTap: meta.secondary!.onTap),
+          if (meta.secondary != null && meta.primary != null) const SizedBox(width: 8),
+          if (meta.primary != null) LButton(label: meta.primary!.label, icon: meta.primary!.icon, kind: LButtonKind.primary, onTap: meta.primary!.onTap),
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionBody extends StatelessWidget {
+  const _SectionBody({required this.controller});
+
+  final LumareelController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    switch (controller.section) {
+      case AppSection.player:
+        return PlayerPage(controller: controller);
+      case AppSection.library:
+        return LibraryPage(controller: controller);
+      case AppSection.settings:
+        return SettingsPage(controller: controller);
+      case AppSection.lists:
+      case AppSection.downloads:
+      case AppSection.studio:
+        return RoadmapPage(controller: controller, section: controller.section);
+    }
+  }
+}
