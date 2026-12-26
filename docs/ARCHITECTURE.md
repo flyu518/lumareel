@@ -19,9 +19,10 @@ theme.dart               设计 token 与全局主题
   subtitle_pipeline.dart  ffmpeg 抽音 → ASR → 翻译 → SRT 导出流水线
   recording.dart         ffmpeg 录制片段参数构建（MP4/GIF、字幕烧录）与安全文件名
   subtitle_timing.dart   字幕延迟换算与延迟标签格式化
+  sleep_timer.dart       睡眠定时剩余时间格式化
 ui/
   app_shell.dart         标题栏、侧边栏、页头、页面路由
-  player_page.dart       播放舞台、字幕叠加、控制条、字幕列表、文件信息
+  player_page.dart       播放舞台、字幕叠加、控制条、字幕列表、文件信息、迷你置顶小窗
   library_page.dart      媒体库卡片与空状态
   lists_page.dart        视频列表 / 剧集页
   downloads_page.dart    链接解析、格式选择、下载队列
@@ -67,6 +68,8 @@ packaging/               便携版说明模板
 - 字幕延迟与样式：`activeCue` 使用 `subtitleLookupMs(position, subtitleDelayMs)`（正延迟=字幕晚出现）；`subtitleFontSize`、`subtitlePosition`（0–100，按舞台高度自适应，避免窗口模式高位置时裁切）、`subtitleOutline` 传给 `_SubtitleOverlay`；滑块拖动通过 `previewSubtitleFontSize/Position` 只递增 `playheadTick` 做实时预览，`saveSubtitleStyle()` 在松手时保存；`[` / `]` 每次调整延迟 0.1 秒。设置键：`subtitleDelayMs`、`subtitleFontSize`、`subtitlePosition`、`subtitleOutline`。
 - 工具面板（`player_tools.dart`）现在限高可滚动，包含截图、录制片段、字幕显示、书签、片头片尾与 A-B 循环；快捷键扩展为 R / S / M / [ / ] / B / L（播放页与极简模式）。
 - 系统托盘：`LumareelController` 混入 `TrayListener`，`_initTray()` 把 `assets/icon/tray_icon.png` 写入应用数据目录 `icons/` 后调用 `trayManager.setIcon / setToolTip / setContextMenu`；菜单项为 `show` / `toggle_play` / `exit`。设置键 `minimizeToTray`（默认 true）与 `closeToTray`（默认 false）：`minimizeWindow()` 按开关隐藏到托盘或调用系统最小化；`handleCloseRequest()` 在 `closeToTray` 时隐藏窗口并返回 true；`showMainWindow()` 恢复/显示/聚焦；`quitFromTray()` 走 `shutdown()` 释放托盘并关闭窗口。`--tray-smoke` 自动验证托盘就绪、最小化隐藏、恢复、关闭到托盘与退出流程。
+- 睡眠定时：`startSleepTimer()` 用每秒 `Timer.periodic` 刷新 `sleepEndsAt` 并在到点时 `_triggerSleep()` 暂停播放；`setSleepAtEnd()` 设置 `sleepAtEnd`，在 `_handleCompleted()` 自动连播前拦截并暂停；`cancelSleepTimer()` 清空；标题栏/极简/迷你窗显示 `_SleepIndicator`（点击取消），工具面板提供 15/30/60/90 分钟与“当前视频播完”按钮；`--sleep-smoke` 自动验证到点暂停。
+- 迷你置顶小窗：`setMiniMode(true)` 记录窗口大小/位置/置顶状态并保存原最小尺寸，退出全屏/最大化后设置最小尺寸 320×180、`setAlwaysOnTop(true)`、`440×280` 并将位置夹到屏幕内；退出时恢复大小/位置/置顶与最小尺寸 1180×720。`AppShell` 的 `miniMode` 分支渲染 `MiniPlayerPage` 并绑定 Esc/P/R/S/M；`--mini-smoke` 验证窗口状态往返，`--mini` 用于启动迷你界面截图。
 - 解析/下载依赖的 `yt-dlp.exe`、`ffmpeg.exe`、`ffprobe.exe` 放在应用数据目录 `tools/`（Windows 为 `%APPDATA%\com.lumareel\lumareel\tools\`），不进入仓库；可用 `tool/fetch_tools.ps1` 重新获取。
 
 ## 2. 能力提供方（Provider）与可选组件包（Pack）

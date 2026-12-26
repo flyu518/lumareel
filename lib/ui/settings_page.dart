@@ -247,6 +247,7 @@ class _SettingsPageState extends State<SettingsPage> {
                               _KeyHint(keys: '[ / ]', label: '字幕延迟 ±0.1s'),
                               _KeyHint(keys: 'T', label: '播放工具面板'),
                               _KeyHint(keys: 'K', label: '书签面板'),
+                              _KeyHint(keys: 'P', label: '迷你置顶小窗'),
                               _KeyHint(keys: 'B', label: '极简全屏 / 退出'),
                               _KeyHint(keys: 'L', label: '剧集列表'),
                               _KeyHint(
@@ -458,7 +459,10 @@ class _SettingsPageState extends State<SettingsPage> {
                             ],
                           ),
                           const SizedBox(height: 10),
-                          const _InfoLine(label: '版本', value: '0.11.0 · 窗口与托盘'),
+                          const _InfoLine(
+                            label: '版本',
+                            value: '0.12.0 · 睡眠与迷你窗',
+                          ),
                           const _InfoLine(
                             label: 'Flutter',
                             value: '3.50.4 / Dart 3.14.4',
@@ -481,7 +485,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           const SizedBox(height: 8),
                           const Text(
-                            '本地/在线播放、字幕工坊、书签与字幕样式、媒体库、视频列表与剧集、下载、播放工具、剪贴板与快速打开、极简全屏、悬停帧预览、录制片段、系统托盘均已接入。',
+                            '本地/在线播放、字幕工坊、书签与字幕样式、媒体库、视频列表与剧集、下载、播放工具、剪贴板与快速打开、极简全屏、悬停帧预览、录制片段、系统托盘、睡眠定时与迷你置顶小窗均已接入。',
                             style: TextStyle(
                               fontSize: 12,
                               color: LColors.muted2,

@@ -14,6 +14,7 @@ import 'package:lumareel/services/lumareel_database.dart';
 import 'package:lumareel/services/providers.dart';
 import 'package:lumareel/services/recording.dart';
 import 'package:lumareel/services/series_parser.dart';
+import 'package:lumareel/services/sleep_timer.dart';
 import 'package:lumareel/services/subtitle_formatter.dart';
 import 'package:lumareel/services/subtitle_pipeline.dart';
 import 'package:lumareel/services/subtitle_parser.dart';
@@ -722,6 +723,18 @@ void main() {
       expect(formatSubtitleDelay(500), '+0.5s');
       expect(formatSubtitleDelay(-100), '-0.1s');
       expect(formatSubtitleDelay(1000), '+1.0s');
+    });
+  });
+
+  group('sleep timer', () {
+    test('formats remaining durations as mm:ss or h:mm:ss', () {
+      expect(formatSleepRemaining(const Duration(minutes: 15)), '15:00');
+      expect(
+        formatSleepRemaining(const Duration(minutes: 89, seconds: 5)),
+        '1:29:05',
+      );
+      expect(formatSleepRemaining(Duration.zero), '00:00');
+      expect(formatSleepRemaining(const Duration(seconds: -4)), '00:00');
     });
   });
 

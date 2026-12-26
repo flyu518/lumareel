@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:window_manager/legacy.dart' as wm;
 
 import '../app_controller.dart';
+import '../services/sleep_timer.dart';
 import '../theme.dart';
 import 'dialogs.dart';
 import 'downloads_page.dart';
@@ -52,6 +53,58 @@ class AppShell extends StatelessWidget {
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
+        if (controller.miniMode) {
+          return CallbackShortcuts(
+            bindings: {
+              const SingleActivator(LogicalKeyboardKey.escape): () =>
+                  controller.setMiniMode(false),
+              const SingleActivator(LogicalKeyboardKey.keyP): () =>
+                  controller.setMiniMode(false),
+              const SingleActivator(LogicalKeyboardKey.keyR): () =>
+                  controller.recording
+                  ? controller.stopRecording()
+                  : controller.startRecording(),
+              const SingleActivator(LogicalKeyboardKey.keyS): () =>
+                  controller.takeScreenshot(),
+              const SingleActivator(LogicalKeyboardKey.keyM): () =>
+                  controller.addBookmark(),
+            },
+            child: Focus(
+              autofocus: true,
+              child: Scaffold(
+                backgroundColor: Colors.black,
+                body: Stack(
+                  children: [
+                    Positioned(
+                      left: 0,
+                      top: 0,
+                      child: _WindowMoveListener(controller: controller),
+                    ),
+                    Positioned.fill(
+                      child: ValueListenableBuilder<int>(
+                        valueListenable: controller.playheadTick,
+                        builder: (_, _, _) =>
+                            MiniPlayerPage(controller: controller),
+                      ),
+                    ),
+                    if (controller.isRecordingActive)
+                      Positioned(
+                        top: 40,
+                        left: 10,
+                        child: _RecordingIndicator(controller: controller),
+                      ),
+                    if (controller.sleepActive)
+                      Positioned(
+                        top: 40,
+                        right: 10,
+                        child: _SleepIndicator(controller: controller),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
         if (controller.minimalMode) {
           return CallbackShortcuts(
             bindings: {
@@ -75,6 +128,8 @@ class AppShell extends StatelessWidget {
                   showPlayerToolsDialog(context, controller),
               const SingleActivator(LogicalKeyboardKey.keyK): () =>
                   showBookmarksDialog(context, controller),
+              const SingleActivator(LogicalKeyboardKey.keyP): () =>
+                  controller.setMiniMode(true),
             },
             child: Focus(
               autofocus: true,
@@ -107,6 +162,10 @@ class AppShell extends StatelessWidget {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
+                            if (controller.sleepActive) ...[
+                              _SleepIndicator(controller: controller),
+                              const SizedBox(width: 8),
+                            ],
                             if (controller.isRecordingActive) ...[
                               _RecordingIndicator(controller: controller),
                               const SizedBox(width: 8),
@@ -170,6 +229,8 @@ class AppShell extends StatelessWidget {
                   showPlayerToolsDialog(context, controller),
               const SingleActivator(LogicalKeyboardKey.keyK): () =>
                   showBookmarksDialog(context, controller),
+              const SingleActivator(LogicalKeyboardKey.keyP): () =>
+                  controller.setMiniMode(true),
               const SingleActivator(LogicalKeyboardKey.keyB): () =>
                   controller.setMinimalMode(true),
               const SingleActivator(LogicalKeyboardKey.keyL): () =>
@@ -362,6 +423,10 @@ class _TitleBar extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               const SizedBox(width: 6),
+              if (controller.sleepActive) ...[
+                _SleepIndicator(controller: controller),
+                const SizedBox(width: 8),
+              ],
               if (controller.isRecordingActive) ...[
                 _RecordingIndicator(controller: controller),
                 const SizedBox(width: 8),
@@ -394,6 +459,58 @@ class _TitleBar extends StatelessWidget {
           ),
           const SizedBox(width: 4),
         ],
+      ),
+    );
+  }
+}
+
+class _SleepIndicator extends StatelessWidget {
+  const _SleepIndicator({required this.controller});
+
+  final LumareelController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = controller.sleepAtEnd
+        ? '播完暂停'
+        : '睡眠 ${formatSleepRemaining(controller.sleepRemaining ?? Duration.zero)}';
+    return Tooltip(
+      message: '点击取消睡眠定时',
+      child: Material(
+        color: const Color(0xFF101722),
+        borderRadius: BorderRadius.circular(9),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: controller.cancelSleepTimer,
+          child: Container(
+            height: 28,
+            padding: const EdgeInsets.symmetric(horizontal: 9),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(color: const Color(0x3391C0F2)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.bedtime_outlined,
+                  size: 13,
+                  color: LColors.blue,
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFFD6E4F6),
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

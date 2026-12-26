@@ -139,6 +139,20 @@ Future<void> main(List<String> args) async {
   if (args.contains('--tray-smoke')) {
     unawaited(_runTraySmoke(controller));
   }
+  if (args.contains('--sleep-smoke')) {
+    unawaited(_runSleepSmoke(controller));
+  }
+  if (args.contains('--mini')) {
+    unawaited(
+      Future<void>.delayed(
+        const Duration(milliseconds: 1500),
+        () => controller.setMiniMode(true),
+      ),
+    );
+  }
+  if (args.contains('--mini-smoke')) {
+    unawaited(_runMiniSmoke(controller));
+  }
 
   const options = wm.WindowOptions(
     size: Size(1440, 900),
@@ -192,6 +206,65 @@ Future<void> _runTraySmoke(LumareelController controller) async {
       .join('\n');
   try {
     await File('${Directory.systemTemp.path}/lumareel_tray_smoke.txt')
+        .writeAsString('$lines\n');
+  } catch (_) {}
+  await controller.quitFromTray();
+}
+
+Future<void> _runSleepSmoke(LumareelController controller) async {
+  await Future<void>.delayed(const Duration(seconds: 3));
+  final result = <String, Object?>{};
+  try {
+    if (controller.current != null && !controller.playing) {
+      await controller.togglePlay();
+    }
+    result['playingBefore'] = controller.playing;
+    controller.startSleepTimer(const Duration(seconds: 2));
+    result['sleepActiveAfterStart'] = controller.sleepActive;
+    await Future<void>.delayed(const Duration(milliseconds: 3600));
+    result['playingAfterTimer'] = controller.playing;
+    result['sleepActiveAfterTimer'] = controller.sleepActive;
+    result['notice'] = controller.notice;
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  final lines = result.entries
+      .map((entry) => '${entry.key}=${entry.value}')
+      .join('\n');
+  try {
+    await File('${Directory.systemTemp.path}/lumareel_sleep_smoke.txt')
+        .writeAsString('$lines\n');
+  } catch (_) {}
+  await controller.quitFromTray();
+}
+
+Future<void> _runMiniSmoke(LumareelController controller) async {
+  await Future<void>.delayed(const Duration(seconds: 3));
+  final result = <String, Object?>{};
+  try {
+    final before = await wm.windowManager.getSize();
+    result['beforeSize'] = '${before.width.round()}x${before.height.round()}';
+    await controller.setMiniMode(true);
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    final mini = await wm.windowManager.getSize();
+    result['miniMode'] = controller.miniMode;
+    result['miniSize'] = '${mini.width.round()}x${mini.height.round()}';
+    result['miniAlwaysOnTop'] = await wm.windowManager.isAlwaysOnTop();
+    await controller.setMiniMode(false);
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    final restored = await wm.windowManager.getSize();
+    result['restoredMode'] = controller.miniMode;
+    result['restoredSize'] =
+        '${restored.width.round()}x${restored.height.round()}';
+    result['restoredAlwaysOnTop'] = await wm.windowManager.isAlwaysOnTop();
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  final lines = result.entries
+      .map((entry) => '${entry.key}=${entry.value}')
+      .join('\n');
+  try {
+    await File('${Directory.systemTemp.path}/lumareel_mini_smoke.txt')
         .writeAsString('$lines\n');
   } catch (_) {}
   await controller.quitFromTray();

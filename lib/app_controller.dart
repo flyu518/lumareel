@@ -107,6 +107,13 @@ class LumareelController extends ChangeNotifier with TrayListener {
   bool minimizeToTray = true;
   bool closeToTray = false;
   bool _trayReady = false;
+  Timer? _sleepTimer;
+  DateTime? sleepEndsAt;
+  bool sleepAtEnd = false;
+  bool miniMode = false;
+  Size? _miniPrevSize;
+  Offset? _miniPrevPosition;
+  bool _miniPrevAlwaysOnTop = false;
   Timer? _clipboardTimer;
   Timer? _clipboardHideTimer;
   String? _lastClipboardText;
@@ -145,6 +152,13 @@ class LumareelController extends ChangeNotifier with TrayListener {
   bool get hasError => error != null && error!.isNotEmpty;
   bool get isRecordingActive => recording || recordingBusy;
   bool get trayReady => _trayReady;
+  bool get sleepActive => _sleepTimer != null || sleepAtEnd;
+  Duration? get sleepRemaining {
+    final ends = sleepEndsAt;
+    if (ends == null) return null;
+    final remaining = ends.difference(DateTime.now());
+    return remaining.isNegative ? Duration.zero : remaining;
+  }
 
   Duration get recordingElapsed {
     if (!recording) return Duration.zero;
@@ -436,6 +450,20 @@ class LumareelController extends ChangeNotifier with TrayListener {
     if (media != null) {
       media.lastPositionMs = 0;
       _persistMedia(media);
+    }
+    if (sleepAtEnd) {
+      sleepAtEnd = false;
+      _sleepTimer?.cancel();
+      _sleepTimer = null;
+      sleepEndsAt = null;
+      if (playing) {
+        try {
+          await player.pause();
+        } catch (_) {}
+      }
+      _notify();
+      _setNotice('当前视频已播放完毕，睡眠定时已暂停');
+      return;
     }
     if (autoNext && await _advanceQueue()) return;
     position = duration;
@@ -829,6 +857,59 @@ class LumareelController extends ChangeNotifier with TrayListener {
     loopBms = null;
     _notify();
     _setNotice('已清除 A-B 循环');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Sleep timer
+  // ---------------------------------------------------------------------------
+
+  void startSleepTimer(Duration duration) {
+    _sleepTimer?.cancel();
+    sleepAtEnd = false;
+    sleepEndsAt = DateTime.now().add(duration);
+    _sleepTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      final ends = sleepEndsAt;
+      if (ends == null) return;
+      if (!DateTime.now().isBefore(ends)) {
+        unawaited(_triggerSleep('睡眠定时已到'));
+      } else {
+        _notify();
+      }
+    });
+    _notify();
+    _setNotice('睡眠定时：${duration.inMinutes} 分钟后暂停播放');
+  }
+
+  void setSleepAtEnd() {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    sleepEndsAt = null;
+    sleepAtEnd = true;
+    _notify();
+    _setNotice('当前视频播放完后将暂停');
+  }
+
+  void cancelSleepTimer() {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    sleepEndsAt = null;
+    sleepAtEnd = false;
+    _notify();
+    _setNotice('已取消睡眠定时');
+  }
+
+  Future<void> _triggerSleep(String message) async {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    sleepEndsAt = null;
+    sleepAtEnd = false;
+    if (playing) {
+      try {
+        await player.pause();
+      } catch (_) {}
+    }
+    _notify();
+    _setNotice('$message，已暂停播放');
   }
 
   // ---------------------------------------------------------------------------
@@ -1891,6 +1972,10 @@ class LumareelController extends ChangeNotifier with TrayListener {
 
   /// Called before the window closes: pause the active worker and flush state.
   Future<void> shutdown() async {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    sleepEndsAt = null;
+    sleepAtEnd = false;
     if (recording) await stopRecording();
     final pendingRecording = _recordingSave;
     if (pendingRecording != null) {
@@ -2115,11 +2200,64 @@ class LumareelController extends ChangeNotifier with TrayListener {
   /// page header) and restores the normal window on exit.
   Future<void> setMinimalMode(bool value) async {
     if (minimalMode == value) return;
+    if (value && miniMode) await setMiniMode(false);
     minimalMode = value;
     _notify();
     try {
       await wm.windowManager.setFullScreen(value);
     } catch (_) {}
+  }
+
+  /// Toggles the small always-on-top window. The previous window size,
+  /// position, always-on-top state and minimum size are restored on exit.
+  Future<void> setMiniMode(bool value) async {
+    if (miniMode == value) return;
+    if (value) {
+      try {
+        if (minimalMode) {
+          minimalMode = false;
+          try {
+            await wm.windowManager.setFullScreen(false);
+          } catch (_) {}
+        }
+        if (await wm.windowManager.isMaximized()) {
+          await wm.windowManager.unmaximize();
+        }
+        _miniPrevSize = await wm.windowManager.getSize();
+        _miniPrevPosition = await wm.windowManager.getPosition();
+        _miniPrevAlwaysOnTop = await wm.windowManager.isAlwaysOnTop();
+        miniMode = true;
+        _notify();
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        await wm.windowManager.setMinimumSize(const Size(320, 180));
+        await wm.windowManager.setAlwaysOnTop(true);
+        await wm.windowManager.setSize(const Size(440, 280));
+        final previous = _miniPrevPosition;
+        final target = previous == null
+            ? const Offset(80, 80)
+            : Offset(math.max(40.0, previous.dx), math.max(40.0, previous.dy));
+        await wm.windowManager.setPosition(target);
+      } catch (_) {
+        miniMode = false;
+        _notify();
+      }
+    } else {
+      try {
+        await wm.windowManager.setAlwaysOnTop(_miniPrevAlwaysOnTop);
+        final size = _miniPrevSize;
+        if (size != null) await wm.windowManager.setSize(size);
+        final position = _miniPrevPosition;
+        if (position != null) await wm.windowManager.setPosition(position);
+        await wm.windowManager.setMinimumSize(const Size(1180, 720));
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        miniMode = false;
+        _notify();
+        await wm.windowManager.focus();
+      } catch (_) {
+        miniMode = false;
+        _notify();
+      }
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -2393,6 +2531,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
       }
     } catch (_) {}
     _noticeTimer?.cancel();
+    _sleepTimer?.cancel();
     _windowDragTimer?.cancel();
     playheadTick.dispose();
     _clipboardTimer?.cancel();

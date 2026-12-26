@@ -6,6 +6,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:window_manager/legacy.dart' as wm;
 
 import '../app_controller.dart';
 import '../models/subtitle_cue.dart';
@@ -757,6 +758,13 @@ class _PlayerControlsState extends State<_PlayerControls> {
               ),
               const SizedBox(width: 2),
               MiniIconButton(
+                icon: Icons.picture_in_picture_alt_rounded,
+                tooltip: '迷你置顶小窗 · P',
+                color: const Color(0xCCFFFFFF),
+                onTap: () => c.setMiniMode(true),
+              ),
+              const SizedBox(width: 2),
+              MiniIconButton(
                 icon: Icons.open_in_full_rounded,
                 tooltip: '进入极简全屏模式',
                 color: const Color(0xCCFFFFFF),
@@ -1270,6 +1278,205 @@ class _MetaRow extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Compact always-on-top window used by `LumareelController.miniMode`.
+class MiniPlayerPage extends StatelessWidget {
+  const MiniPlayerPage({super.key, required this.controller});
+
+  final LumareelController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final media = c.current;
+    final cue = c.activeCue;
+    return ColoredBox(
+      color: Colors.black,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: media == null ? c.openFilePicker : c.togglePlay,
+            onDoubleTap: () => c.setMiniMode(false),
+            child: media != null
+                ? _VideoHost(controller: c)
+                : const ColoredBox(
+                    color: Color(0xFF0D0E11),
+                    child: Center(
+                      child: Icon(
+                        Icons.movie_outlined,
+                        size: 42,
+                        color: LColors.muted2,
+                      ),
+                    ),
+                  ),
+          ),
+          if (media != null && cue != null)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 0, 14, 48),
+                    child: _SubtitleOverlay(
+                      cue: cue,
+                      fontSize: c.subtitleFontSize.clamp(12.0, 20.0),
+                      outline: c.subtitleOutline,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onPanStart: (_) {
+                c.beginWindowDrag();
+                unawaited(wm.windowManager.startDragging());
+              },
+              onPanEnd: (_) => c.endWindowDrag(),
+              onDoubleTap: () => c.setMiniMode(false),
+              child: Container(
+                height: 34,
+                padding: const EdgeInsets.only(left: 10, right: 3),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0xCC000000), Color(0x00000000)],
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 18,
+                      height: 18,
+                      decoration: BoxDecoration(
+                        color: LColors.lime,
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                      child: const Icon(
+                        Icons.play_arrow_rounded,
+                        size: 14,
+                        color: Color(0xFF0E1013),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    const Expanded(
+                      child: Text(
+                        'Lumareel · 迷你小窗',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xD9FFFFFF),
+                        ),
+                      ),
+                    ),
+                    MiniIconButton(
+                      icon: Icons.open_in_full_rounded,
+                      tooltip: '恢复主窗口 · Esc',
+                      onTap: () => c.setMiniMode(false),
+                      size: 26,
+                      iconSize: 14,
+                      color: const Color(0xD9FFFFFF),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(10, 22, 8, 7),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0x00000000), Color(0xCC000000)],
+                ),
+              ),
+              child: Row(
+                children: [
+                  MiniIconButton(
+                    icon: Icons.replay_10_rounded,
+                    tooltip: '后退 10 秒',
+                    onTap: () => c.seekBy(-10),
+                    size: 30,
+                    iconSize: 17,
+                    color: const Color(0xE6FFFFFF),
+                  ),
+                  const SizedBox(width: 2),
+                  Material(
+                    color: LColors.lime,
+                    shape: const CircleBorder(),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: c.togglePlay,
+                      child: SizedBox(
+                        width: 36,
+                        height: 36,
+                        child: Icon(
+                          c.playing
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                          size: 21,
+                          color: const Color(0xFF0E1013),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  MiniIconButton(
+                    icon: Icons.forward_10_rounded,
+                    tooltip: '前进 10 秒',
+                    onTap: () => c.seekBy(10),
+                    size: 30,
+                    iconSize: 17,
+                    color: const Color(0xE6FFFFFF),
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      media == null
+                          ? '未在播放'
+                          : '${formatClock(c.position)} / ${formatClock(c.duration)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        color: Color(0xD9FFFFFF),
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                  MiniIconButton(
+                    icon: c.subtitlesEnabled
+                        ? Icons.closed_caption_rounded
+                        : Icons.closed_caption_off_rounded,
+                    tooltip: '显示 / 隐藏字幕',
+                    onTap: c.toggleSubtitles,
+                    size: 28,
+                    iconSize: 16,
+                    color: c.subtitlesEnabled
+                        ? LColors.lime
+                        : const Color(0x99FFFFFF),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

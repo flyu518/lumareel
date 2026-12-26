@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app_controller.dart';
 import '../models/bookmark.dart';
 import '../models/playback_segments.dart';
+import '../services/sleep_timer.dart';
 import '../services/subtitle_timing.dart';
 import '../theme.dart';
 import 'bookmarks_dialog.dart';
@@ -603,6 +604,86 @@ Future<void> showPlayerToolsDialog(
                             ),
                           ),
                       ],
+                      const Divider(height: 22, color: LColors.line),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.bedtime_outlined,
+                            size: 17,
+                            color: LColors.blue,
+                          ),
+                          const SizedBox(width: 7),
+                          const Text(
+                            '睡眠定时',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          if (controller.sleepActive)
+                            LTag(
+                              label: controller.sleepAtEnd
+                                  ? '播完暂停'
+                                  : formatSleepRemaining(
+                                      controller.sleepRemaining ??
+                                          Duration.zero,
+                                    ),
+                              color: LColors.blue,
+                              dot: true,
+                            ),
+                          const Spacer(),
+                          if (controller.sleepActive)
+                            LButton(
+                              label: '取消定时',
+                              height: 28,
+                              kind: LButtonKind.quiet,
+                              onTap: () {
+                                controller.cancelSleepTimer();
+                                setState(() {});
+                              },
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final minutes in const [15, 30, 60, 90])
+                            LButton(
+                              label: '$minutes 分钟',
+                              height: 30,
+                              kind: LButtonKind.quiet,
+                              onTap: () {
+                                controller.startSleepTimer(
+                                  Duration(minutes: minutes),
+                                );
+                                setState(() {});
+                              },
+                            ),
+                          LButton(
+                            label: '当前视频播完',
+                            height: 30,
+                            kind: controller.sleepAtEnd
+                                ? LButtonKind.primary
+                                : LButtonKind.quiet,
+                            onTap: () {
+                              controller.setSleepAtEnd();
+                              setState(() {});
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 5),
+                      const Text(
+                        '到时间后自动暂停；倒计时显示在标题栏，点击即可取消。选择「当前视频播完」会在本片结束时暂停，不自动连播。',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: LColors.muted2,
+                          height: 1.45,
+                        ),
+                      ),
                       const Divider(height: 22, color: LColors.line),
                       Row(
                         children: [
