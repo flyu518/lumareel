@@ -8,10 +8,12 @@ import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart' hide SubtitleTrack;
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import 'models/collections.dart';
 import 'models/download_task.dart';
 import 'models/media_item.dart';
+import 'models/playback_segments.dart';
 import 'models/subtitle_cue.dart';
 import 'models/subtitle_task.dart';
 import 'services/lumareel_database.dart';
@@ -72,6 +74,10 @@ class LumareelController extends ChangeNotifier {
   String? _activeDownloadId;
   DateTime _lastDownloadPersist = DateTime.fromMillisecondsSinceEpoch(0);
   bool _subtitleWorking = false;
+  PlaybackSegments segments = PlaybackSegments();
+  int? loopAms;
+  int? loopBms;
+  bool _applyingSkip = false;
 
   List<String>? _playQueue;
   int _queueIndex = 0;
@@ -262,6 +268,7 @@ class LumareelController extends ChangeNotifier {
   void _bindStreams() {
     _positionSub = player.stream.position.listen((value) {
       position = value;
+      _applyPlayerTools();
       final media = current;
       if (media != null) {
         final total = duration.inMilliseconds > 0 ? duration.inMilliseconds : media.durationMs;
@@ -393,6 +400,9 @@ class LumareelController extends ChangeNotifier {
     }
 
     current = item;
+    segments = item.isRemote ? PlaybackSegments() : _db.loadSegments(item.path);
+    loopAms = null;
+    loopBms = null;
     position = Duration.zero;
     duration = Duration(milliseconds: item.durationMs);
     playing = false;
@@ -552,6 +562,129 @@ class LumareelController extends ChangeNotifier {
     autoNext = value;
     await _saveSettings();
     _setNotice(value ? '已开启自动连播' : '已切换为手动选集');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Player tools: screenshot, intro/outro skip, A-B loop
+  // ---------------------------------------------------------------------------
+
+  void _applyPlayerTools() {
+    if (_applyingSkip || !playing || current == null) return;
+    final ms = position.inMilliseconds;
+    if (loopAms != null && loopBms != null) {
+      if (ms >= loopBms!) {
+        _applyingSkip = true;
+        unawaited(player.seek(Duration(milliseconds: loopAms!)).whenComplete(() => _applyingSkip = false));
+      }
+      return;
+    }
+    if (segments.skipIntro && segments.hasIntro && ms >= segments.introStartMs && ms < segments.introEndMs) {
+      _applyingSkip = true;
+      unawaited(player.seek(Duration(milliseconds: segments.introEndMs)).whenComplete(() => _applyingSkip = false));
+      _setNotice('已跳过片头');
+      return;
+    }
+    if (segments.skipOutro && segments.hasOutro && ms >= segments.outroStartMs && ms < segments.outroEndMs) {
+      _applyingSkip = true;
+      unawaited(player.seek(Duration(milliseconds: segments.outroEndMs)).whenComplete(() => _applyingSkip = false));
+      _setNotice('已跳过片尾');
+    }
+  }
+
+  Future<void> saveCurrentSegments(PlaybackSegments value) async {
+    final media = current;
+    if (media == null) return;
+    segments = value;
+    if (!media.isRemote) {
+      _db.saveSegments(media.path, value);
+    }
+    _notify();
+    _setNotice(media.isRemote ? '片头片尾已应用（在线播放不持久化）' : '片头片尾已保存');
+  }
+
+  Future<void> resetCurrentSegments() async {
+    final media = current;
+    if (media == null) return;
+    segments = PlaybackSegments();
+    if (!media.isRemote) _db.deleteSegments(media.path);
+    _notify();
+    _setNotice('已清除片头片尾设置');
+  }
+
+  void setLoopPointA() {
+    loopAms = position.inMilliseconds;
+    if (loopBms != null && loopBms! <= loopAms!) loopBms = null;
+    _notify();
+    _setNotice('A 点已设为 ${_clockMs(loopAms!)}');
+  }
+
+  void setLoopPointB() {
+    if (loopAms == null) {
+      setLoopPointA();
+      return;
+    }
+    if (position.inMilliseconds <= loopAms! + 300) {
+      _setNotice('B 点需要晚于 A 点，请先播放或拖动一段');
+      return;
+    }
+    loopBms = position.inMilliseconds;
+    _notify();
+    _setNotice('A-B 循环已开启：${_clockMs(loopAms!)} → ${_clockMs(loopBms!)}');
+  }
+
+  void clearLoop() {
+    loopAms = null;
+    loopBms = null;
+    _notify();
+    _setNotice('已清除 A-B 循环');
+  }
+
+  Future<void> takeScreenshot() async {
+    final media = current;
+    if (media == null) {
+      _setNotice('先打开一个视频再截图');
+      return;
+    }
+    final ffmpeg = await YtDlpService.ffmpegPath();
+    if (ffmpeg == null) {
+      _setNotice('未找到 ffmpeg，无法截图');
+      return;
+    }
+    try {
+      final docs = await getApplicationDocumentsDirectory();
+      final dir = Directory(p.join(docs.path, 'Lumareel', 'Screenshots'));
+      if (!await dir.exists()) await dir.create(recursive: true);
+      final safeTitle = media.title.replaceAll(RegExp(r'[\\/:*?"<>|]+'), '_');
+      final now = DateTime.now();
+      String two(int value) => value.toString().padLeft(2, '0');
+      final stamp = '${now.year}${two(now.month)}${two(now.day)}_${two(now.hour)}${two(now.minute)}${two(now.second)}';
+      final target = p.join(dir.path, '${safeTitle.isEmpty ? 'frame' : safeTitle}_$stamp.png');
+      final args = <String>[
+        '-hide_banner', '-loglevel', 'error', '-y',
+        if (position.inMilliseconds > 0) ...['-ss', (position.inMilliseconds / 1000).toStringAsFixed(3)],
+        '-i', media.path,
+        '-frames:v', '1',
+        '-q:v', '2',
+        target,
+      ];
+      final result = await Process.run(ffmpeg, args).timeout(const Duration(seconds: 60));
+      if (result.exitCode == 0 && await File(target).exists()) {
+        _setNotice('截图已保存：$target');
+      } else {
+        _setNotice('截图失败：${(result.stderr as String).trim()}');
+      }
+    } catch (exception) {
+      _setNotice('截图失败：$exception');
+    }
+  }
+
+  String _clockMs(int ms) {
+    final total = ms ~/ 1000;
+    final h = total ~/ 3600;
+    final m = (total % 3600) ~/ 60;
+    final s = total % 60;
+    String two(int n) => n.toString().padLeft(2, '0');
+    return h > 0 ? '${two(h)}:${two(m)}:${two(s)}' : '${two(m)}:${two(s)}';
   }
 
   Future<void> playNextInQueue() async {

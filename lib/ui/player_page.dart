@@ -9,6 +9,7 @@ import '../app_controller.dart';
 import '../models/subtitle_cue.dart';
 import '../theme.dart';
 import 'dialogs.dart';
+import 'player_tools.dart';
 import 'widgets.dart';
 
 class PlayerPage extends StatefulWidget {
@@ -547,6 +548,13 @@ class _PlayerControls extends StatelessWidget {
                 ),
               ),
               const Spacer(),
+              _TextControl(
+                icon: Icons.tune_rounded,
+                label: '工具',
+                tooltip: '截图 / 片头片尾 / A-B 循环',
+                onTap: () => showPlayerToolsDialog(context, c),
+              ),
+              const SizedBox(width: 2),
               if (c.currentSeries != null) ...[
                 _TextControl(
                   icon: Icons.video_library_outlined,

@@ -255,7 +255,7 @@ class SettingsPage extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 10),
-                      const _InfoLine(label: '版本', value: '0.3.0 · 字幕工坊'),
+                      const _InfoLine(label: '版本', value: '0.4.0 · 播放工具'),
                       const _InfoLine(label: 'Flutter', value: '3.50.4 / Dart 3.14.4'),
                       const _InfoLine(label: '播放引擎', value: 'media_kit 2.0.1 · libmpv'),
                       const _InfoLine(label: '本地存储', value: 'SQLite · lumareel.sqlite'),

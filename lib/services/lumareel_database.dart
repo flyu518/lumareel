@@ -9,6 +9,7 @@ import 'package:sqlite3/sqlite3.dart';
 import '../models/collections.dart';
 import '../models/download_task.dart';
 import '../models/media_item.dart';
+import '../models/playback_segments.dart';
 import '../models/subtitle_task.dart';
 
 /// Local SQLite store for Lumareel.
@@ -133,8 +134,20 @@ class LumareelDatabase {
         updated_at INTEGER NOT NULL
       );
     ''');
+    db.execute('''
+      CREATE TABLE IF NOT EXISTS media_segments (
+        media_path TEXT PRIMARY KEY,
+        intro_start_ms INTEGER NOT NULL DEFAULT 0,
+        intro_end_ms INTEGER NOT NULL DEFAULT 0,
+        outro_start_ms INTEGER NOT NULL DEFAULT 0,
+        outro_end_ms INTEGER NOT NULL DEFAULT 0,
+        skip_intro INTEGER NOT NULL DEFAULT 0,
+        skip_outro INTEGER NOT NULL DEFAULT 0,
+        FOREIGN KEY (media_path) REFERENCES media(path) ON DELETE CASCADE
+      );
+    ''');
     db.execute('CREATE INDEX IF NOT EXISTS idx_media_series ON media(series_id);');
-    db.execute('PRAGMA user_version = 4;');
+    db.execute('PRAGMA user_version = 5;');
   }
 
   // ---------------------------------------------------------------------------
@@ -464,6 +477,51 @@ class LumareelDatabase {
 
   void deleteSubtitleTask(String id) {
     _database.execute('DELETE FROM subtitle_tasks WHERE id = ?;', [id]);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Intro / outro segments
+  // ---------------------------------------------------------------------------
+
+  PlaybackSegments loadSegments(String mediaPath) {
+    final rows = _database.select('SELECT * FROM media_segments WHERE media_path = ?;', [mediaPath]);
+    if (rows.isEmpty) return PlaybackSegments();
+    final row = rows.first;
+    return PlaybackSegments.fromMap({
+      'intro_start_ms': row['intro_start_ms'],
+      'intro_end_ms': row['intro_end_ms'],
+      'outro_start_ms': row['outro_start_ms'],
+      'outro_end_ms': row['outro_end_ms'],
+      'skip_intro': row['skip_intro'],
+      'skip_outro': row['skip_outro'],
+    });
+  }
+
+  void saveSegments(String mediaPath, PlaybackSegments segments) {
+    final data = segments.toMap();
+    _database.execute('''
+      INSERT INTO media_segments (media_path, intro_start_ms, intro_end_ms, outro_start_ms, outro_end_ms, skip_intro, skip_outro)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(media_path) DO UPDATE SET
+        intro_start_ms = excluded.intro_start_ms,
+        intro_end_ms = excluded.intro_end_ms,
+        outro_start_ms = excluded.outro_start_ms,
+        outro_end_ms = excluded.outro_end_ms,
+        skip_intro = excluded.skip_intro,
+        skip_outro = excluded.skip_outro;
+    ''', [
+      mediaPath,
+      data['intro_start_ms'],
+      data['intro_end_ms'],
+      data['outro_start_ms'],
+      data['outro_end_ms'],
+      data['skip_intro'],
+      data['skip_outro'],
+    ]);
+  }
+
+  void deleteSegments(String mediaPath) {
+    _database.execute('DELETE FROM media_segments WHERE media_path = ?;', [mediaPath]);
   }
 
   // ---------------------------------------------------------------------------

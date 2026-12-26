@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumareel/models/collections.dart';
 import 'package:lumareel/models/download_task.dart';
 import 'package:lumareel/models/media_item.dart';
+import 'package:lumareel/models/playback_segments.dart';
 import 'package:lumareel/models/subtitle_task.dart';
 import 'package:lumareel/services/lumareel_database.dart';
 import 'package:lumareel/services/providers.dart';
@@ -217,6 +218,27 @@ void main() {
 
       db.deleteSubtitleTask('st-1');
       expect(db.loadSubtitleTasks(), isEmpty);
+    });
+
+    test('stores intro/outro segments and removes them with media', () {
+      db.upsertMedia(MediaItem(path: r'D:\videos\seg.mp4', title: 'seg'));
+      db.saveSegments(
+        r'D:\videos\seg.mp4',
+        PlaybackSegments(
+          introStartMs: 0,
+          introEndMs: 18000,
+          outroStartMs: 235000,
+          outroEndMs: 253000,
+          skipIntro: true,
+          skipOutro: true,
+        ),
+      );
+      final loaded = db.loadSegments(r'D:\videos\seg.mp4');
+      expect(loaded.introEndMs, 18000);
+      expect(loaded.outroStartMs, 235000);
+      expect(loaded.skipIntro, isTrue);
+      db.deleteMedia(r'D:\videos\seg.mp4');
+      expect(db.loadSegments(r'D:\videos\seg.mp4').hasIntro, isFalse);
     });
   });
 
