@@ -13,9 +13,10 @@ import 'player_tools.dart';
 import 'widgets.dart';
 
 class PlayerPage extends StatefulWidget {
-  const PlayerPage({super.key, required this.controller});
+  const PlayerPage({super.key, required this.controller, this.minimal = false});
 
   final LumareelController controller;
+  final bool minimal;
 
   @override
   State<PlayerPage> createState() => _PlayerPageState();
@@ -27,6 +28,20 @@ class _PlayerPageState extends State<PlayerPage> {
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
+    if (widget.minimal) {
+      return SizedBox.expand(
+        child: _Stage(
+          controller: c,
+          minimal: true,
+          dragValue: _dragValue,
+          onDragChanged: (value) => setState(() => _dragValue = value),
+          onDragEnd: (value) {
+            setState(() => _dragValue = null);
+            c.seekToFraction(value);
+          },
+        ),
+      );
+    }
     return LayoutBuilder(
       builder: (context, constraints) {
         final stageHeight = (constraints.maxHeight * 0.64).clamp(300.0, 480.0);
@@ -36,6 +51,7 @@ class _PlayerPageState extends State<PlayerPage> {
               height: stageHeight,
               child: _Stage(
                 controller: c,
+                minimal: false,
                 dragValue: _dragValue,
                 onDragChanged: (value) => setState(() => _dragValue = value),
                 onDragEnd: (value) {
@@ -65,12 +81,14 @@ class _PlayerPageState extends State<PlayerPage> {
 class _Stage extends StatelessWidget {
   const _Stage({
     required this.controller,
+    required this.minimal,
     required this.dragValue,
     required this.onDragChanged,
     required this.onDragEnd,
   });
 
   final LumareelController controller;
+  final bool minimal;
   final double? dragValue;
   final ValueChanged<double> onDragChanged;
   final ValueChanged<double> onDragEnd;
@@ -84,8 +102,8 @@ class _Stage extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: Colors.black,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: LColors.line),
+        borderRadius: minimal ? BorderRadius.zero : BorderRadius.circular(22),
+        border: minimal ? null : Border.all(color: LColors.line),
       ),
       clipBehavior: Clip.antiAlias,
       child: Stack(
@@ -121,6 +139,7 @@ class _Stage extends StatelessWidget {
           ),
 
           // top status chips
+          if (!minimal)
           Positioned(
             top: 16,
             left: 18,
@@ -585,6 +604,13 @@ class _PlayerControls extends StatelessWidget {
               ),
               const SizedBox(width: 2),
               _TextControl(label: '${c.speed}x', tooltip: '播放速度', onTap: c.cycleSpeed),
+              const SizedBox(width: 2),
+              MiniIconButton(
+                icon: Icons.open_in_full_rounded,
+                tooltip: '进入极简全屏模式',
+                color: const Color(0xCCFFFFFF),
+                onTap: () => c.setMinimalMode(true),
+              ),
             ],
           ),
         ],

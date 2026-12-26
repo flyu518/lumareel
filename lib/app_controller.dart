@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -10,6 +12,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:pasteboard/pasteboard.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:window_manager/legacy.dart' as wm;
 
 import 'models/collections.dart';
 import 'models/download_task.dart';
@@ -81,6 +84,7 @@ class LumareelController extends ChangeNotifier {
   bool _applyingSkip = false;
   bool clipboardMonitoring = true;
   String? clipboardUrl;
+  bool minimalMode = false;
   Timer? _clipboardTimer;
   Timer? _clipboardHideTimer;
   String? _lastClipboardText;
@@ -1444,6 +1448,17 @@ class LumareelController extends ChangeNotifier {
       _clipboardTimer = null;
     }
     _notify();
+  }
+
+  /// Enters the borderless, full-window playback mode (no title bar/sidebar/
+  /// page header) and restores the normal window on exit.
+  Future<void> setMinimalMode(bool value) async {
+    if (minimalMode == value) return;
+    minimalMode = value;
+    _notify();
+    try {
+      await wm.windowManager.setFullScreen(value);
+    } catch (_) {}
   }
 
   void dismissClipboardSuggestion() {

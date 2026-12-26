@@ -49,6 +49,39 @@ class AppShell extends StatelessWidget {
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
+        if (controller.minimalMode) {
+          return CallbackShortcuts(
+            bindings: {
+              const SingleActivator(LogicalKeyboardKey.escape): () => controller.setMinimalMode(false),
+            },
+            child: Focus(
+              autofocus: true,
+              child: Scaffold(
+                backgroundColor: Colors.black,
+                body: Stack(
+                  children: [
+                    Positioned.fill(child: PlayerPage(controller: controller, minimal: true)),
+                    Positioned(
+                      top: 16,
+                      right: 18,
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(color: const Color(0x99060A0B), borderRadius: BorderRadius.circular(14), border: Border.all(color: LColors.line)),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Padding(padding: EdgeInsets.symmetric(horizontal: 6), child: Text('极简模式 · Esc 退出', style: TextStyle(fontSize: 10, color: LColors.muted))),
+                            LButton(label: '退出极简', icon: Icons.close_rounded, height: 30, kind: LButtonKind.primary, onTap: () => controller.setMinimalMode(false)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
         return CallbackShortcuts(
           bindings: {
             const SingleActivator(LogicalKeyboardKey.space, control: true, shift: true): () => showQuickOpenDialog(context, controller),
