@@ -13,6 +13,9 @@ class MediaItem {
     int? lastPlayedAt,
     int? addedAt,
     this.subtitlePath,
+    this.seriesId,
+    this.seasonNumber,
+    this.episodeNumber,
   })  : lastPlayedAt = lastPlayedAt ?? 0,
         addedAt = addedAt ?? DateTime.now().millisecondsSinceEpoch;
 
@@ -23,6 +26,9 @@ class MediaItem {
   int lastPlayedAt;
   final int addedAt;
   String? subtitlePath;
+  String? seriesId;
+  int? seasonNumber;
+  int? episodeNumber;
 
   String get fileName => p.basename(path);
 
@@ -39,6 +45,9 @@ class MediaItem {
     int? lastPositionMs,
     int? lastPlayedAt,
     String? subtitlePath,
+    String? seriesId,
+    int? seasonNumber,
+    int? episodeNumber,
   }) {
     return MediaItem(
       path: path,
@@ -48,6 +57,9 @@ class MediaItem {
       lastPlayedAt: lastPlayedAt ?? this.lastPlayedAt,
       addedAt: addedAt,
       subtitlePath: subtitlePath ?? this.subtitlePath,
+      seriesId: seriesId ?? this.seriesId,
+      seasonNumber: seasonNumber ?? this.seasonNumber,
+      episodeNumber: episodeNumber ?? this.episodeNumber,
     );
   }
 
@@ -59,6 +71,9 @@ class MediaItem {
         'lastPlayedAt': lastPlayedAt,
         'addedAt': addedAt,
         'subtitlePath': subtitlePath,
+        'seriesId': seriesId,
+        'seasonNumber': seasonNumber,
+        'episodeNumber': episodeNumber,
       };
 
   factory MediaItem.fromJson(Map<String, dynamic> json) {
@@ -70,6 +85,9 @@ class MediaItem {
       lastPlayedAt: (json['lastPlayedAt'] as num?)?.toInt() ?? 0,
       addedAt: (json['addedAt'] as num?)?.toInt(),
       subtitlePath: json['subtitlePath'] as String?,
+      seriesId: json['seriesId'] as String?,
+      seasonNumber: (json['seasonNumber'] as num?)?.toInt(),
+      episodeNumber: (json['episodeNumber'] as num?)?.toInt(),
     );
   }
 

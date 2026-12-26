@@ -1,0 +1,639 @@
+// ignore_for_file: deprecated_member_use, use_build_context_synchronously, unnecessary_underscores, unnecessary_string_interpolations
+
+import 'package:flutter/material.dart';
+
+import '../app_controller.dart';
+import '../models/collections.dart';
+import '../models/media_item.dart';
+import '../theme.dart';
+import 'widgets.dart';
+
+InputDecoration lInputDecoration(String hint, {String? label}) {
+  return InputDecoration(
+    hintText: hint,
+    labelText: label,
+    hintStyle: const TextStyle(fontSize: 12, color: LColors.muted2),
+    labelStyle: const TextStyle(fontSize: 11, color: LColors.muted),
+    filled: true,
+    fillColor: const Color(0xFF0A100E),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: LColors.line)),
+    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: LColors.line)),
+    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: LColors.lime.withValues(alpha: 0.5))),
+  );
+}
+
+Widget _dialogShell({required Widget child, double width = 440}) {
+  return Dialog(
+    backgroundColor: LColors.panel,
+    insetPadding: const EdgeInsets.all(24),
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(18),
+      side: const BorderSide(color: LColors.line),
+    ),
+    child: ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: width),
+      child: Padding(padding: const EdgeInsets.fromLTRB(20, 18, 20, 16), child: child),
+    ),
+  );
+}
+
+Widget _dialogTitle(BuildContext context, String title, {String? subtitle}) {
+  return Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, letterSpacing: -0.2)),
+            if (subtitle != null) ...[
+              const SizedBox(height: 5),
+              Text(subtitle, style: const TextStyle(fontSize: 11.5, color: LColors.muted, height: 1.55)),
+            ],
+          ],
+        ),
+      ),
+      MiniIconButton(icon: Icons.close_rounded, tooltip: '关闭', onTap: () => Navigator.of(context).pop(), size: 28, iconSize: 17),
+    ],
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Create video list
+// ---------------------------------------------------------------------------
+
+Future<VideoList?> showCreateVideoListDialog(BuildContext context, LumareelController controller) async {
+  final titleController = TextEditingController();
+  final descriptionController = TextEditingController();
+  String? error;
+  var busy = false;
+
+  final result = await showDialog<VideoList>(
+    context: context,
+    builder: (dialogContext) {
+      return StatefulBuilder(
+        builder: (context, setState) {
+          Future<void> submit() async {
+            if (busy) return;
+            if (titleController.text.trim().isEmpty) {
+              setState(() => error = '请给列表起个名字');
+              return;
+            }
+            setState(() {
+              busy = true;
+              error = null;
+            });
+            try {
+              final list = await controller.createVideoList(
+                titleController.text,
+                description: descriptionController.text,
+              );
+              if (dialogContext.mounted) Navigator.of(dialogContext).pop(list);
+            } catch (exception) {
+              if (mountedDialog(dialogContext)) {
+                setState(() {
+                  busy = false;
+                  error = '创建失败：$exception';
+                });
+              }
+            }
+          }
+
+          return _dialogShell(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _dialogTitle(dialogContext, '新建视频列表', subtitle: '把想一起看的作品放在一起。创建后可在播放页把视频加入多个列表。'),
+                const SizedBox(height: 15),
+                TextField(
+                  controller: titleController,
+                  autofocus: true,
+                  style: const TextStyle(fontSize: 13),
+                  decoration: lInputDecoration('例如：周末片单、收藏、学习片段', label: '列表名称'),
+                  onSubmitted: (_) => submit(),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: descriptionController,
+                  style: const TextStyle(fontSize: 12),
+                  decoration: lInputDecoration('可选，一句话说明这个列表', label: '简介'),
+                  onSubmitted: (_) => submit(),
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  Text(error!, style: const TextStyle(fontSize: 11, color: LColors.danger)),
+                ],
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    LButton(label: '取消', onTap: busy ? null : () => Navigator.of(dialogContext).pop()),
+                    const SizedBox(width: 8),
+                    LButton(
+                      label: busy ? '创建中…' : '创建列表',
+                      icon: Icons.add_rounded,
+                      kind: LButtonKind.primary,
+                      onTap: busy ? null : submit,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    },
+  );
+
+  titleController.dispose();
+  descriptionController.dispose();
+  return result;
+}
+
+bool mountedDialog(BuildContext context) => context.mounted;
+
+// ---------------------------------------------------------------------------
+// Add / remove current media from video lists
+// ---------------------------------------------------------------------------
+
+Future<void> showAddToListDialog(BuildContext context, LumareelController controller, MediaItem media) async {
+  final selected = controller.videoLists
+      .where((list) => list.paths.any((path) => path == media.path))
+      .map((list) => list.id)
+      .toSet();
+  final newTitleController = TextEditingController();
+  var busy = false;
+  String? error;
+
+  await showDialog<void>(
+    context: context,
+    builder: (dialogContext) {
+      return StatefulBuilder(
+        builder: (context, setState) {
+          Future<void> save() async {
+            if (busy) return;
+            setState(() {
+              busy = true;
+              error = null;
+            });
+            try {
+              await controller.setMediaLists(
+                media.path,
+                selected,
+                newListTitle: newTitleController.text.trim().isEmpty ? null : newTitleController.text,
+              );
+              if (dialogContext.mounted) Navigator.of(dialogContext).pop();
+            } catch (exception) {
+              if (dialogContext.mounted) {
+                setState(() {
+                  busy = false;
+                  error = '保存失败：$exception';
+                });
+              }
+            }
+          }
+
+          return _dialogShell(
+            width: 460,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _dialogTitle(dialogContext, '加入视频列表', subtitle: '“${media.title}”可以同时属于多个视频列表；取消勾选即可从对应列表移除。'),
+                const SizedBox(height: 12),
+                if (controller.videoLists.isEmpty)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: LColors.panelSoft,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: LColors.line),
+                    ),
+                    child: const Text('还没有视频列表，可以在下面新建一个。', style: TextStyle(fontSize: 11.5, color: LColors.muted)),
+                  )
+                else
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 230),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: controller.videoLists.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 4),
+                      itemBuilder: (context, index) {
+                        final list = controller.videoLists[index];
+                        final checked = selected.contains(list.id);
+                        return Material(
+                          color: checked ? LColors.lime.withValues(alpha: 0.07) : LColors.panelSoft,
+                          borderRadius: BorderRadius.circular(9),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () => setState(() {
+                              if (checked) {
+                                selected.remove(list.id);
+                              } else {
+                                selected.add(list.id);
+                              }
+                            }),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                              child: Row(
+                                children: [
+                                  Checkbox(
+                                    value: checked,
+                                    activeColor: LColors.lime,
+                                    checkColor: const Color(0xFF11170B),
+                                    side: const BorderSide(color: LColors.muted2),
+                                    onChanged: (value) => setState(() {
+                                      if (value == true) {
+                                        selected.add(list.id);
+                                      } else {
+                                        selected.remove(list.id);
+                                      }
+                                    }),
+                                  ),
+                                  const SizedBox(width: 2),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(list.title, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+                                        Text('${list.count} 个视频${list.description.isEmpty ? '' : ' · ${list.description}'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: LColors.muted2)),
+                                      ],
+                                    ),
+                                  ),
+                                  if (checked) const Icon(Icons.check_rounded, size: 16, color: LColors.lime),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: newTitleController,
+                  style: const TextStyle(fontSize: 12.5),
+                  decoration: lInputDecoration('也可以新建一个列表并加入（可选）', label: '新建视频列表'),
+                  onSubmitted: (_) => save(),
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  Text(error!, style: const TextStyle(fontSize: 11, color: LColors.danger)),
+                ],
+                const SizedBox(height: 14),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    LButton(label: '取消', onTap: busy ? null : () => Navigator.of(dialogContext).pop()),
+                    const SizedBox(width: 8),
+                    LButton(label: busy ? '保存中…' : '保存归属', icon: Icons.check_rounded, kind: LButtonKind.primary, onTap: busy ? null : save),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    },
+  );
+
+  newTitleController.dispose();
+}
+
+// ---------------------------------------------------------------------------
+// Series drawer
+// ---------------------------------------------------------------------------
+
+Future<void> showSeriesDrawer(BuildContext context, LumareelController controller) async {
+  final initialSeries = controller.currentSeries;
+  if (initialSeries == null) return;
+
+  await showGeneralDialog<void>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: '关闭剧集列表',
+    barrierColor: const Color(0x99000000),
+    transitionDuration: const Duration(milliseconds: 220),
+    pageBuilder: (dialogContext, _, __) {
+      return Align(
+        alignment: Alignment.centerRight,
+        child: Material(
+          color: LColors.panel,
+          child: SizedBox(
+            width: 390,
+            height: double.infinity,
+            child: ListenableBuilder(
+              listenable: controller,
+              builder: (context, _) {
+                final series = controller.currentSeries;
+                if (series == null) return const SizedBox.shrink();
+                final currentIndex = controller.currentEpisodeIndex;
+                return Container(
+                  decoration: const BoxDecoration(
+                    border: Border(left: BorderSide(color: LColors.line)),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(18, 18, 16, 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text('剧集列表', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, letterSpacing: 1.4, color: LColors.lime)),
+                                const SizedBox(height: 5),
+                                Text(series.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600, letterSpacing: -0.3)),
+                                const SizedBox(height: 4),
+                                Text(
+                                  currentIndex >= 0 ? '第 ${currentIndex + 1} 集 / 共 ${series.episodeCount} 集 · 已看 ${series.watchedCount} 集' : '共 ${series.episodeCount} 集',
+                                  style: const TextStyle(fontSize: 11, color: LColors.muted),
+                                ),
+                              ],
+                            ),
+                          ),
+                          MiniIconButton(icon: Icons.close_rounded, tooltip: '关闭', onTap: () => Navigator.of(dialogContext).pop(), size: 30, iconSize: 18),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: LColors.panelSoft,
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border.all(color: LColors.line),
+                        ),
+                        child: Row(
+                          children: [
+                            const Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('自动连播', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
+                                  SizedBox(height: 2),
+                                  Text('本集结束后自动播放下一集；关闭后需手动选集', style: TextStyle(fontSize: 10, color: LColors.muted2)),
+                                ],
+                              ),
+                            ),
+                            Switch.adaptive(
+                              value: controller.autoNext,
+                              activeTrackColor: LColors.lime,
+                              activeThumbColor: const Color(0xFF11170B),
+                              onChanged: controller.setAutoNext,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Expanded(
+                        child: ListView.separated(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          itemCount: series.episodes.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 3),
+                          itemBuilder: (context, index) {
+                            final episode = series.episodes[index];
+                            final isCurrent = episode.path == controller.current?.path;
+                            final watched = episode.lastPositionMs > 1000 && !isCurrent;
+                            return Material(
+                              color: isCurrent ? LColors.lime.withValues(alpha: 0.08) : Colors.transparent,
+                              borderRadius: BorderRadius.circular(10),
+                              clipBehavior: Clip.antiAlias,
+                              child: InkWell(
+                                onTap: () async {
+                                  await controller.playSeriesEpisode(episode);
+                                  if (dialogContext.mounted) Navigator.of(dialogContext).pop();
+                                },
+                                hoverColor: const Color(0x0FFFFFFF),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(color: isCurrent ? LColors.lime.withValues(alpha: 0.18) : Colors.transparent),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      SizedBox(
+                                        width: 34,
+                                        child: Text(
+                                          '${(episode.episodeNumber ?? index + 1).toString().padLeft(2, '0')}',
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: isCurrent ? LColors.lime : LColors.muted2,
+                                            fontFeatures: const [FontFeature.tabularFigures()],
+                                          ),
+                                        ),
+                                      ),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(episode.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: isCurrent ? FontWeight.w600 : FontWeight.w500, color: isCurrent ? LColors.text : const Color(0xFFE3E5DE))),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              episode.durationMs > 0 ? _clock(episode.durationMs) : '时长读取中',
+                                              style: const TextStyle(fontSize: 9.5, color: LColors.muted2),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      if (isCurrent)
+                                        const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.graphic_eq_rounded, size: 16, color: LColors.lime))
+                                      else if (watched)
+                                        const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.check_circle_outline_rounded, size: 16, color: LColors.mint)),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text('提示：把同一部剧的文件命名为“剧名 S01E01.mp4 / 剧名 第1集.mp4 / 剧名 EP01.mp4”，打开后会自动归入同一个剧集列表。', style: TextStyle(fontSize: 10, color: LColors.muted2, height: 1.55)),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+    },
+    transitionBuilder: (context, animation, secondaryAnimation, child) {
+      final offset = Tween<Offset>(begin: const Offset(1, 0), end: Offset.zero).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic));
+      return SlideTransition(position: offset, child: FadeTransition(opacity: animation, child: child));
+    },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Video list details
+// ---------------------------------------------------------------------------
+
+Future<void> showVideoListDetailDialog(BuildContext context, LumareelController controller, String listId) async {
+  await showDialog<void>(
+    context: context,
+    builder: (dialogContext) {
+      return StatefulBuilder(
+        builder: (context, setState) {
+          VideoList? list;
+          for (final candidate in controller.videoLists) {
+            if (candidate.id == listId) list = candidate;
+          }
+          if (list == null) {
+            return _dialogShell(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('这个视频列表已经不存在', style: TextStyle(fontSize: 13)),
+                  const SizedBox(height: 12),
+                  LButton(label: '关闭', onTap: () => Navigator.of(dialogContext).pop()),
+                ],
+              ),
+            );
+          }
+          final currentList = list;
+          final items = <MediaItem>[];
+          for (final path in currentList.paths) {
+            final item = controller.mediaAtPath(path);
+            if (item != null) items.add(item);
+          }
+          return _dialogShell(
+            width: 560,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _dialogTitle(dialogContext, currentList.title, subtitle: '${items.length} 个视频 · ${currentList.description.isEmpty ? '没有简介' : currentList.description}'),
+                const SizedBox(height: 12),
+                if (items.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 22),
+                    child: Center(child: Text('这个列表还是空的。', style: TextStyle(fontSize: 12, color: LColors.muted))),
+                  )
+                else
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 320),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: items.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 4),
+                      itemBuilder: (context, index) {
+                        final item = items[index];
+                        final isCurrent = controller.current?.path == item.path;
+                        return Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: isCurrent ? LColors.lime.withValues(alpha: 0.06) : LColors.panelSoft,
+                            borderRadius: BorderRadius.circular(9),
+                            border: Border.all(color: isCurrent ? LColors.lime.withValues(alpha: 0.16) : LColors.line),
+                          ),
+                          child: Row(
+                            children: [
+                              SizedBox(width: 22, child: Text('${index + 1}', style: const TextStyle(fontSize: 10, color: LColors.muted2))),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+                                    Text(
+                                      item.lastPositionMs > 1000 ? '上次看到 ${_clock(item.lastPositionMs)}${isCurrent ? ' · 正在播放' : ''}' : (isCurrent ? '正在播放' : '未开始'),
+                                      style: const TextStyle(fontSize: 10, color: LColors.muted2),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              MiniIconButton(
+                                icon: Icons.play_arrow_rounded,
+                                tooltip: '播放',
+                                onTap: () async {
+                                  await controller.playVideoList(currentList, startIndex: index);
+                                  if (dialogContext.mounted) Navigator.of(dialogContext).pop();
+                                },
+                              ),
+                              MiniIconButton(
+                                icon: Icons.remove_circle_outline_rounded,
+                                tooltip: '从列表移除',
+                                onTap: () async {
+                                  await controller.removeFromVideoList(currentList.id, item.path);
+                                  setState(() {});
+                                },
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    LButton(
+                      label: '删除列表',
+                      icon: Icons.delete_outline_rounded,
+                      kind: LButtonKind.quiet,
+                      onTap: items.isEmpty
+                          ? () async {
+                              await controller.deleteVideoList(currentList.id);
+                              if (dialogContext.mounted) Navigator.of(dialogContext).pop();
+                            }
+                          : () async {
+                              final confirmed = await showDialog<bool>(
+                                context: dialogContext,
+                                builder: (ctx) => AlertDialog(
+                                  backgroundColor: LColors.panel,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: LColors.line)),
+                                  title: const Text('删除视频列表？', style: TextStyle(fontSize: 16)),
+                                  content: Text('只会删除列表「${currentList.title}」，不会删除媒体文件。', style: const TextStyle(fontSize: 12, color: LColors.muted)),
+                                  actions: [
+                                    LButton(label: '取消', onTap: () => Navigator.of(ctx).pop(false)),
+                                    LButton(label: '删除', kind: LButtonKind.primary, onTap: () => Navigator.of(ctx).pop(true)),
+                                  ],
+                                ),
+                              );
+                              if (confirmed == true) {
+                                await controller.deleteVideoList(currentList.id);
+                                if (dialogContext.mounted) Navigator.of(dialogContext).pop();
+                              }
+                            },
+                    ),
+                    const Spacer(),
+                    LButton(label: '关闭', onTap: () => Navigator.of(dialogContext).pop()),
+                    const SizedBox(width: 8),
+                    LButton(
+                      label: '播放全部',
+                      icon: Icons.play_arrow_rounded,
+                      kind: LButtonKind.primary,
+                      onTap: items.isEmpty
+                          ? null
+                          : () async {
+                              await controller.playVideoList(currentList);
+                              if (dialogContext.mounted) Navigator.of(dialogContext).pop();
+                            },
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    },
+  );
+}
+
+String _clock(int ms) {
+  final total = ms ~/ 1000;
+  final h = total ~/ 3600;
+  final m = (total % 3600) ~/ 60;
+  final s = total % 60;
+  String two(int n) => n.toString().padLeft(2, '0');
+  return h > 0 ? '${two(h)}:${two(m)}:${two(s)}' : '${two(m)}:${two(s)}';
+}

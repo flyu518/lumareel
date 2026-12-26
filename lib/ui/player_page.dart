@@ -8,6 +8,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import '../app_controller.dart';
 import '../models/subtitle_cue.dart';
 import '../theme.dart';
+import 'dialogs.dart';
 import 'widgets.dart';
 
 class PlayerPage extends StatefulWidget {
@@ -546,6 +547,27 @@ class _PlayerControls extends StatelessWidget {
                 ),
               ),
               const Spacer(),
+              if (c.currentSeries != null) ...[
+                _TextControl(
+                  icon: Icons.video_library_outlined,
+                  label: '剧集 ${c.currentEpisodeIndex + 1}/${c.currentSeries!.episodeCount}',
+                  tooltip: '打开当前剧集列表',
+                  onTap: () => showSeriesDrawer(context, c),
+                ),
+                const SizedBox(width: 2),
+              ],
+              if (c.duration.inMilliseconds > 0 &&
+                  c.position.inMilliseconds >= c.duration.inMilliseconds - 500 &&
+                  c.queuedNextItem != null) ...[
+                LButton(
+                  label: '下一集',
+                  icon: Icons.skip_next_rounded,
+                  kind: LButtonKind.primary,
+                  height: 30,
+                  onTap: c.playNextInQueue,
+                ),
+                const SizedBox(width: 4),
+              ],
               _TextControl(
                 icon: Icons.closed_caption_rounded,
                 label: c.subtitlesEnabled ? (c.hasSubtitles ? '双语' : '字幕') : '字幕关',
@@ -555,8 +577,6 @@ class _PlayerControls extends StatelessWidget {
               ),
               const SizedBox(width: 2),
               _TextControl(label: '${c.speed}x', tooltip: '播放速度', onTap: c.cycleSpeed),
-              const SizedBox(width: 2),
-              const _TextControl(label: '本地', tooltip: '本地文件 · 不联网'),
             ],
           ),
         ],
@@ -856,6 +876,9 @@ class _FileCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = controller;
     final media = c.current;
+    final listNames = media == null
+        ? ''
+        : c.videoLists.where((list) => list.paths.contains(media.path)).map((list) => list.title).join('、');
     return LPanel(
       padding: const EdgeInsets.fromLTRB(16, 13, 16, 12),
       child: Column(
@@ -867,6 +890,12 @@ class _FileCard extends StatelessWidget {
               const SizedBox(width: 7),
               const Text('当前文件', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
               const Spacer(),
+              if (media != null)
+                MiniIconButton(
+                  icon: Icons.playlist_add_rounded,
+                  tooltip: '加入视频列表',
+                  onTap: () => showAddToListDialog(context, c, media),
+                ),
               LButton(
                 label: media == null ? '打开' : '换一个',
                 icon: Icons.folder_open_rounded,
@@ -902,7 +931,7 @@ class _FileCard extends StatelessWidget {
                   _MetaRow(label: '时长', value: c.duration.inMilliseconds > 0 ? formatClock(c.duration) : '读取中…'),
                   _MetaRow(label: '上次位置', value: formatClock(Duration(milliseconds: media.lastPositionMs))),
                   _MetaRow(label: '字幕', value: c.hasSubtitles ? (c.subtitleName ?? '已加载') : '未加载'),
-                  _MetaRow(label: '存储位置', value: '本地 · 不联网'),
+                  _MetaRow(label: '视频列表', value: listNames.isEmpty ? '未加入' : listNames),
                 ],
               ),
             ),

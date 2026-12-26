@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -8,28 +9,29 @@ import 'package:media_kit/media_kit.dart' hide SubtitleTrack;
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path/path.dart' as p;
 
+import 'models/collections.dart';
 import 'models/media_item.dart';
 import 'models/subtitle_cue.dart';
-import 'services/library_store.dart';
+import 'services/lumareel_database.dart';
+import 'services/series_parser.dart';
 import 'services/subtitle_parser.dart';
 
 enum AppSection { player, library, lists, downloads, studio, settings }
 
-/// Application state & playback controller for the first vertical slice.
-///
-/// Playback is owned here (not by a page widget) so future pages can share the
-/// same session. Local persistence currently uses [LibraryStore]; the public
-/// API is intentionally independent of the storage backend.
+/// Application state, playback controller, library and collection manager.
 class LumareelController extends ChangeNotifier {
-  LumareelController({LibraryStore? store}) : _store = store ?? LibraryStore();
+  LumareelController({LumareelDatabase? database}) : _db = database ?? LumareelDatabase();
 
-  final LibraryStore _store;
+  final LumareelDatabase _db;
 
   final Player player = Player();
   late final VideoController videoController = VideoController(player);
 
   final List<MediaItem> _library = [];
   final List<SubtitleCue> _cues = [];
+
+  List<VideoList> videoLists = [];
+  List<Series> allSeries = [];
 
   AppSection section = AppSection.player;
   MediaItem? current;
@@ -38,6 +40,7 @@ class LumareelController extends ChangeNotifier {
   bool playing = false;
   bool loading = false;
   bool subtitlesEnabled = true;
+  bool autoNext = true;
   double volume = 1.0;
   double speed = 1.0;
   String? subtitleName;
@@ -57,6 +60,13 @@ class LumareelController extends ChangeNotifier {
   int _pendingResumeMs = 0;
   DateTime _lastSavedAt = DateTime.fromMillisecondsSinceEpoch(0);
   Timer? _noticeTimer;
+
+  List<String>? _playQueue;
+  int _queueIndex = 0;
+
+  // ---------------------------------------------------------------------------
+  // Getters
+  // ---------------------------------------------------------------------------
 
   List<MediaItem> get libraryItems {
     final items = List<MediaItem>.of(_library);
@@ -78,12 +88,9 @@ class LumareelController extends ChangeNotifier {
     return (position.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0);
   }
 
-  /// The cue visible at the current playback position, or null.
   SubtitleCue? get activeCue {
     if (!subtitlesEnabled || _cues.isEmpty) return null;
     final ms = position.inMilliseconds;
-    // Cues are sorted by start time; linear scan is cheap for typical SRT files
-    // and avoids maintaining a second index while seeking.
     for (final cue in _cues) {
       if (ms < cue.startMs) return null;
       if (ms <= cue.endMs) return cue;
@@ -91,33 +98,131 @@ class LumareelController extends ChangeNotifier {
     return null;
   }
 
+  Series? seriesForId(String? id) {
+    if (id == null) return null;
+    for (final series in allSeries) {
+      if (series.id == id) return series;
+    }
+    return null;
+  }
+
+  Series? get currentSeries => seriesForId(current?.seriesId);
+
+  MediaItem? mediaAtPath(String? path) {
+    if (path == null) return null;
+    for (final item in _library) {
+      if (p.equals(item.path, path)) return item;
+    }
+    return null;
+  }
+
+  List<MediaItem> episodesForSeries(String? seriesId) {
+    final series = seriesForId(seriesId);
+    return series == null ? const [] : List.unmodifiable(series.episodes);
+  }
+
+  int get currentEpisodeIndex {
+    final series = currentSeries;
+    if (series == null) return -1;
+    return series.episodes.indexWhere((episode) => episode.path == current?.path);
+  }
+
+  /// The next item in the active playback queue (series or video list), if any.
+  MediaItem? get queuedNextItem {
+    final queue = _playQueue;
+    if (queue == null) return null;
+    for (var i = _queueIndex + 1; i < queue.length; i++) {
+      final item = mediaAtPath(queue[i]);
+      if (item != null && File(item.path).existsSync()) return item;
+    }
+    return null;
+  }
+
+  List<MediaItem> get currentSeriesEpisodes => episodesForSeries(current?.seriesId);
+
+  // ---------------------------------------------------------------------------
+  // Init / streams
+  // ---------------------------------------------------------------------------
+
   Future<void> init() async {
-    final saved = await _store.loadLibrary();
+    await _db.init();
     _library
       ..clear()
-      ..addAll(saved.where((item) => item.path.isNotEmpty));
+      ..addAll(_db.loadMedia());
 
-    final settings = await _store.loadSettings();
+    final settings = _db.loadSettings();
     volume = ((settings['volume'] as num?)?.toDouble() ?? 1.0).clamp(0.0, 1.0);
     speed = ((settings['speed'] as num?)?.toDouble() ?? 1.0).clamp(0.25, 3.0);
     subtitlesEnabled = settings['subtitles'] as bool? ?? true;
+    autoNext = settings['autoNext'] as bool? ?? true;
 
     _bindStreams();
     try {
       await player.setVolume(volume);
       await player.setRate(speed);
     } catch (_) {
-      // The player may not be ready yet; these are re-applied on open failure.
+      // Re-applied when a media item is opened.
     }
 
-    // Re-open the most recently played existing file, paused at its last
-    // position. This is the "restart and continue" behaviour in the plan.
+    _autoGroupExistingSeries();
+    _reloadCollections();
+
     final existing = _library.where((item) => File(item.path).existsSync()).toList()
       ..sort((a, b) => b.lastPlayedAt.compareTo(a.lastPlayedAt));
     if (existing.isNotEmpty) {
+      _setQueueForSeries(existing.first);
       await _openMedia(existing.first, autoplay: false, switchSection: false);
     }
     _notify();
+  }
+
+  void _autoGroupExistingSeries() {
+    for (final item in List<MediaItem>.of(_library)) {
+      if (item.seriesId == null) _tryAssignSeries(item);
+    }
+  }
+
+  /// Tries to detect a local series from the filename and attach [item].
+  /// Returns true when the item changed.
+  bool _tryAssignSeries(MediaItem item) {
+    if (item.seriesId != null) return false;
+    final guess = parseSeriesFromFilename(item.path);
+    if (guess == null) return false;
+
+    final existing = _db.loadSeries(_library);
+    Series? match;
+    for (final series in existing) {
+      if (series.title.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim() == guess.key) {
+        match = series;
+        break;
+      }
+    }
+    final id = match?.id ?? 'series-${DateTime.now().microsecondsSinceEpoch}';
+    if (match == null) {
+      _db.upsertSeries(id: id, title: guess.title, coverVariant: _library.length % 4);
+    }
+    item.seriesId = id;
+    item.seasonNumber = guess.season;
+    item.episodeNumber = guess.episode;
+    _db.upsertMedia(item);
+    return true;
+  }
+
+  void _reloadCollections() {
+    allSeries = _db.loadSeries(_library);
+    videoLists = _db.loadVideoLists();
+  }
+
+  void _setQueueForSeries(MediaItem item) {
+    final episodes = episodesForSeries(item.seriesId);
+    if (episodes.isEmpty) {
+      _playQueue = null;
+      _queueIndex = 0;
+      return;
+    }
+    final index = episodes.indexWhere((episode) => episode.path == item.path);
+    _playQueue = episodes.map((episode) => episode.path).toList();
+    _queueIndex = index < 0 ? 0 : index;
   }
 
   void _bindStreams() {
@@ -131,7 +236,7 @@ class LumareelController extends ChangeNotifier {
         }
         if (DateTime.now().difference(_lastSavedAt) > const Duration(seconds: 3)) {
           _lastSavedAt = DateTime.now();
-          unawaited(_persistLibrary());
+          _persistMedia(media);
         }
       }
       _notify();
@@ -140,13 +245,15 @@ class LumareelController extends ChangeNotifier {
     _durationSub = player.stream.duration.listen((value) {
       if (value.inMilliseconds > 0) {
         duration = value;
-        current?.durationMs = value.inMilliseconds;
+        final media = current;
+        if (media != null && media.durationMs != value.inMilliseconds) {
+          media.durationMs = value.inMilliseconds;
+          _persistMedia(media);
+        }
         if (!_resumed && _pendingResumeMs > 0) {
           _resumed = true;
           final target = math.min(_pendingResumeMs, math.max(0, value.inMilliseconds - 1200));
-          if (target > 1000) {
-            unawaited(player.seek(Duration(milliseconds: target)));
-          }
+          if (target > 1000) unawaited(player.seek(Duration(milliseconds: target)));
         }
       }
       _notify();
@@ -159,25 +266,18 @@ class LumareelController extends ChangeNotifier {
         media.lastPlayedAt = DateTime.now().millisecondsSinceEpoch;
         if (!value) {
           _syncCurrentPosition();
-          unawaited(_persistLibrary());
+          _persistMedia(media);
         }
       }
       _notify();
     });
 
     _completedSub = player.stream.completed.listen((completed) {
-      if (completed && current != null) {
-        current!.lastPositionMs = 0;
-        position = duration;
-        unawaited(_persistLibrary());
-        _notify();
-      }
+      if (completed && current != null) unawaited(_handleCompleted());
     });
 
     _bufferingSub = player.stream.buffering.listen((value) {
       if (loading == value) return;
-      // Keep loading true until the first actual duration arrives; buffering is
-      // surfaced separately by the UI when needed in a later milestone.
       _notify();
     });
 
@@ -189,8 +289,58 @@ class LumareelController extends ChangeNotifier {
     });
   }
 
+  Future<void> _handleCompleted() async {
+    final media = current;
+    if (media != null) {
+      media.lastPositionMs = 0;
+      _persistMedia(media);
+    }
+    if (autoNext && await _advanceQueue()) return;
+    position = duration;
+    _notify();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Opening media
+  // ---------------------------------------------------------------------------
+
+  Future<void> _openPathInternal(String path, {required bool autoplay, bool setQueueFromSeries = true}) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    var item = mediaAtPath(path);
+    if (item == null) {
+      item = MediaItem(path: path, title: MediaItem.titleFromPath(path), lastPlayedAt: now);
+      _library.insert(0, item);
+      _db.upsertMedia(item);
+    }
+    item.lastPlayedAt = now;
+    var collectionsChanged = false;
+    if (item.seriesId == null && _tryAssignSeries(item)) collectionsChanged = true;
+    _db.upsertMedia(item);
+    if (collectionsChanged) _reloadCollections();
+    if (setQueueFromSeries) _setQueueForSeries(item);
+    await _openMedia(item, autoplay: autoplay);
+  }
+
+  Future<void> openPath(String path, {bool autoplay = true}) async {
+    await _openPathInternal(path, autoplay: autoplay);
+  }
+
+  Future<void> openFilePicker() async {
+    final file = await openFile(
+      acceptedTypeGroups: const [
+        XTypeGroup(label: '视频文件', extensions: ['mp4', 'mkv', 'webm', 'mov', 'm4v', 'avi', 'ts', 'flv', 'wmv']),
+      ],
+      confirmButtonText: '打开视频',
+    );
+    if (file == null) return;
+    await openPath(file.path, autoplay: true);
+  }
+
   Future<void> _openMedia(MediaItem item, {required bool autoplay, bool switchSection = true}) async {
-    if (current != null) _syncCurrentPosition();
+    if (current != null && current!.path != item.path) {
+      _syncCurrentPosition();
+      _persistMedia(current!);
+    }
 
     current = item;
     position = Duration.zero;
@@ -218,8 +368,7 @@ class LumareelController extends ChangeNotifier {
       await player.open(Media(item.path), play: autoplay);
       await _loadSubtitleFor(item);
       _lastSavedAt = DateTime.now();
-      await _persistLibrary();
-      // duration will arrive asynchronously via the stream.
+      _persistMedia(item);
       loading = false;
       _notify();
     } catch (exception) {
@@ -227,38 +376,6 @@ class LumareelController extends ChangeNotifier {
       error = '无法打开视频：$exception';
       _notify();
     }
-  }
-
-  Future<void> openPath(String path, {bool autoplay = true}) async {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final existing = _library.where((item) => p.equals(item.path, path)).toList();
-    final MediaItem item;
-    if (existing.isNotEmpty) {
-      item = existing.first;
-      item.lastPlayedAt = now;
-    } else {
-      item = MediaItem(
-        path: path,
-        title: MediaItem.titleFromPath(path),
-        lastPlayedAt: now,
-      );
-      _library.insert(0, item);
-    }
-    await _openMedia(item, autoplay: autoplay);
-  }
-
-  Future<void> openFilePicker() async {
-    final file = await openFile(
-      acceptedTypeGroups: const [
-        XTypeGroup(
-          label: '视频文件',
-          extensions: ['mp4', 'mkv', 'webm', 'mov', 'm4v', 'avi', 'ts', 'flv', 'wmv'],
-        ),
-      ],
-      confirmButtonText: '打开视频',
-    );
-    if (file == null) return;
-    await openPath(file.path);
   }
 
   Future<void> _loadSubtitleFor(MediaItem item) async {
@@ -308,9 +425,14 @@ class LumareelController extends ChangeNotifier {
     current!.subtitlePath = track.path;
     subtitlesEnabled = true;
     error = null;
-    await _persistLibrary();
+    _persistMedia(current!);
+    unawaited(_saveSettings());
     _setNotice('已加载字幕：${track.name}');
   }
+
+  // ---------------------------------------------------------------------------
+  // Playback controls
+  // ---------------------------------------------------------------------------
 
   Future<void> togglePlay() async {
     if (current == null) {
@@ -322,6 +444,7 @@ class LumareelController extends ChangeNotifier {
     } else {
       if (duration.inMilliseconds > 0 && position.inMilliseconds >= duration.inMilliseconds - 300) {
         await player.seek(Duration.zero);
+        position = Duration.zero;
       }
       await player.play();
     }
@@ -347,26 +470,16 @@ class LumareelController extends ChangeNotifier {
     await seekTo(Duration(milliseconds: (total * fraction.clamp(0.0, 1.0)).round()));
   }
 
-  Future<void> seekBy(int seconds) async {
-    await seekTo(position + Duration(seconds: seconds));
-  }
+  Future<void> seekBy(int seconds) async => seekTo(position + Duration(seconds: seconds));
 
-  Future<void> seekToCue(SubtitleCue cue) async {
-    await seekTo(Duration(milliseconds: cue.startMs + 50));
-  }
+  Future<void> seekToCue(SubtitleCue cue) async => seekTo(Duration(milliseconds: cue.startMs + 50));
 
-  Future<void> toggleMute() async {
-    if (volume > 0.001) {
-      await setVolume(0);
-    } else {
-      await setVolume(1);
-    }
-  }
+  Future<void> toggleMute() async => volume > 0.001 ? setVolume(0) : setVolume(1);
 
   Future<void> setVolume(double value) async {
     volume = value.clamp(0.0, 1.0);
     await player.setVolume(volume);
-    await _saveSettings();
+    unawaited(_saveSettings());
     _notify();
   }
 
@@ -375,7 +488,7 @@ class LumareelController extends ChangeNotifier {
     final index = speeds.indexOf(speed);
     speed = speeds[(index + 1) % speeds.length];
     await player.setRate(speed);
-    await _saveSettings();
+    unawaited(_saveSettings());
     _setNotice('播放速度：${speed}x');
   }
 
@@ -383,6 +496,36 @@ class LumareelController extends ChangeNotifier {
     subtitlesEnabled = !subtitlesEnabled;
     unawaited(_saveSettings());
     _notify();
+  }
+
+  Future<void> setAutoNext(bool value) async {
+    autoNext = value;
+    await _saveSettings();
+    _setNotice(value ? '已开启自动连播' : '已切换为手动选集');
+  }
+
+  Future<void> playNextInQueue() async {
+    if (!await _advanceQueue()) _setNotice('已经是最后一个视频了');
+  }
+
+  Future<bool> _advanceQueue() async {
+    final queue = _playQueue;
+    if (queue == null) return false;
+    for (var i = _queueIndex + 1; i < queue.length; i++) {
+      final path = queue[i];
+      if (File(path).existsSync() && path != current?.path) {
+        final previous = current;
+        if (previous != null) {
+          previous.lastPositionMs = 0;
+          _persistMedia(previous);
+        }
+        position = Duration.zero;
+        _queueIndex = i;
+        await _openPathInternal(path, autoplay: true, setQueueFromSeries: false);
+        return true;
+      }
+    }
+    return false;
   }
 
   void setSection(AppSection value) {
@@ -402,9 +545,12 @@ class LumareelController extends ChangeNotifier {
       duration = Duration.zero;
       playing = false;
       loading = false;
+      _playQueue = null;
+      _queueIndex = 0;
     }
     _library.removeWhere((entry) => entry.path == item.path);
-    await _persistLibrary();
+    _db.deleteMedia(item.path);
+    _reloadCollections();
     _notify();
   }
 
@@ -412,6 +558,195 @@ class LumareelController extends ChangeNotifier {
     error = null;
     _notify();
   }
+
+  // ---------------------------------------------------------------------------
+  // Video lists
+  // ---------------------------------------------------------------------------
+
+  Future<VideoList> createVideoList(String title, {String description = ''}) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final list = VideoList(
+      id: 'list-$now',
+      title: title.trim().isEmpty ? '未命名列表' : title.trim(),
+      description: description.trim(),
+      createdAt: now,
+      updatedAt: now,
+    );
+    _db.createVideoList(list);
+    _reloadCollections();
+    _setNotice('已创建视频列表：${list.title}');
+    return list;
+  }
+
+  Future<void> deleteVideoList(String listId) async {
+    _db.deleteVideoList(listId);
+    _reloadCollections();
+    _setNotice('已删除视频列表');
+  }
+
+  Future<void> removeFromVideoList(String listId, String path) async {
+    for (final list in videoLists) {
+      if (list.id == listId) {
+        list.paths.remove(path);
+        list.updatedAt = DateTime.now().millisecondsSinceEpoch;
+        _db.updateVideoList(list);
+        break;
+      }
+    }
+    _reloadCollections();
+    _setNotice('已从视频列表移除');
+  }
+
+  /// Updates all list memberships of [path]; optionally creates a new list
+  /// first. Used by the "加入视频列表" picker.
+  Future<void> setMediaLists(String path, Set<String> listIds, {String? newListTitle}) async {
+    var ids = Set<String>.of(listIds);
+    if (newListTitle != null && newListTitle.trim().isNotEmpty) {
+      final created = await createVideoList(newListTitle.trim());
+      ids = {...ids, created.id};
+    }
+    _db.setMediaLists(path, ids);
+    _reloadCollections();
+    _setNotice(ids.isEmpty ? '已从所有视频列表移除' : '已更新视频列表归属');
+    _notify();
+  }
+
+  Future<void> playVideoList(VideoList list, {int startIndex = 0}) async {
+    final paths = list.paths.where((path) => File(path).existsSync()).toList();
+    if (paths.isEmpty) {
+      _setNotice('这个列表里的文件都不存在了');
+      return;
+    }
+    final safeIndex = startIndex.clamp(0, paths.length - 1);
+    _playQueue = paths;
+    _queueIndex = safeIndex;
+    await _openPathInternal(paths[safeIndex], autoplay: true, setQueueFromSeries: false);
+  }
+
+  Future<void> playSeriesEpisode(MediaItem episode) async {
+    final episodes = episodesForSeries(episode.seriesId);
+    if (episodes.isEmpty) return;
+    final index = episodes.indexWhere((item) => item.path == episode.path);
+    _playQueue = episodes.map((item) => item.path).toList();
+    _queueIndex = index < 0 ? 0 : index;
+    await _openPathInternal(episode.path, autoplay: true, setQueueFromSeries: false);
+  }
+
+  Future<void> importVideoList() async {
+    final file = await openFile(
+      acceptedTypeGroups: const [
+        XTypeGroup(label: '视频列表', extensions: ['m3u', 'm3u8', 'json']),
+      ],
+      confirmButtonText: '导入列表',
+    );
+    if (file == null) return;
+    try {
+      final raw = await File(file.path).readAsString();
+      final ext = p.extension(file.path).toLowerCase();
+      final entries = ext == '.json' ? _parseJsonLists(raw, file.path) : _parseM3uList(raw, file.path);
+      var created = 0;
+      var skipped = 0;
+      for (final entry in entries) {
+        final paths = <String>[];
+        for (final path in entry.paths) {
+          if (await File(path).exists()) {
+            await _ensureMediaForImport(path);
+            if (!paths.contains(path)) paths.add(path);
+          } else {
+            skipped++;
+          }
+        }
+        if (paths.isEmpty) continue;
+        final now = DateTime.now().millisecondsSinceEpoch;
+        _db.createVideoList(VideoList(
+          id: 'list-$now-$created',
+          title: entry.title,
+          description: entry.description,
+          createdAt: now,
+          updatedAt: now,
+          paths: paths,
+        ));
+        created++;
+      }
+      _reloadCollections();
+      _setNotice(created > 0 ? '已导入 $created 个列表${skipped > 0 ? ' · 跳过 $skipped 个不存在的文件' : ''}' : '没有找到可导入的本地视频');
+    } catch (exception) {
+      _setNotice('导入失败：$exception');
+    }
+  }
+
+  Future<void> _ensureMediaForImport(String path) async {
+    var item = mediaAtPath(path);
+    if (item == null) {
+      item = MediaItem(path: path, title: MediaItem.titleFromPath(path));
+      _library.insert(0, item);
+      _tryAssignSeries(item);
+      _db.upsertMedia(item);
+    }
+  }
+
+  List<_ImportedList> _parseM3uList(String raw, String filePath) {
+    final baseDir = p.dirname(filePath);
+    final paths = <String>[];
+    for (final rawLine in const LineSplitter().convert(raw)) {
+      final line = rawLine.trim();
+      if (line.isEmpty || line.startsWith('#')) continue;
+      if (line.startsWith('http://') || line.startsWith('https://')) continue;
+      final resolved = p.isAbsolute(line) ? p.normalize(line) : p.normalize(p.join(baseDir, line));
+      if (!paths.contains(resolved)) paths.add(resolved);
+    }
+    return [_ImportedList(title: p.basenameWithoutExtension(filePath), description: '从 M3U 导入', paths: paths)];
+  }
+
+  List<_ImportedList> _parseJsonLists(String raw, String filePath) {
+    final baseDir = p.dirname(filePath);
+    final decoded = jsonDecode(raw);
+    final result = <_ImportedList>[];
+    final defaultTitle = p.basenameWithoutExtension(filePath);
+
+    String resolvePath(String value) => p.isAbsolute(value) ? p.normalize(value) : p.normalize(p.join(baseDir, value));
+
+    void addEntry(dynamic entry, int index) {
+      if (entry is String) {
+        result.add(_ImportedList(title: defaultTitle, description: '从 JSON 导入', paths: [resolvePath(entry)]));
+        return;
+      }
+      if (entry is Map) {
+        final map = Map<String, dynamic>.from(entry);
+        final title = (map['title'] ?? map['name'] ?? '$defaultTitle ${index + 1}').toString();
+        final description = (map['description'] ?? '').toString();
+        final rawPaths = map['paths'] ?? map['items'] ?? map['videos'] ?? [];
+        final paths = <String>[];
+        if (rawPaths is List) {
+          for (final item in rawPaths) {
+            if (item is String) {
+              paths.add(resolvePath(item));
+            } else if (item is Map && item['path'] != null) {
+              paths.add(resolvePath(item['path'].toString()));
+            }
+          }
+        }
+        if (paths.isNotEmpty) result.add(_ImportedList(title: title, description: description, paths: paths));
+      }
+    }
+
+    if (decoded is Map && decoded['lists'] is List) {
+      for (var i = 0; i < (decoded['lists'] as List).length; i++) {
+        addEntry((decoded['lists'] as List)[i], i);
+      }
+    } else if (decoded is List) {
+      for (var i = 0; i < decoded.length; i++) {
+        addEntry(decoded[i], i);
+      }
+    } else {
+      addEntry(decoded, 0);
+    }
+    return result;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Persistence helpers
+  // ---------------------------------------------------------------------------
 
   void _setNotice(String message) {
     notice = message;
@@ -432,23 +767,29 @@ class LumareelController extends ChangeNotifier {
     }
   }
 
-  Future<void> _persistLibrary() async {
-    _syncCurrentPosition();
-    await _store.saveLibrary(_library);
+  void _persistMedia(MediaItem media) {
+    try {
+      _db.upsertMedia(media);
+    } catch (_) {
+      // Persistence failures must never interrupt playback.
+    }
   }
 
   Future<void> _saveSettings() async {
-    await _store.saveSettings({
-      'volume': volume,
-      'speed': speed,
-      'subtitles': subtitlesEnabled,
-    });
+    try {
+      _db.saveSettings({
+        'volume': volume,
+        'speed': speed,
+        'subtitles': subtitlesEnabled,
+        'autoNext': autoNext,
+      });
+    } catch (_) {}
   }
 
-  /// Called before closing the window so the latest position is not lost.
+  /// Ensures the latest position is written before the window closes.
   Future<void> flush() async {
     _syncCurrentPosition();
-    await _persistLibrary();
+    if (current != null) _persistMedia(current!);
     await _saveSettings();
   }
 
@@ -467,6 +808,14 @@ class LumareelController extends ChangeNotifier {
     _bufferingSub?.cancel();
     _errorSub?.cancel();
     unawaited(player.dispose());
+    _db.close();
     super.dispose();
   }
+}
+
+class _ImportedList {
+  const _ImportedList({required this.title, required this.description, required this.paths});
+  final String title;
+  final String description;
+  final List<String> paths;
 }

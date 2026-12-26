@@ -17,7 +17,13 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
   - 本地媒体库，记录时长、播放位置与字幕
   - 播放进度自动保存；退出重开自动停在上次位置
   - 自绘无边框标题栏、中文界面、深色电影感设计
-- [ ] 第二阶段：视频列表 / 剧集列表、SQLite 持久化、添加列表选择器
+- [x] **第二阶段（Windows Release 已构建并实测）**
+  - SQLite 持久化（媒体、设置、视频列表、剧集、多列表归属）
+  - 视频列表：新建、导入本地 M3U / JSON、删除、播放全部、移除条目
+  - 「加入视频列表」选择器：当前视频可同时属于多个列表，也支持取消归属
+  - 剧集：按文件名（`S01E01` / `第3集` / `EP03`）自动识别并归组
+  - 剧集抽屉：显示集数、观看进度、点击切集、自动连播开关
+  - 自动连播：当前集结束后按队列/剧集播放下一集；关闭时停在当前集并给出手动「下一集」按钮
 - [ ] 第三阶段：URL 解析与下载队列（yt-dlp）
 - [ ] 第四阶段：异步字幕工坊与能力提供方 / 可选组件包
 - [ ] 第五阶段：工具（截图 / 录屏 / A-B / 书签 / 片头片尾）、系统集成与打包
@@ -48,11 +54,10 @@ Release 产物在 `build\windows\x64\runner\Release\lumareel.exe`。也可以把
 ### 当前本机数据位置
 
 ```text
-%APPDATA%\com.lumareel\lumareel\library.json   # 媒体库、进度、字幕路径
-%APPDATA%\com.lumareel\lumareel\settings.json  # 音量、倍速、字幕开关
+%APPDATA%\com.lumareel\lumareel\lumareel.sqlite  # 媒体、视频列表、剧集、设置
 ```
 
-第一阶段用 JSON 持久化，接口隔离在 `LibraryStore` 中；后续会迁移到 SQLite。
+第一阶段的 JSON 存储已迁移到 SQLite；数据库访问集中在 `LumareelDatabase`。
 
 ## 测试与检查
 
@@ -61,11 +66,11 @@ flutter analyze
 flutter test
 ```
 
-当前测试覆盖 SRT 解析（BOM、CRLF、多行、HTML 清理、乱序）、媒体库/设置读写、损坏数据回退、以及海报绘制控件渲染。
+当前测试覆盖 SRT 解析（BOM、CRLF、多行、HTML 清理、乱序）、剧集文件名识别、SQLite 媒体/剧集/多列表归属、级联清理、设置持久化、数据库重开，以及海报绘制控件渲染。
 
 ## 当前限制
 
-- 本阶段只接入本地播放、字幕、媒体库与续播；链接、下载、字幕工坊和 Provider 组件包是后续阶段。
+- 链接解析、下载、字幕工坊与能力提供方组件包仍是后续阶段；本地视频列表与剧集目前主要靠手动建列表 / 文件名识别。
 - 无边框窗口的边缘缩放、系统托盘、全局快捷键、录屏与图片预览尚未实现。
 - macOS 运行器已生成，但尚未在 Mac 上构建验证。
 - 许可证待定；正式打包前需确认 ffmpeg / libmpv / 模型的再分发要求。
@@ -78,8 +83,8 @@ lib/
   app_controller.dart       播放 / 字幕 / 媒体库状态控制器
   theme.dart                颜色、字体与主题 token
   models/                   MediaItem、SubtitleCue
-  services/                 SRT 解析、JSON 本地存储
-  ui/                       应用壳、播放页、媒体库、路线图、设置与海报绘制
+  services/                 SRT 解析、剧集文件名识别、SQLite 数据库
+  ui/                       应用壳、播放页、媒体库、视频列表/剧集、弹框、路线图与设置
 windows/ · macos/           Flutter 运行器
 test/                       单元与控件测试
 design/prototype/           HTML 原型与截图

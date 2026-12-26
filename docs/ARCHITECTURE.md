@@ -9,13 +9,16 @@ main.dart                入口：绑定初始化、media_kit、window_manager�
 app_controller.dart      唯一状态源：播放、进度、字幕、媒体库、设置、持久化
 theme.dart               设计 token 与全局主题
 models/                  MediaItem（本地媒体条目）、SubtitleCue（字幕 cue）
-services/
+  services/
   subtitle_parser.dart   SRT 解析、同目录字幕发现
-  library_store.dart     JSON 持久化（预留替换成 SQLite）
+  series_parser.dart     S01E01 / 第3集 / EP03 剧集文件名识别
+  lumareel_database.dart SQLite 持久化（媒体、设置、视频列表、剧集）
 ui/
   app_shell.dart         标题栏、侧边栏、页头、页面路由
   player_page.dart       播放舞台、字幕叠加、控制条、字幕列表、文件信息
   library_page.dart      媒体库卡片与空状态
+  lists_page.dart        视频列表 / 剧集页
+  dialogs.dart           新建列表、加入列表、剧集抽屉、列表详情
   roadmap_pages.dart     后续功能路线图与设置页
   widgets.dart           按钮、标签、海报绘制等基础组件
 ```
@@ -27,7 +30,8 @@ ui/
 - `openPath()` 会先查媒体库，不存在则创建 `MediaItem`；打开媒体时同步尝试加载字幕。
 - 字幕来源优先级：`MediaItem.subtitlePath` → 同目录 sidecar（`.dual.srt` → `.zh.srt` → `.srt` → `.en.srt`）。
 - 位置每 3 秒写入一次；暂停、切视频、关闭窗口时也会刷新；启动时自动打开最近视频并停在原位置（不自动播放）。
-- 第一阶段持久化文件写入 `getApplicationSupportDirectory()`（Windows 为 `%APPDATA%\com.lumareel\lumareel\`）。
+- 数据写入 `getApplicationSupportDirectory()` 下的 `lumareel.sqlite`（Windows 为 `%APPDATA%\com.lumareel\lumareel\lumareel.sqlite`）。
+- 自动连播由控制器内的播放队列驱动：从剧集抽屉、剧集页或视频列表播放时建立队列；普通打开带剧集标记的文件时自动以该剧集为队列。
 
 ## 2. 能力提供方（Provider）与可选组件包（Pack）
 
@@ -104,7 +108,7 @@ abstract class TranslationProvider {
 
 ## 3. 下一阶段需要改动的点
 
-- 将 `LibraryStore` 替换为 SQLite（保留接口），新增 `media`、`series`、`video_lists`、`series_items`、`download_tasks`、`subtitle_tasks`、`providers`、`app_settings`。
+- 数据库已包含 `media`、`series`、`video_lists`、`video_list_items`、`app_settings`；下一阶段新增 `download_tasks`、`subtitle_tasks`、`providers`。
 - 新增 `PlaybackSession`（或将播放逻辑从 `LumareelController` 拆分）：A-B 循环、片头片尾、自动连播、片尾行为与录制状态统一进入状态机。
 - 媒体库增加：加入视频列表选择器、剧集抽屉、列表详情与排序。
 - 建立 `ProviderRegistry` 与 `PackManager`，优先用 manifest 安装本地模型/运行时，而非捆绑进基础安装包。

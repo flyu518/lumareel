@@ -7,7 +7,9 @@ import 'package:window_manager/legacy.dart' as wm;
 
 import '../app_controller.dart';
 import '../theme.dart';
+import 'dialogs.dart';
 import 'library_page.dart';
+import 'lists_page.dart';
 import 'player_page.dart';
 import 'roadmap_pages.dart';
 import 'widgets.dart';
@@ -499,7 +501,7 @@ class _PageHeader extends StatelessWidget {
 
   final LumareelController controller;
 
-  _SectionMeta _meta() {
+  _SectionMeta _meta(BuildContext context) {
     final c = controller;
     switch (c.section) {
       case AppSection.player:
@@ -526,8 +528,9 @@ class _PageHeader extends StatelessWidget {
         return _SectionMeta(
           eyebrow: '列表与剧集',
           title: '视频列表与剧集',
-          description: '跨作品视频列表与当前视频的剧集列表将在这里汇合',
-          secondary: _HeaderAction(label: '回到播放', icon: Icons.play_arrow_rounded, onTap: () => c.setSection(AppSection.player)),
+          description: '视频列表 ${c.videoLists.length} 个 · 剧集 ${c.allSeries.length} 部 · 一个视频可属于多个列表',
+          secondary: _HeaderAction(label: '导入列表', icon: Icons.file_upload_outlined, onTap: c.importVideoList),
+          primary: _HeaderAction(label: '新建视频列表', icon: Icons.add_rounded, onTap: () => showCreateVideoListDialog(context, c)),
         );
       case AppSection.downloads:
         return _SectionMeta(
@@ -555,7 +558,7 @@ class _PageHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final meta = _meta();
+    final meta = _meta(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 13, 24, 13),
       child: Row(
@@ -595,9 +598,10 @@ class _SectionBody extends StatelessWidget {
         return PlayerPage(controller: controller);
       case AppSection.library:
         return LibraryPage(controller: controller);
+      case AppSection.lists:
+        return ListsPage(controller: controller);
       case AppSection.settings:
         return SettingsPage(controller: controller);
-      case AppSection.lists:
       case AppSection.downloads:
       case AppSection.studio:
         return RoadmapPage(controller: controller, section: controller.section);

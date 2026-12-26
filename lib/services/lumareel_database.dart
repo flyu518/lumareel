@@ -1,0 +1,332 @@
+// ignore_for_file: prefer_initializing_formals
+
+import 'dart:convert';
+
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:sqlite3/sqlite3.dart';
+
+import '../models/collections.dart';
+import '../models/media_item.dart';
+
+/// Local SQLite store for Lumareel.
+///
+/// Database access is synchronous after [init] because this desktop app uses a
+/// small local database. The public methods are deliberately narrow so a future
+/// background isolate migration stays mechanical.
+class LumareelDatabase {
+  LumareelDatabase({String? pathOverride, this.inMemory = false}) : _pathOverride = pathOverride;
+
+  final String? _pathOverride;
+  final bool inMemory;
+  Database? _db;
+
+  bool get isOpen => _db != null;
+  Database get _database => _db!;
+
+  Future<void> init() async {
+    if (_db != null) return;
+    final Database database;
+    if (inMemory) {
+      database = sqlite3.openInMemory();
+    } else {
+      final String location;
+      if (_pathOverride != null) {
+        location = _pathOverride;
+      } else {
+        final support = await getApplicationSupportDirectory();
+        if (!await support.exists()) await support.create(recursive: true);
+        location = p.join(support.path, 'lumareel.sqlite');
+      }
+      database = sqlite3.open(location);
+    }
+    database.execute('PRAGMA foreign_keys = ON;');
+    _db = database;
+    _createSchema();
+  }
+
+  void _createSchema() {
+    final db = _database;
+    db.execute('''
+      CREATE TABLE IF NOT EXISTS series (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        cover_variant INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL
+      );
+    ''');
+    db.execute('''
+      CREATE TABLE IF NOT EXISTS media (
+        path TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        duration_ms INTEGER NOT NULL DEFAULT 0,
+        last_position_ms INTEGER NOT NULL DEFAULT 0,
+        last_played_at INTEGER NOT NULL DEFAULT 0,
+        added_at INTEGER NOT NULL,
+        subtitle_path TEXT,
+        series_id TEXT,
+        season_number INTEGER,
+        episode_number INTEGER,
+        FOREIGN KEY (series_id) REFERENCES series(id) ON DELETE SET NULL
+      );
+    ''');
+    db.execute('''
+      CREATE TABLE IF NOT EXISTS video_lists (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+    ''');
+    db.execute('''
+      CREATE TABLE IF NOT EXISTS video_list_items (
+        list_id TEXT NOT NULL,
+        media_path TEXT NOT NULL,
+        sort_order INTEGER NOT NULL,
+        PRIMARY KEY (list_id, media_path),
+        FOREIGN KEY (list_id) REFERENCES video_lists(id) ON DELETE CASCADE,
+        FOREIGN KEY (media_path) REFERENCES media(path) ON DELETE CASCADE
+      );
+    ''');
+    db.execute('''
+      CREATE TABLE IF NOT EXISTS app_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+    ''');
+    db.execute('CREATE INDEX IF NOT EXISTS idx_media_series ON media(series_id);');
+    db.execute('PRAGMA user_version = 2;');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Media
+  // ---------------------------------------------------------------------------
+
+  List<MediaItem> loadMedia() {
+    final rows = _database.select('SELECT * FROM media ORDER BY added_at DESC;');
+    return rows.map(_mediaFromRow).toList(growable: true);
+  }
+
+  MediaItem _mediaFromRow(Row row) {
+    return MediaItem(
+      path: row['path'] as String,
+      title: row['title'] as String,
+      durationMs: (row['duration_ms'] as int?) ?? 0,
+      lastPositionMs: (row['last_position_ms'] as int?) ?? 0,
+      lastPlayedAt: (row['last_played_at'] as int?) ?? 0,
+      addedAt: (row['added_at'] as int?) ?? 0,
+      subtitlePath: row['subtitle_path'] as String?,
+      seriesId: row['series_id'] as String?,
+      seasonNumber: row['season_number'] as int?,
+      episodeNumber: row['episode_number'] as int?,
+    );
+  }
+
+  void upsertMedia(MediaItem item) {
+    _database.execute('''
+      INSERT INTO media (path, title, duration_ms, last_position_ms, last_played_at, added_at, subtitle_path, series_id, season_number, episode_number)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(path) DO UPDATE SET
+        title = excluded.title,
+        duration_ms = excluded.duration_ms,
+        last_position_ms = excluded.last_position_ms,
+        last_played_at = excluded.last_played_at,
+        subtitle_path = excluded.subtitle_path,
+        series_id = excluded.series_id,
+        season_number = excluded.season_number,
+        episode_number = excluded.episode_number;
+    ''', [
+      item.path,
+      item.title,
+      item.durationMs,
+      item.lastPositionMs,
+      item.lastPlayedAt,
+      item.addedAt,
+      item.subtitlePath,
+      item.seriesId,
+      item.seasonNumber,
+      item.episodeNumber,
+    ]);
+  }
+
+  void deleteMedia(String path) {
+    _database.execute('DELETE FROM media WHERE path = ?;', [path]);
+    cleanupOrphanSeries();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Series
+  // ---------------------------------------------------------------------------
+
+  List<Series> loadSeries(List<MediaItem> media) {
+    final rows = _database.select('SELECT * FROM series ORDER BY created_at DESC;');
+    final bySeries = <String, List<MediaItem>>{};
+    for (final item in media) {
+      final id = item.seriesId;
+      if (id == null) continue;
+      bySeries.putIfAbsent(id, () => []).add(item);
+    }
+    final result = <Series>[];
+    for (final row in rows) {
+      final id = row['id'] as String;
+      final episodes = bySeries[id] ?? <MediaItem>[];
+      if (episodes.isEmpty) continue;
+      episodes.sort((a, b) {
+        final season = (a.seasonNumber ?? 1).compareTo(b.seasonNumber ?? 1);
+        if (season != 0) return season;
+        return (a.episodeNumber ?? 0).compareTo(b.episodeNumber ?? 0);
+      });
+      result.add(Series(
+        id: id,
+        title: row['title'] as String,
+        coverVariant: (row['cover_variant'] as int?) ?? 0,
+        createdAt: (row['created_at'] as int?) ?? 0,
+        episodes: episodes,
+      ));
+    }
+    return result;
+  }
+
+  void upsertSeries({required String id, required String title, int coverVariant = 0, int? createdAt}) {
+    _database.execute('''
+      INSERT INTO series (id, title, cover_variant, created_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET title = excluded.title, cover_variant = excluded.cover_variant;
+    ''', [id, title, coverVariant, createdAt ?? DateTime.now().millisecondsSinceEpoch]);
+  }
+
+  void cleanupOrphanSeries() {
+    _database.execute('DELETE FROM series WHERE id NOT IN (SELECT DISTINCT series_id FROM media WHERE series_id IS NOT NULL);');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Video lists
+  // ---------------------------------------------------------------------------
+
+  List<VideoList> loadVideoLists() {
+    final rows = _database.select('SELECT * FROM video_lists ORDER BY updated_at DESC, created_at DESC;');
+    final result = <VideoList>[];
+    for (final row in rows) {
+      final id = row['id'] as String;
+      final itemRows = _database.select('SELECT media_path FROM video_list_items WHERE list_id = ? ORDER BY sort_order ASC;', [id]);
+      result.add(VideoList(
+        id: id,
+        title: row['title'] as String,
+        description: (row['description'] as String?) ?? '',
+        createdAt: (row['created_at'] as int?) ?? 0,
+        updatedAt: (row['updated_at'] as int?) ?? 0,
+        paths: itemRows.map((item) => item['media_path'] as String).toList(),
+      ));
+    }
+    return result;
+  }
+
+  void createVideoList(VideoList list) {
+    final db = _database;
+    db.execute('BEGIN;');
+    try {
+      db.execute('INSERT INTO video_lists (id, title, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?);', [
+        list.id,
+        list.title,
+        list.description,
+        list.createdAt,
+        list.updatedAt,
+      ]);
+      for (var i = 0; i < list.paths.length; i++) {
+        db.execute('INSERT OR IGNORE INTO video_list_items (list_id, media_path, sort_order) VALUES (?, ?, ?);', [list.id, list.paths[i], i]);
+      }
+      db.execute('COMMIT;');
+    } catch (_) {
+      db.execute('ROLLBACK;');
+      rethrow;
+    }
+  }
+
+  void updateVideoList(VideoList list) {
+    final db = _database;
+    db.execute('BEGIN;');
+    try {
+      db.execute('UPDATE video_lists SET title = ?, description = ?, updated_at = ? WHERE id = ?;', [list.title, list.description, list.updatedAt, list.id]);
+      _replaceListItems(list.id, list.paths);
+      db.execute('COMMIT;');
+    } catch (_) {
+      db.execute('ROLLBACK;');
+      rethrow;
+    }
+  }
+
+  void _replaceListItems(String listId, List<String> paths) {
+    _database.execute('DELETE FROM video_list_items WHERE list_id = ?;', [listId]);
+    for (var i = 0; i < paths.length; i++) {
+      _database.execute('INSERT OR IGNORE INTO video_list_items (list_id, media_path, sort_order) VALUES (?, ?, ?);', [listId, paths[i], i]);
+    }
+  }
+
+  void deleteVideoList(String listId) {
+    _database.execute('DELETE FROM video_lists WHERE id = ?;', [listId]);
+  }
+
+  /// Sets exactly which lists [path] belongs to. Membership in other lists is
+  /// removed; ordering of existing members is preserved.
+  void setMediaLists(String path, Set<String> listIds) {
+    final lists = loadVideoLists();
+    final db = _database;
+    db.execute('BEGIN;');
+    try {
+      for (final list in lists) {
+        final shouldContain = listIds.contains(list.id);
+        final contains = list.paths.contains(path);
+        if (shouldContain && !contains) {
+          final maxRow = db.select('SELECT COALESCE(MAX(sort_order), -1) AS m FROM video_list_items WHERE list_id = ?;', [list.id]);
+          final next = ((maxRow.first['m'] as int?) ?? -1) + 1;
+          db.execute('INSERT OR IGNORE INTO video_list_items (list_id, media_path, sort_order) VALUES (?, ?, ?);', [list.id, path, next]);
+          db.execute('UPDATE video_lists SET updated_at = ? WHERE id = ?;', [DateTime.now().millisecondsSinceEpoch, list.id]);
+        } else if (!shouldContain && contains) {
+          db.execute('DELETE FROM video_list_items WHERE list_id = ? AND media_path = ?;', [list.id, path]);
+          db.execute('UPDATE video_lists SET updated_at = ? WHERE id = ?;', [DateTime.now().millisecondsSinceEpoch, list.id]);
+        }
+      }
+      db.execute('COMMIT;');
+    } catch (_) {
+      db.execute('ROLLBACK;');
+      rethrow;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Settings
+  // ---------------------------------------------------------------------------
+
+  Map<String, dynamic> loadSettings() {
+    final rows = _database.select('SELECT key, value FROM app_settings;');
+    final result = <String, dynamic>{};
+    for (final row in rows) {
+      try {
+        result[row['key'] as String] = jsonDecode(row['value'] as String);
+      } catch (_) {
+        // Ignore malformed single keys.
+      }
+    }
+    return result;
+  }
+
+  void saveSettings(Map<String, dynamic> settings) {
+    final db = _database;
+    db.execute('BEGIN;');
+    try {
+      for (final entry in settings.entries) {
+        db.execute('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;', [entry.key, jsonEncode(entry.value)]);
+      }
+      db.execute('COMMIT;');
+    } catch (_) {
+      db.execute('ROLLBACK;');
+      rethrow;
+    }
+  }
+
+  void close() {
+    _db?.close();
+    _db = null;
+  }
+}
