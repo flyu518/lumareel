@@ -277,7 +277,7 @@ class SettingsPage extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 10),
-                      const _InfoLine(label: '版本', value: '0.7.0 · 悬停帧预览'),
+                      const _InfoLine(label: '版本', value: '0.8.0 · 录制片段'),
                       const _InfoLine(label: 'Flutter', value: '3.50.4 / Dart 3.14.4'),
                       const _InfoLine(label: '播放引擎', value: 'media_kit 2.0.1 · libmpv'),
                       const _InfoLine(label: '本地存储', value: 'SQLite · lumareel.sqlite'),
@@ -285,7 +285,7 @@ class SettingsPage extends StatelessWidget {
                       const _InfoLine(label: '许可证', value: '待确认（ffmpeg / libmpv）'),
                       const SizedBox(height: 10),
                       const Text(
-                        '目前版本：本地/在线播放、字幕、媒体库、视频列表、剧集、下载、异步字幕工坊、截图/片头片尾/A-B、剪贴板与快速打开、极简全屏、悬停帧预览均已接入。能力提供方组件包、录屏与安装包在后续阶段继续。',
+                        '目前版本：本地/在线播放、字幕、媒体库、视频列表、剧集、下载、异步字幕工坊、截图/片头片尾/A-B、剪贴板与快速打开、极简全屏、悬停帧预览、录制片段均已接入。能力提供方组件包、书签与安装包在后续阶段继续。',
                         style: TextStyle(fontSize: 11, color: LColors.muted2, height: 1.6),
                       ),
                       const SizedBox(height: 12),

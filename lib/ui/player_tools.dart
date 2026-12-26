@@ -157,6 +157,91 @@ Future<void> showPlayerToolsDialog(BuildContext context, LumareelController cont
                           const Expanded(child: Text('保存为 PNG 到「文档 / Lumareel / Screenshots」；当前帧位置与画面同步。', style: TextStyle(fontSize: 9.5, color: LColors.muted2, height: 1.45))),
                         ],
                       ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          const Text('录制片段', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                          const SizedBox(width: 7),
+                          LTag(
+                            label: controller.recording ? '录制中' : controller.recordingBusy ? '保存中' : '当前视频流',
+                            color: controller.recording ? _recCoral : controller.recordingBusy ? _recCalm : LColors.muted,
+                            dot: controller.recording,
+                          ),
+                          const Spacer(),
+                          _FormatChip(
+                            label: 'MP4',
+                            selected: controller.recordingFormat == 'mp4',
+                            onTap: () {
+                              controller.setRecordingFormat('mp4');
+                              setState(() {});
+                            },
+                          ),
+                          const SizedBox(width: 5),
+                          _FormatChip(
+                            label: 'GIF',
+                            selected: controller.recordingFormat == 'gif',
+                            onTap: () {
+                              controller.setRecordingFormat('gif');
+                              setState(() {});
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 9),
+                      Row(
+                        children: [
+                          _RecordActionButton(
+                            recording: controller.recording,
+                            busy: controller.recordingBusy,
+                            onTap: () async {
+                              Navigator.of(dialogContext).pop();
+                              if (controller.recording) {
+                                await controller.stopRecording();
+                              } else {
+                                await controller.startRecording();
+                              }
+                            },
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              controller.recording
+                                  ? '正在录制，停止后保存到「文档 / Lumareel / Recordings」。'
+                                  : '从当前播放位置录到停止位置，保持播放即可；停止后自动保存。',
+                              style: const TextStyle(fontSize: 9.5, color: LColors.muted2, height: 1.45),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 7),
+                      Row(
+                        children: [
+                          _ToggleChip(
+                            label: controller.hasSubtitles ? '烧录当前字幕' : '烧录当前字幕（未加载）',
+                            value: controller.recordSubtitles,
+                            onChanged: (value) {
+                              controller.setRecordSubtitles(value);
+                              setState(() {});
+                            },
+                          ),
+                          const SizedBox(width: 8),
+                          MiniIconButton(
+                            icon: Icons.folder_open_rounded,
+                            tooltip: '打开录制文件夹',
+                            onTap: () => controller.openRecordingsFolder(),
+                            size: 28,
+                            iconSize: 15,
+                          ),
+                          const SizedBox(width: 5),
+                          const Expanded(
+                            child: Text('MP4 保留音频；GIF 无音频。录制前请保持播放。', style: TextStyle(fontSize: 9.5, color: LColors.muted2, height: 1.45)),
+                          ),
+                        ],
+                      ),
+                      if (controller.recordingError != null) ...[
+                        const SizedBox(height: 7),
+                        Text(controller.recordingError!, style: const TextStyle(fontSize: 10.5, color: _recCoral)),
+                      ],
                       const Divider(height: 22, color: LColors.line),
                       Row(
                         children: [
@@ -318,6 +403,84 @@ class _ToggleChip extends StatelessWidget {
               Icon(value ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, size: 13, color: value ? LColors.lime : LColors.muted2),
               const SizedBox(width: 5),
               Text(label, style: TextStyle(fontSize: 10.5, color: value ? LColors.lime : LColors.muted)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+const Color _recCalm = Color(0xFFD8D1B8);
+const Color _recCoral = Color(0xFFDE958C);
+
+class _FormatChip extends StatelessWidget {
+  const _FormatChip({required this.label, required this.selected, required this.onTap});
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? LColors.limeSoft : LColors.panelSoft,
+      borderRadius: BorderRadius.circular(7),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          height: 26,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(7),
+            border: Border.all(color: selected ? LColors.lime.withValues(alpha: 0.22) : LColors.line),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(fontSize: 10, fontWeight: selected ? FontWeight.w600 : FontWeight.w400, color: selected ? LColors.lime : LColors.muted),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RecordActionButton extends StatelessWidget {
+  const _RecordActionButton({required this.recording, required this.busy, required this.onTap});
+
+  final bool recording;
+  final bool busy;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: recording ? const Color(0xFF3A1B19) : const Color(0xFF241716),
+      borderRadius: BorderRadius.circular(10),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: busy ? null : onTap,
+        child: Container(
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: _recCoral.withValues(alpha: 0.45)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (busy)
+                const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2, color: _recCoral))
+              else
+                Icon(recording ? Icons.stop_rounded : Icons.fiber_manual_record_rounded, size: 14, color: _recCoral),
+              const SizedBox(width: 6),
+              Text(
+                busy ? '正在保存…' : (recording ? '停止并保存' : '开始录制'),
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: recording ? const Color(0xFFF6DAD5) : _recCoral),
+              ),
             ],
           ),
         ),

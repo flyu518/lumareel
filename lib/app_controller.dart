@@ -22,6 +22,7 @@ import 'models/subtitle_cue.dart';
 import 'models/subtitle_task.dart';
 import 'services/lumareel_database.dart';
 import 'services/providers.dart';
+import 'services/recording.dart';
 import 'services/series_parser.dart';
 import 'services/subtitle_pipeline.dart';
 import 'services/subtitle_parser.dart';
@@ -91,6 +92,14 @@ class LumareelController extends ChangeNotifier {
   String? _dismissedClipboardUrl;
   bool _clipboardPolling = false;
   final Set<String> _previewInFlight = {};
+  bool recording = false;
+  bool recordingBusy = false;
+  String recordingFormat = 'mp4';
+  bool recordSubtitles = false;
+  String? recordingOutputPath;
+  String? recordingError;
+  int _recordStartMs = 0;
+  Future<void>? _recordingSave;
 
   List<String>? _playQueue;
   int _queueIndex = 0;
@@ -113,6 +122,13 @@ class LumareelController extends ChangeNotifier {
   bool get hasMedia => current != null;
   bool get hasSubtitles => _cues.isNotEmpty;
   bool get hasError => error != null && error!.isNotEmpty;
+  bool get isRecordingActive => recording || recordingBusy;
+
+  Duration get recordingElapsed {
+    if (!recording) return Duration.zero;
+    final ms = position.inMilliseconds - _recordStartMs;
+    return Duration(milliseconds: ms < 0 ? 0 : ms);
+  }
 
   double get progress {
     if (duration.inMilliseconds <= 0) return 0;
@@ -187,6 +203,8 @@ class LumareelController extends ChangeNotifier {
     subtitlesEnabled = settings['subtitles'] as bool? ?? true;
     autoNext = settings['autoNext'] as bool? ?? true;
     clipboardMonitoring = settings['clipboard'] as bool? ?? true;
+    recordingFormat = (settings['recordFormat'] as String? ?? 'mp4') == 'gif' ? 'gif' : 'mp4';
+    recordSubtitles = settings['recordSubtitles'] as bool? ?? false;
 
     _bindStreams();
     try {
@@ -409,6 +427,7 @@ class LumareelController extends ChangeNotifier {
   }
 
   Future<void> _openMedia(MediaItem item, {required bool autoplay, bool switchSection = true}) async {
+    if (recording) unawaited(stopRecording());
     if (current != null && current!.path != item.path) {
       _syncCurrentPosition();
       _persistMedia(current!);
@@ -690,6 +709,153 @@ class LumareelController extends ChangeNotifier {
       }
     } catch (exception) {
       _setNotice('截图失败：$exception');
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Clip recording (current playback span -> MP4 / GIF)
+  // ---------------------------------------------------------------------------
+
+  Future<void> setRecordingFormat(String format) async {
+    final normalized = format == 'gif' ? 'gif' : 'mp4';
+    if (recordingFormat == normalized) return;
+    recordingFormat = normalized;
+    await _saveSettings();
+    _notify();
+  }
+
+  Future<void> setRecordSubtitles(bool value) async {
+    if (recordSubtitles == value) return;
+    recordSubtitles = value;
+    await _saveSettings();
+    _notify();
+  }
+
+  Future<void> startRecording() async {
+    if (recording || recordingBusy) return;
+    final media = current;
+    if (media == null) {
+      _setNotice('先打开一个视频再录制');
+      return;
+    }
+    final ffmpeg = await YtDlpService.ffmpegPath();
+    if (ffmpeg == null) {
+      _setNotice('未找到 ffmpeg，无法录制片段');
+      return;
+    }
+    _recordStartMs = position.inMilliseconds;
+    recordingFormat = recordingFormat == 'gif' ? 'gif' : 'mp4';
+    recordingOutputPath = null;
+    recordingError = null;
+    recording = true;
+    _notify();
+    _setNotice('开始录制：${_clockMs(_recordStartMs)} 起 · ${recordingFormat.toUpperCase()}');
+  }
+
+  /// Stops the active recording and saves the span from its start position to
+  /// the current playback position.
+  Future<void> stopRecording() async {
+    if (!recording) return;
+    final media = current;
+    final startMs = _recordStartMs;
+    final endMs = position.inMilliseconds;
+    recording = false;
+    _notify();
+    if (media == null) return;
+    if (endMs - startMs < 500) {
+      recordingError = '录制片段太短（不足 0.5 秒），已取消';
+      _setNotice(recordingError!);
+      _notify();
+      return;
+    }
+    final save = exportClip(media: media, startMs: startMs, endMs: endMs).then((_) {});
+    _recordingSave = save;
+    await save;
+    if (identical(_recordingSave, save)) _recordingSave = null;
+  }
+
+  /// Exports [startMs]..[endMs] of [media] to a new file under
+  /// `文档 / Lumareel / Recordings`, returning its path on success.
+  Future<String?> exportClip({
+    required MediaItem media,
+    required int startMs,
+    required int endMs,
+    String? format,
+    bool? burnSubtitles,
+    String? subtitleFilePath,
+  }) async {
+    if (recordingBusy) {
+      _setNotice('已有录制片段正在保存，请稍候');
+      return null;
+    }
+    if (endMs <= startMs) {
+      recordingError = '录制片段太短，无法保存';
+      _setNotice(recordingError!);
+      _notify();
+      return null;
+    }
+    final ffmpeg = await YtDlpService.ffmpegPath();
+    if (ffmpeg == null) {
+      recordingError = '未找到 ffmpeg';
+      _setNotice('未找到 ffmpeg，无法保存录制片段');
+      _notify();
+      return null;
+    }
+    final fmt = (format ?? recordingFormat) == 'gif' ? 'gif' : 'mp4';
+    final burn = burnSubtitles ?? recordSubtitles;
+    final subtitle = burn ? (subtitleFilePath ?? subtitlePath) : null;
+    recordingBusy = true;
+    recordingError = null;
+    recordingOutputPath = null;
+    _notify();
+    _setNotice('正在保存录制片段…');
+    try {
+      final docs = await getApplicationDocumentsDirectory();
+      final dir = Directory(p.join(docs.path, 'Lumareel', 'Recordings'));
+      if (!await dir.exists()) await dir.create(recursive: true);
+      final target = p.join(dir.path, recordingOutputName(media.title, DateTime.now(), fmt));
+      final plan = RecordingPlan.build(
+        input: media.path,
+        target: target,
+        startMs: startMs,
+        endMs: endMs,
+        format: fmt,
+        subtitlePath: subtitle,
+      );
+      final result = await Process.run(ffmpeg, plan.args, workingDirectory: plan.workingDirectory).timeout(const Duration(minutes: 10));
+      if (result.exitCode == 0 && await File(target).exists() && await File(target).length() > 0) {
+        recordingOutputPath = target;
+        _setNotice('录制已保存：$target');
+        return target;
+      }
+      final stderr = (result.stderr as String).trim();
+      recordingError = stderr.isEmpty ? 'ffmpeg 退出码 ${result.exitCode}' : stderr;
+      _setNotice('录制失败：$recordingError');
+      return null;
+    } catch (exception) {
+      recordingError = '$exception';
+      _setNotice('录制失败：$exception');
+      return null;
+    } finally {
+      recordingBusy = false;
+      _notify();
+    }
+  }
+
+  Future<void> openRecordingsFolder() async {
+    try {
+      final docs = await getApplicationDocumentsDirectory();
+      final dir = Directory(p.join(docs.path, 'Lumareel', 'Recordings'));
+      if (!await dir.exists()) await dir.create(recursive: true);
+      if (Platform.isWindows) {
+        await Process.start('explorer.exe', [dir.path]);
+      } else if (Platform.isMacOS) {
+        await Process.start('open', [dir.path]);
+      } else {
+        await Process.start('xdg-open', [dir.path]);
+      }
+    } catch (exception) {
+      _setNotice('无法打开录制文件夹：$exception');
     }
   }
 
@@ -1302,6 +1468,13 @@ class LumareelController extends ChangeNotifier {
 
   /// Called before the window closes: pause the active worker and flush state.
   Future<void> shutdown() async {
+    if (recording) await stopRecording();
+    final pendingRecording = _recordingSave;
+    if (pendingRecording != null) {
+      try {
+        await pendingRecording;
+      } catch (_) {}
+    }
     final active = _taskById(_activeDownloadId ?? '');
     if (active != null && active.status == DownloadStatus.downloading) {
       active.status = DownloadStatus.paused;
@@ -1577,6 +1750,8 @@ class LumareelController extends ChangeNotifier {
         'subtitles': subtitlesEnabled,
         'autoNext': autoNext,
         'clipboard': clipboardMonitoring,
+        'recordFormat': recordingFormat,
+        'recordSubtitles': recordSubtitles,
       });
     } catch (_) {}
   }

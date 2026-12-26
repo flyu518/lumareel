@@ -53,6 +53,9 @@ class AppShell extends StatelessWidget {
           return CallbackShortcuts(
             bindings: {
               const SingleActivator(LogicalKeyboardKey.escape): () => controller.setMinimalMode(false),
+              const SingleActivator(LogicalKeyboardKey.keyB): () => controller.setMinimalMode(false),
+              const SingleActivator(LogicalKeyboardKey.keyR): () => controller.recording ? controller.stopRecording() : controller.startRecording(),
+              const SingleActivator(LogicalKeyboardKey.keyS): () => controller.takeScreenshot(),
             },
             child: Focus(
               autofocus: true,
@@ -70,6 +73,10 @@ class AppShell extends StatelessWidget {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
+                            if (controller.isRecordingActive) ...[
+                              _RecordingIndicator(controller: controller),
+                              const SizedBox(width: 8),
+                            ],
                             const Padding(padding: EdgeInsets.symmetric(horizontal: 6), child: Text('极简模式 · Esc 退出', style: TextStyle(fontSize: 10, color: LColors.muted))),
                             LButton(label: '退出极简', icon: Icons.close_rounded, height: 30, kind: LButtonKind.primary, onTap: () => controller.setMinimalMode(false)),
                           ],
@@ -86,6 +93,12 @@ class AppShell extends StatelessWidget {
           bindings: {
             const SingleActivator(LogicalKeyboardKey.space, control: true, shift: true): () => showQuickOpenDialog(context, controller),
             const SingleActivator(LogicalKeyboardKey.space, meta: true, shift: true): () => showQuickOpenDialog(context, controller),
+            if (controller.section == AppSection.player && controller.current != null) ...{
+              const SingleActivator(LogicalKeyboardKey.keyR): () => controller.recording ? controller.stopRecording() : controller.startRecording(),
+              const SingleActivator(LogicalKeyboardKey.keyS): () => controller.takeScreenshot(),
+              const SingleActivator(LogicalKeyboardKey.keyB): () => controller.setMinimalMode(true),
+              const SingleActivator(LogicalKeyboardKey.keyL): () => showSeriesDrawer(context, controller),
+            },
           },
           child: Focus(
             autofocus: true,
@@ -98,7 +111,7 @@ class AppShell extends StatelessWidget {
                       color: LColors.window,
                       child: Column(
                         children: [
-                          _TitleBar(onClose: _closeApp, onQuickOpen: () => showQuickOpenDialog(context, controller)),
+                          _TitleBar(onClose: _closeApp, onQuickOpen: () => showQuickOpenDialog(context, controller), controller: controller),
                           Expanded(
                             child: Row(
                               children: [
@@ -143,10 +156,11 @@ class AppShell extends StatelessWidget {
 }
 
 class _TitleBar extends StatelessWidget {
-  const _TitleBar({required this.onClose, required this.onQuickOpen});
+  const _TitleBar({required this.onClose, required this.onQuickOpen, required this.controller});
 
   final Future<void> Function() onClose;
   final VoidCallback onQuickOpen;
+  final LumareelController controller;
 
   Future<void> _toggleMaximize() async {
     final isMaximized = await wm.windowManager.isMaximized();
@@ -204,6 +218,10 @@ class _TitleBar extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               const SizedBox(width: 6),
+              if (controller.isRecordingActive) ...[
+                _RecordingIndicator(controller: controller),
+                const SizedBox(width: 8),
+              ],
               _QuickOpenButton(onTap: onQuickOpen),
               const Padding(padding: EdgeInsets.symmetric(horizontal: 10), child: _LocalStatus()),
               const SizedBox(width: 4),
@@ -213,6 +231,68 @@ class _TitleBar extends StatelessWidget {
           _WindowButton(icon: Icons.crop_square_rounded, tooltip: '最大化 / 还原', iconSize: 13, onTap: _toggleMaximize),
           _WindowButton(icon: Icons.close_rounded, tooltip: '关闭', iconSize: 17, isClose: true, onTap: onClose),
           const SizedBox(width: 4),
+        ],
+      ),
+    );
+  }
+}
+
+class _RecordingIndicator extends StatelessWidget {
+  const _RecordingIndicator({required this.controller});
+
+  final LumareelController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final busy = controller.recordingBusy;
+    final elapsed = controller.recordingElapsed;
+    String two(int value) => value.toString().padLeft(2, '0');
+    final clock = '${two(elapsed.inMinutes)}:${two(elapsed.inSeconds % 60)}';
+    return Container(
+      height: 28,
+      padding: const EdgeInsets.only(left: 9, right: 4),
+      decoration: BoxDecoration(
+        color: const Color(0xFF22110F),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: const Color(0xFFDE958C).withValues(alpha: 0.38)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (busy)
+            const SizedBox(width: 11, height: 11, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFD8D1B8)))
+          else
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: const Color(0xFFE37F76),
+                shape: BoxShape.circle,
+                boxShadow: const [BoxShadow(color: Color(0x99E37F76), blurRadius: 6)],
+              ),
+            ),
+          const SizedBox(width: 6),
+          Text(
+            busy ? '保存录制…' : 'REC $clock',
+            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFFF2CDC7), fontFeatures: [FontFeature.tabularFigures()]),
+          ),
+          if (!busy) ...[
+            const SizedBox(width: 7),
+            Material(
+              color: const Color(0x33DE958C),
+              borderRadius: BorderRadius.circular(6),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => controller.stopRecording(),
+                child: Container(
+                  height: 20,
+                  padding: const EdgeInsets.symmetric(horizontal: 7),
+                  alignment: Alignment.center,
+                  child: const Text('停止', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w600, color: Color(0xFFF6DAD5))),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

@@ -11,6 +11,7 @@ import 'package:lumareel/models/playback_segments.dart';
 import 'package:lumareel/models/subtitle_task.dart';
 import 'package:lumareel/services/lumareel_database.dart';
 import 'package:lumareel/services/providers.dart';
+import 'package:lumareel/services/recording.dart';
 import 'package:lumareel/services/series_parser.dart';
 import 'package:lumareel/services/subtitle_formatter.dart';
 import 'package:lumareel/services/subtitle_pipeline.dart';
@@ -354,6 +355,102 @@ void main() {
       expect(extractFirstUrl('https://example.com/a.mp4'), 'https://example.com/a.mp4');
       expect(extractFirstUrl('没有链接的一段文本'), isNull);
       expect(extractFirstUrl('  '), isNull);
+    });
+  });
+
+  group('recording plans', () {
+    test('builds frame-accurate MP4 args and escapes subtitle path', () {
+      final plan = RecordingPlan.build(
+        input: r'D:\videos\demo.mp4',
+        target: r'D:\Docs\clip.mp4',
+        startMs: 1500,
+        endMs: 4500,
+        format: 'mp4',
+        subtitlePath: r"D:\subs\it's a test.srt",
+      );
+      expect(plan.args, containsAllInOrder(['-ss', '1.500', '-i', r'D:\videos\demo.mp4', '-t', '3.000']));
+      expect(plan.args, containsAllInOrder(['-c:v', 'libx264', '-c:a', 'aac', '-movflags', '+faststart']));
+      expect(plan.workingDirectory, r'D:\subs');
+      final vf = plan.args[plan.args.indexOf('-vf') + 1];
+      expect(vf, r"subtitles=filename='it\'s a test.srt'");
+      expect(vf, isNot(contains(r'D:')));
+    });
+
+    test('builds GIF args with palette filters and no audio', () {
+      final plan = RecordingPlan.build(input: 'in.mp4', target: 'out.gif', startMs: 0, endMs: 2000, format: 'gif');
+      expect(plan.args, containsAll(['-an', '-vf', '-loop', '0', 'out.gif']));
+      expect(plan.args.join(' '), contains('palettegen'));
+      expect(plan.args.join(' '), contains('paletteuse'));
+      expect(plan.args, isNot(contains('libx264')));
+      expect(plan.workingDirectory, isNull);
+    });
+
+    test('rejects empty or reversed spans', () {
+      expect(
+        () => RecordingPlan.build(input: 'a.mp4', target: 'b.mp4', startMs: 2000, endMs: 2000, format: 'mp4'),
+        throwsArgumentError,
+      );
+      expect(
+        () => RecordingPlan.build(input: 'a.mp4', target: 'b.mp4', startMs: 2000, endMs: 1000, format: 'mp4'),
+        throwsArgumentError,
+      );
+    });
+
+    test('creates safe recording file names', () {
+      final at = DateTime(2026, 1, 2, 15, 30, 45);
+      expect(recordingOutputName('Demo: Part 1/2', at, 'mp4'), 'Demo_ Part 1_2_20260102_153045.mp4');
+      expect(recordingOutputName('   ', at, 'gif'), 'clip_20260102_153045.gif');
+      expect(recordingOutputName('x' * 80, at, 'mp4').length, lessThan(70));
+    });
+
+    test('exports real MP4, GIF and subtitle-burned clips with ffmpeg', () async {
+      final appData = Platform.environment['APPDATA'];
+      final tools = appData == null ? '' : p.join(appData, 'com.lumareel', 'lumareel', 'tools');
+      final ffmpeg = p.join(tools, 'ffmpeg.exe');
+      final ffprobe = p.join(tools, 'ffprobe.exe');
+      if (tools.isEmpty || !File(ffmpeg).existsSync()) {
+        markTestSkipped('ffmpeg tool not installed on this machine');
+        return;
+      }
+      final temp = await Directory.systemTemp.createTemp('lumareel_record_test_');
+      try {
+        final video = p.join(temp.path, 'source.mp4');
+        final make = await Process.run(ffmpeg, [
+          '-hide_banner', '-loglevel', 'error', '-y',
+          '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=25:duration=4',
+          '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4',
+          '-shortest', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', video,
+        ]);
+        expect(make.exitCode, 0, reason: make.stderr.toString());
+
+        final mp4 = p.join(temp.path, 'clip.mp4');
+        final mp4Plan = RecordingPlan.build(input: video, target: mp4, startMs: 1000, endMs: 3000, format: 'mp4');
+        final mp4Run = await Process.run(ffmpeg, mp4Plan.args);
+        expect(mp4Run.exitCode, 0, reason: mp4Run.stderr.toString());
+        expect(await File(mp4).exists(), isTrue);
+        final probe = await Process.run(ffprobe, ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type', '-of', 'default=nw=1:nk=1', mp4]);
+        final lines = (probe.stdout as String).trim().split('\n').map((line) => line.trim()).toList();
+        expect(lines, contains('video'));
+        expect(lines, contains('audio'));
+        final seconds = double.parse(lines.firstWhere((line) => double.tryParse(line) != null));
+        expect(seconds, closeTo(2.0, 0.25));
+
+        final gif = p.join(temp.path, 'clip.gif');
+        final gifPlan = RecordingPlan.build(input: video, target: gif, startMs: 1000, endMs: 3000, format: 'gif');
+        final gifRun = await Process.run(ffmpeg, gifPlan.args);
+        expect(gifRun.exitCode, 0, reason: gifRun.stderr.toString());
+        expect(await File(gif).length(), greaterThan(1000));
+
+        final srt = p.join(temp.path, 'burn test.srt');
+        await File(srt).writeAsString('1\n00:00:00,000 --> 00:00:04,000\nHello Lumareel\n');
+        final burned = p.join(temp.path, 'burned.mp4');
+        final burnPlan = RecordingPlan.build(input: video, target: burned, startMs: 1000, endMs: 3000, format: 'mp4', subtitlePath: srt);
+        final burnRun = await Process.run(ffmpeg, burnPlan.args, workingDirectory: burnPlan.workingDirectory);
+        expect(burnRun.exitCode, 0, reason: burnRun.stderr.toString());
+        expect(await File(burned).length(), greaterThan(1000));
+      } finally {
+        await temp.delete(recursive: true);
+      }
     });
   });
 

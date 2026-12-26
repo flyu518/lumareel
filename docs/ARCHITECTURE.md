@@ -17,6 +17,7 @@ theme.dart               设计 token 与全局主题
   providers.dart         ASR / 翻译 Provider 接口，whisper.cpp 与 OpenAI 兼容适配器
   subtitle_formatter.dart SRT / 双语格式化与语言标签
   subtitle_pipeline.dart  ffmpeg 抽音 → ASR → 翻译 → SRT 导出流水线
+  recording.dart         ffmpeg 录制片段参数构建（MP4/GIF、字幕烧录）与安全文件名
 ui/
   app_shell.dart         标题栏、侧边栏、页头、页面路由
   player_page.dart       播放舞台、字幕叠加、控制条、字幕列表、文件信息
@@ -49,6 +50,7 @@ ui/
 - 极简模式：`LumareelController.minimalMode` 控制 AppShell 走独立分支（仅 `PlayerPage(minimal: true)`），并通过 window_manager 切换全屏；`Esc` / 退出按钮恢复。
 - 本地识别工具：`tools/` 内放置 whisper-cli.exe、whisper.dll、ggml*.dll、ggml-tiny.bin；`WhisperCppAsrProvider` 通过 `-m -f -osrt -of` 输出 SRT 并解析为分段。`--transcribe <video>` 命令行走和应用内 Studio 相同的控制器/流水线，便于真实识别验收。
 - 悬停帧预览：`LumareelController.previewFrameAt(seconds)` 用 ffmpeg 异步抽帧，输出到 `getApplicationSupportDirectory()/previews/<path hash>/frame_<秒>.jpg`，进行中的请求去重；`player_page.dart` 的 `_TimelineScrubber`（LayoutBuilder + MouseRegion + GestureDetector）负责悬停映射时间、90ms 防抖、内存缓存与预览卡片，替换了原 Slider，支持点击与拖动跳转。
+- 录制片段：`startRecording()` 记录当前播放位置，`stopRecording()` 取当前播放位置作为终点并交给 `exportClip()`；`RecordingPlan` 生成 ffmpeg 参数（H.264/AAC MP4 或调色板 GIF，可选 libass 字幕烧录，以字幕目录为工作目录避免盘符转义）。产物写入「文档 / Lumareel / Recordings」。`recording` / `recordingBusy` 状态驱动标题栏与极简模式的全局 REC 指示；快捷键 R/S/B/L 仅在播放页（或极简模式）绑定。`--record-clip` 命令行复用同一导出器。
 - 解析/下载依赖的 `yt-dlp.exe`、`ffmpeg.exe`、`ffprobe.exe` 放在应用数据目录 `tools/`（Windows 为 `%APPDATA%\com.lumareel\lumareel\tools\`），不进入仓库；可用 `tool/fetch_tools.ps1` 重新获取。
 
 ## 2. 能力提供方（Provider）与可选组件包（Pack）

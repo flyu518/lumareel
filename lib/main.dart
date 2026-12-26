@@ -26,7 +26,7 @@ Future<void> main(List<String> args) async {
   // Allow opening a file from the command line / Windows "Open with".
   final input = args.where((arg) => !arg.startsWith('-')).where((arg) => File(arg).existsSync()).toList();
   if (input.isNotEmpty) {
-    await controller.openPath(input.first, autoplay: true);
+    await controller.openPath(input.first, autoplay: !args.contains('--record-clip'));
   }
 
   // Automation / smoke-test friendly: `lumareel.exe --download <url>` resolves
@@ -78,6 +78,33 @@ Future<void> main(List<String> args) async {
         controller.setSection(AppSection.studio);
       }
     } catch (_) {}
+  }
+
+  // `lumareel.exe --record-clip <video> <startSec> <endSec> [--gif] [--burn]`
+  // exports the span through the same clip exporter used by the recorder UI.
+  final recordClipIndex = args.indexOf('--record-clip');
+  if (recordClipIndex >= 0 && recordClipIndex + 3 < args.length) {
+    final path = args[recordClipIndex + 1];
+    final startSec = double.tryParse(args[recordClipIndex + 2]);
+    final endSec = double.tryParse(args[recordClipIndex + 3]);
+    if (startSec != null && endSec != null && endSec > startSec) {
+      try {
+        if (controller.current?.path != path) {
+          await controller.openPath(path, autoplay: false);
+        }
+        final media = controller.current;
+        if (media != null && media.path == path) {
+          await controller.exportClip(
+            media: media,
+            startMs: (startSec * 1000).round(),
+            endMs: (endSec * 1000).round(),
+            format: args.contains('--gif') ? 'gif' : 'mp4',
+            burnSubtitles: args.contains('--burn'),
+          );
+          controller.setSection(AppSection.player);
+        }
+      } catch (_) {}
+    }
   }
 
   const options = wm.WindowOptions(
