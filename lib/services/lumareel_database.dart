@@ -9,6 +9,7 @@ import 'package:sqlite3/sqlite3.dart';
 import '../models/collections.dart';
 import '../models/download_task.dart';
 import '../models/media_item.dart';
+import '../models/subtitle_task.dart';
 
 /// Local SQLite store for Lumareel.
 ///
@@ -115,8 +116,25 @@ class LumareelDatabase {
         updated_at INTEGER NOT NULL
       );
     ''');
+    db.execute('''
+      CREATE TABLE IF NOT EXISTS subtitle_tasks (
+        id TEXT PRIMARY KEY,
+        media_path TEXT NOT NULL,
+        title TEXT NOT NULL,
+        target_language TEXT NOT NULL,
+        use_translation INTEGER NOT NULL DEFAULT 1,
+        stage TEXT NOT NULL,
+        progress REAL NOT NULL DEFAULT 0,
+        error TEXT,
+        original_path TEXT,
+        translated_path TEXT,
+        dual_path TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+    ''');
     db.execute('CREATE INDEX IF NOT EXISTS idx_media_series ON media(series_id);');
-    db.execute('PRAGMA user_version = 3;');
+    db.execute('PRAGMA user_version = 4;');
   }
 
   // ---------------------------------------------------------------------------
@@ -389,6 +407,63 @@ class LumareelDatabase {
 
   void clearCompletedDownloads() {
     _database.execute("DELETE FROM download_tasks WHERE status = 'completed';");
+  }
+
+  // ---------------------------------------------------------------------------
+  // Subtitle tasks
+  // ---------------------------------------------------------------------------
+
+  List<SubtitleTask> loadSubtitleTasks() {
+    final rows = _database.select('SELECT * FROM subtitle_tasks ORDER BY created_at DESC;');
+    return rows.map((row) => SubtitleTask.fromMap({
+          'id': row['id'],
+          'media_path': row['media_path'],
+          'title': row['title'],
+          'target_language': row['target_language'],
+          'use_translation': row['use_translation'],
+          'stage': row['stage'],
+          'progress': row['progress'],
+          'error': row['error'],
+          'original_path': row['original_path'],
+          'translated_path': row['translated_path'],
+          'dual_path': row['dual_path'],
+          'created_at': row['created_at'],
+          'updated_at': row['updated_at'],
+        })).toList();
+  }
+
+  void upsertSubtitleTask(SubtitleTask task) {
+    final data = task.toMap();
+    _database.execute('''
+      INSERT INTO subtitle_tasks (id, media_path, title, target_language, use_translation, stage, progress, error, original_path, translated_path, dual_path, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        stage = excluded.stage,
+        progress = excluded.progress,
+        error = excluded.error,
+        original_path = excluded.original_path,
+        translated_path = excluded.translated_path,
+        dual_path = excluded.dual_path,
+        updated_at = excluded.updated_at;
+    ''', [
+      data['id'],
+      data['media_path'],
+      data['title'],
+      data['target_language'],
+      data['use_translation'],
+      data['stage'],
+      data['progress'],
+      data['error'],
+      data['original_path'],
+      data['translated_path'],
+      data['dual_path'],
+      data['created_at'],
+      data['updated_at'],
+    ]);
+  }
+
+  void deleteSubtitleTask(String id) {
+    _database.execute('DELETE FROM subtitle_tasks WHERE id = ?;', [id]);
   }
 
   // ---------------------------------------------------------------------------

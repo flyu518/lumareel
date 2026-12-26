@@ -7,10 +7,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumareel/models/collections.dart';
 import 'package:lumareel/models/download_task.dart';
 import 'package:lumareel/models/media_item.dart';
+import 'package:lumareel/models/subtitle_task.dart';
 import 'package:lumareel/services/lumareel_database.dart';
+import 'package:lumareel/services/providers.dart';
 import 'package:lumareel/services/series_parser.dart';
+import 'package:lumareel/services/subtitle_formatter.dart';
+import 'package:lumareel/services/subtitle_pipeline.dart';
 import 'package:lumareel/services/subtitle_parser.dart';
 import 'package:lumareel/services/ytdlp_service.dart';
+import 'package:path/path.dart' as p;
 import 'package:lumareel/ui/widgets.dart';
 
 void main() {
@@ -186,6 +191,103 @@ void main() {
       tasks = db.loadDownloadTasks();
       expect(tasks.map((task) => task.id), ['dl-1']);
     });
+
+    test('stores subtitle tasks and stage transitions', () {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final task = SubtitleTask(
+        id: 'st-1',
+        mediaPath: r'D:\videos\demo.mp4',
+        title: 'demo',
+        targetLanguage: '简体中文',
+        useTranslation: true,
+        createdAt: now,
+        updatedAt: now,
+      );
+      db.upsertSubtitleTask(task);
+      task.stage = SubtitleStage.transcribing;
+      task.progress = 0.4;
+      task.updatedAt = now + 10;
+      db.upsertSubtitleTask(task);
+
+      final loaded = db.loadSubtitleTasks();
+      expect(loaded, hasLength(1));
+      expect(loaded.first.stage, SubtitleStage.transcribing);
+      expect(loaded.first.progress, 0.4);
+      expect(loaded.first.useTranslation, isTrue);
+
+      db.deleteSubtitleTask('st-1');
+      expect(db.loadSubtitleTasks(), isEmpty);
+    });
+  });
+
+  group('subtitle formatting', () {
+    test('formats and round-trips SRT segments', () {
+      final srt = formatSrt(const [
+        SubtitleSegment(startMs: 1000, endMs: 3500, text: '第一句'),
+        SubtitleSegment(startMs: 3661000, endMs: 3665000, text: 'Second line'),
+      ]);
+      final cues = parseSrt(srt);
+      expect(cues, hasLength(2));
+      expect(cues.first.startMs, 1000);
+      expect(cues.first.endMs, 3500);
+      expect(cues.first.text, '第一句');
+      expect(cues.last.startMs, 3661000);
+      expect(srt, contains('01:01:01,000 --> 01:01:05,000'));
+    });
+
+    test('maps target languages to sidecar tags', () {
+      expect(languageTag('简体中文'), 'zh');
+      expect(languageTag('繁體中文'), 'zh-TW');
+      expect(languageTag('English'), 'en');
+    });
+
+    test('no-translation provider preserves texts', () async {
+      final provider = NoTranslationProvider();
+      expect(provider.isAvailable, isTrue);
+      expect(await provider.translate(['a', 'b'], targetLanguage: '简体中文'), ['a', 'b']);
+    });
+
+    test('pipeline runs ffmpeg extraction, providers and SRT export', () async {
+      final appData = Platform.environment['APPDATA'];
+      final ffmpeg = appData == null ? '' : p.join(appData, 'com.lumareel', 'lumareel', 'tools', 'ffmpeg.exe');
+      if (ffmpeg.isEmpty || !File(ffmpeg).existsSync()) {
+        markTestSkipped('ffmpeg tool not installed on this machine');
+        return;
+      }
+      final temp = await Directory.systemTemp.createTemp('lumareel_pipeline_test_');
+      try {
+        final video = p.join(temp.path, 'demo.mp4');
+        final make = await Process.run(ffmpeg, [
+          '-hide_banner', '-loglevel', 'error', '-y',
+          '-f', 'lavfi', '-i', 'color=c=black:s=64x64:d=1',
+          '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1',
+          '-shortest', video,
+        ]);
+        expect(make.exitCode, 0, reason: make.stderr.toString());
+        final stages = <SubtitleStage>[];
+        final pipeline = SubtitlePipeline(
+          ffmpegPath: ffmpeg,
+          asr: _FakeAsr(),
+          translator: _FakeTranslator(),
+          targetLanguage: '简体中文',
+          useTranslation: true,
+        );
+        final result = await pipeline.run(video, onStage: (stage, _) => stages.add(stage));
+
+        expect(stages, contains(SubtitleStage.extracting));
+        expect(stages.last, SubtitleStage.completed);
+        expect(await File(result.originalPath).exists(), isTrue);
+        expect(result.translatedPath, isNotNull);
+        expect(await File(result.translatedPath!).exists(), isTrue);
+        expect(result.dualPath, isNotNull);
+        final original = parseSrt(await File(result.originalPath).readAsString());
+        expect(original, hasLength(2));
+        final dual = parseSrt(await File(result.dualPath!).readAsString());
+        expect(dual.first.text, '翻译：你好\n你好');
+      } finally {
+        await temp.delete(recursive: true);
+      }
+    });
   });
 
   group('yt-dlp helpers', () {
@@ -237,4 +339,33 @@ void main() {
     expect(find.byType(LumareelPoster), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+}
+
+class _FakeAsr implements AsrProvider {
+  @override
+  String get id => 'fake-asr';
+  @override
+  String get displayName => 'Fake ASR';
+  @override
+  bool get isLocal => true;
+  @override
+  Future<bool> isAvailable() async => true;
+  @override
+  Future<List<SubtitleSegment>> transcribe(String audioPath) async => const [
+        SubtitleSegment(startMs: 100, endMs: 900, text: '你好'),
+        SubtitleSegment(startMs: 1000, endMs: 1800, text: '世界'),
+      ];
+}
+
+class _FakeTranslator implements TranslationProvider {
+  @override
+  String get id => 'fake-mt';
+  @override
+  String get displayName => 'Fake Translator';
+  @override
+  bool get isLocal => true;
+  @override
+  bool get isAvailable => true;
+  @override
+  Future<List<String>> translate(List<String> texts, {required String targetLanguage}) async => texts.map((text) => '翻译：$text').toList();
 }

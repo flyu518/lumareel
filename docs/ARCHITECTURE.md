@@ -14,12 +14,16 @@ theme.dart               设计 token 与全局主题
   series_parser.dart     S01E01 / 第3集 / EP03 剧集文件名识别
   lumareel_database.dart SQLite 持久化（媒体、设置、视频列表、剧集）
   ytdlp_service.dart     yt-dlp 定位、解析、格式构建、进度行解析、工具/下载目录
+  providers.dart         ASR / 翻译 Provider 接口，whisper.cpp 与 OpenAI 兼容适配器
+  subtitle_formatter.dart SRT / 双语格式化与语言标签
+  subtitle_pipeline.dart  ffmpeg 抽音 → ASR → 翻译 → SRT 导出流水线
 ui/
   app_shell.dart         标题栏、侧边栏、页头、页面路由
   player_page.dart       播放舞台、字幕叠加、控制条、字幕列表、文件信息
   library_page.dart      媒体库卡片与空状态
   lists_page.dart        视频列表 / 剧集页
   downloads_page.dart    链接解析、格式选择、下载队列
+  studio_page.dart       字幕任务创建、Provider 状态与任务队列
   dialogs.dart           新建列表、加入列表、剧集抽屉、列表详情
   roadmap_pages.dart     后续功能路线图与设置页
   widgets.dart           按钮、标签、海报绘制等基础组件
@@ -37,6 +41,7 @@ ui/
 - 下载由控制器协调：`enqueueDownload()` 写入 SQLite 队列；同一时刻只运行一个 yt-dlp 子进程；解析 `--progress-template` 更新进度；完成后把输出文件加入媒体库。暂停通过结束进程实现，继续时利用 yt-dlp 的 `--continue` 断点续传。
 - 在线播放由 `YtDlpService.directUrl()` 取得单文件直链，控制器以临时 `MediaItem(isRemote)` 播放；远程条目不写入媒体库，也不会持久化播放位置；需要合并音视频的格式会提示改为下载。
 - URL playlist 解析时 `DownloadsPage` 弹出勾选确认框，所选条目以最佳格式顺序加入下载队列；当前不会自动创建剧集/视频列表。
+- 字幕工坊以 Provider 接口组织：本地 `WhisperCppAsrProvider` 调用 tools 目录里的 whisper.cpp，`OpenAiCompatibleTranslationProvider` 通过环境变量配置；`SubtitlePipeline` 可独立测试（测试用模拟 Provider + 真实 ffmpeg）。产物写入视频同目录的 `*.lumareel*.srt`，完成后写回 `media.subtitle_path` 并加载。
 - 解析/下载依赖的 `yt-dlp.exe`、`ffmpeg.exe`、`ffprobe.exe` 放在应用数据目录 `tools/`（Windows 为 `%APPDATA%\com.lumareel\lumareel\tools\`），不进入仓库；可用 `tool/fetch_tools.ps1` 重新获取。
 
 ## 2. 能力提供方（Provider）与可选组件包（Pack）

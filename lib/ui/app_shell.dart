@@ -13,6 +13,7 @@ import 'library_page.dart';
 import 'lists_page.dart';
 import 'player_page.dart';
 import 'roadmap_pages.dart';
+import 'studio_page.dart';
 import 'widgets.dart';
 
 class LumareelApp extends StatelessWidget {
@@ -545,7 +546,7 @@ class _PageHeader extends StatelessWidget {
         return _SectionMeta(
           eyebrow: '字幕工坊',
           title: '字幕工坊',
-          description: '异步识别、整段翻译与双语 SRT 导出',
+          description: '异步识别、整段翻译与原文 / 译文 / 双语 SRT 导出',
           secondary: _HeaderAction(label: '回到播放', icon: Icons.play_arrow_rounded, onTap: () => c.setSection(AppSection.player)),
         );
       case AppSection.settings:
@@ -605,7 +606,7 @@ class _SectionBody extends StatelessWidget {
       case AppSection.settings:
         return SettingsPage(controller: controller);
       case AppSection.studio:
-        return RoadmapPage(controller: controller, section: controller.section);
+        return StudioPage(controller: controller);
       case AppSection.downloads:
         return DownloadsPage(controller: controller);
     }

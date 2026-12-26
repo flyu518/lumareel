@@ -13,8 +13,11 @@ import 'models/collections.dart';
 import 'models/download_task.dart';
 import 'models/media_item.dart';
 import 'models/subtitle_cue.dart';
+import 'models/subtitle_task.dart';
 import 'services/lumareel_database.dart';
+import 'services/providers.dart';
 import 'services/series_parser.dart';
+import 'services/subtitle_pipeline.dart';
 import 'services/subtitle_parser.dart';
 import 'services/ytdlp_service.dart';
 
@@ -35,6 +38,7 @@ class LumareelController extends ChangeNotifier {
   List<VideoList> videoLists = [];
   List<Series> allSeries = [];
   List<DownloadTask> downloadTasks = [];
+  List<SubtitleTask> subtitleTasks = [];
 
   AppSection section = AppSection.player;
   MediaItem? current;
@@ -67,6 +71,7 @@ class LumareelController extends ChangeNotifier {
   Process? _downloadProcess;
   String? _activeDownloadId;
   DateTime _lastDownloadPersist = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _subtitleWorking = false;
 
   List<String>? _playQueue;
   int _queueIndex = 0;
@@ -183,6 +188,16 @@ class LumareelController extends ChangeNotifier {
         task.speedBytes = 0;
         task.etaSeconds = null;
         _db.upsertDownloadTask(task);
+      }
+    }
+
+    subtitleTasks = _db.loadSubtitleTasks();
+    for (final task in subtitleTasks) {
+      if (task.isRunning) {
+        task.stage = SubtitleStage.failed;
+        task.error = '上次任务被中断，可点击重试。';
+        task.updatedAt = DateTime.now().millisecondsSinceEpoch;
+        _db.upsertSubtitleTask(task);
       }
     }
 
@@ -1112,6 +1127,133 @@ class LumareelController extends ChangeNotifier {
       _downloadProcess?.kill();
     }
     await flush();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Subtitle studio (async pipeline)
+  // ---------------------------------------------------------------------------
+
+  Future<void> startSubtitleJob({required MediaItem media, required String targetLanguage}) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final task = SubtitleTask(
+      id: 'st-$now',
+      mediaPath: media.path,
+      title: media.title,
+      targetLanguage: targetLanguage,
+      useTranslation: targetLanguage != '仅识别原文',
+      createdAt: now,
+      updatedAt: now,
+    );
+    subtitleTasks.insert(0, task);
+    _db.upsertSubtitleTask(task);
+    _setNotice('已加入字幕任务：${task.title}');
+    unawaited(_scheduleSubtitleJobs());
+  }
+
+  Future<void> _scheduleSubtitleJobs() async {
+    if (_subtitleWorking) return;
+    SubtitleTask? next;
+    for (final task in subtitleTasks) {
+      if (task.stage == SubtitleStage.queued) {
+        if (next == null || task.createdAt < next.createdAt) next = task;
+      }
+    }
+    if (next == null) return;
+    _subtitleWorking = true;
+    unawaited(_runSubtitleTask(next));
+  }
+
+  Future<void> _runSubtitleTask(SubtitleTask task) async {
+    try {
+      final ffmpeg = await YtDlpService.ffmpegPath();
+      if (ffmpeg == null) {
+        throw const FormatException('未找到 ffmpeg。请运行 tool/fetch_tools.ps1 或把 ffmpeg.exe 放到应用 tools 目录。');
+      }
+      final whisper = await WhisperCppAsrProvider.discover();
+      if (whisper == null) {
+        throw const FormatException('未检测到 whisper.cpp 或模型。请把 whisper-cli.exe 与 ggml-*.bin 放到应用数据目录的 tools 文件夹。');
+      }
+      final translator = task.useTranslation
+          ? OpenAiCompatibleTranslationProvider.fromEnvironment()
+          : NoTranslationProvider();
+      if (task.useTranslation && !translator.isAvailable) {
+        throw const FormatException('未配置云端翻译 API 密钥。设置 LUMAREEL_OPENAI_API_KEY 后重试，或选择「仅识别原文」。');
+      }
+
+      final pipeline = SubtitlePipeline(
+        ffmpegPath: ffmpeg,
+        asr: whisper,
+        translator: translator,
+        targetLanguage: task.targetLanguage,
+        useTranslation: task.useTranslation,
+      );
+      final result = await pipeline.run(task.mediaPath, onStage: (stage, progress) {
+        task.stage = stage;
+        task.progress = progress;
+        task.updatedAt = DateTime.now().millisecondsSinceEpoch;
+        _db.upsertSubtitleTask(task);
+        _notify();
+      });
+
+      task.stage = SubtitleStage.completed;
+      task.progress = 1;
+      task.originalPath = result.originalPath;
+      task.translatedPath = result.translatedPath;
+      task.dualPath = result.dualPath;
+      task.error = null;
+      task.updatedAt = DateTime.now().millisecondsSinceEpoch;
+      _db.upsertSubtitleTask(task);
+
+      final media = mediaAtPath(task.mediaPath);
+      if (media != null) {
+        media.subtitlePath = result.dualPath ?? result.originalPath;
+        _db.upsertMedia(media);
+        if (current?.path == media.path) {
+          await _loadSubtitleFor(media);
+          subtitlesEnabled = true;
+          await _saveSettings();
+        }
+      }
+      _setNotice('字幕已生成：${task.title}');
+    } catch (exception) {
+      task.stage = SubtitleStage.failed;
+      task.error = exception.toString().replaceFirst('FormatException: ', '');
+      task.updatedAt = DateTime.now().millisecondsSinceEpoch;
+      _db.upsertSubtitleTask(task);
+      _setNotice('字幕任务失败：${task.title}');
+    } finally {
+      _subtitleWorking = false;
+      _notify();
+      unawaited(_scheduleSubtitleJobs());
+    }
+  }
+
+  Future<void> retrySubtitleTask(String id) async {
+    SubtitleTask? task;
+    for (final candidate in subtitleTasks) {
+      if (candidate.id == id) task = candidate;
+    }
+    if (task == null || task.isRunning || task.isCompleted) return;
+    task.stage = SubtitleStage.queued;
+    task.progress = 0;
+    task.error = null;
+    task.updatedAt = DateTime.now().millisecondsSinceEpoch;
+    _db.upsertSubtitleTask(task);
+    _notify();
+    unawaited(_scheduleSubtitleJobs());
+  }
+
+  Future<void> removeSubtitleTask(String id) async {
+    final task = subtitleTasks.where((task) => task.id == id).toList();
+    if (task.isEmpty || task.first.isRunning) return;
+    subtitleTasks.removeWhere((entry) => entry.id == id);
+    _db.deleteSubtitleTask(id);
+    _notify();
+  }
+
+  Future<void> loadSubtitleTask(SubtitleTask task) async {
+    if (!task.isCompleted) return;
+    await openPath(task.mediaPath, autoplay: false);
   }
 
   // ---------------------------------------------------------------------------

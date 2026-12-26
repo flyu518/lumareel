@@ -35,6 +35,12 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
   - 格式弹框新增「在线播放」：yt-dlp 解析直链后由播放器直接流式播放（不进入媒体库）
   - URL 视频列表识别：解析到 playlist 时弹出确认框，可勾选条目并批量加入下载队列
   - 命令行辅助：`lumareel.exe --play <url>`（解析单视频并直接在线播放）
+- [x] **第五阶段（字幕工坊基础）**
+  - Studio 页面：选择媒体、目标语言，一键创建异步字幕任务
+  - Provider 接口：`AsrProvider`（本地 whisper.cpp 适配器）、`TranslationProvider`（仅原文 / OpenAI 兼容云端翻译）
+  - 流水线：ffmpeg 抽音 → 识别 → 翻译 → 导出 `*.lumareel.srt` / `*.lumareel.zh.srt` / `*.lumareel.dual.srt`
+  - 任务持久化到 SQLite；阶段进度（抽音/识别/翻译/导出）、失败原因、重试、移除、完成后在播放器加载
+  - 自动把生成的字幕挂到对应媒体并立即显示
 - [ ] 第四阶段：异步字幕工坊与能力提供方 / 可选组件包
 - [ ] 第五阶段：工具（截图 / 录屏 / A-B / 书签 / 片头片尾）、系统集成与打包
 - [ ] macOS 实机验证与打包
@@ -76,12 +82,13 @@ flutter analyze
 flutter test
 ```
 
-当前 13 项测试覆盖 SRT 解析、剧集文件名识别、SQLite 媒体/剧集/多列表归属、级联清理、设置与下载任务持久化、数据库重开、yt-dlp 格式/进度解析，以及海报绘制控件渲染。
+当前 18 项测试覆盖 SRT 解析、剧集文件名识别、SQLite 媒体/剧集/多列表/下载任务/字幕任务、数据库重开、yt-dlp 格式/进度解析、字幕格式化、Provider 接口，以及用真实 ffmpeg + 模拟 Provider 的完整字幕流水线。
 
 ## 当前限制
 
 - URL 视频列表目前是「勾选后加入下载队列」，自动创建剧集 / 视频列表将在后续阶段接入；字幕工坊与能力提供方组件包仍是后续阶段。
 - 解析/下载需要本机 `yt-dlp.exe`；高画质自动合并需要 `ffmpeg.exe`。可通过 `tool\fetch_tools.ps1` 安装到应用数据目录的 `tools\`，或加入 PATH。
+- 本地识别需要把 `whisper-cli.exe`（whisper.cpp）与 `ggml-*.bin` 放到 `%APPDATA%\com.lumareel\lumareel\tools\`；云端翻译需设置 `LUMAREEL_OPENAI_API_KEY` / `LUMAREEL_OPENAI_BASE_URL` / `LUMAREEL_OPENAI_MODEL`。本轮尚未下载实际 Whisper 模型与未接入云端 ASR、模型包管理器。
 - 无边框窗口的边缘缩放、系统托盘、全局快捷键、录屏与图片预览尚未实现。
 - macOS 运行器已生成，但尚未在 Mac 上构建验证。
 - 许可证待定；正式打包前需确认 ffmpeg / libmpv / 模型的再分发要求。

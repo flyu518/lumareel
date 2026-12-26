@@ -1,0 +1,327 @@
+// ignore_for_file: deprecated_member_use, unnecessary_underscores
+
+import 'package:flutter/material.dart';
+
+import '../app_controller.dart';
+import '../models/media_item.dart';
+import '../models/subtitle_task.dart';
+import '../services/providers.dart';
+import '../theme.dart';
+import 'widgets.dart';
+
+class StudioPage extends StatefulWidget {
+  const StudioPage({super.key, required this.controller});
+
+  final LumareelController controller;
+
+  @override
+  State<StudioPage> createState() => _StudioPageState();
+}
+
+class _StudioPageState extends State<StudioPage> {
+  String? _selectedPath;
+  String _targetLanguage = '简体中文';
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    final library = c.libraryItems.where((item) => !item.isRemote).toList();
+    MediaItem? selected;
+    for (final item in library) {
+      if (item.path == _selectedPath) selected = item;
+    }
+    selected ??= library.isEmpty ? null : (c.current != null && library.any((item) => item.path == c.current!.path) ? library.firstWhere((item) => item.path == c.current!.path) : library.first);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LPanel(
+          padding: const EdgeInsets.fromLTRB(17, 14, 17, 13),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.auto_awesome_rounded, size: 17, color: LColors.lime),
+                  const SizedBox(width: 7),
+                  const Text('异步字幕工坊', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                  const SizedBox(width: 8),
+                  const LTag(label: '本地优先', color: LColors.mint, dot: true),
+                  const Spacer(),
+                  const Text('抽音 → 识别 → 翻译 → 导出', style: TextStyle(fontSize: 10, color: LColors.muted2)),
+                ],
+              ),
+              const SizedBox(height: 11),
+              if (library.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8),
+                  child: Text('媒体库还是空的。先打开或下载一个视频，再来生成字幕。', style: TextStyle(fontSize: 12, color: LColors.muted)),
+                )
+              else
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 13,
+                      child: _Selector(
+                        label: '选择视频',
+                        value: selected?.path,
+                        items: [for (final item in library) DropdownMenuItem(value: item.path, child: Text(item.title, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)))],
+                        onChanged: (value) => setState(() => _selectedPath = value),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 8,
+                      child: _Selector(
+                        label: '目标语言',
+                        value: _targetLanguage,
+                        items: const [
+                          DropdownMenuItem(value: '仅识别原文', child: Text('仅识别原文（不翻译）', style: TextStyle(fontSize: 12))),
+                          DropdownMenuItem(value: '简体中文', child: Text('简体中文', style: TextStyle(fontSize: 12))),
+                          DropdownMenuItem(value: '繁體中文', child: Text('繁體中文', style: TextStyle(fontSize: 12))),
+                          DropdownMenuItem(value: 'English', child: Text('English', style: TextStyle(fontSize: 12))),
+                          DropdownMenuItem(value: '日本語', child: Text('日本語', style: TextStyle(fontSize: 12))),
+                          DropdownMenuItem(value: '한국어', child: Text('한국어', style: TextStyle(fontSize: 12))),
+                        ],
+                        onChanged: (value) => setState(() => _targetLanguage = value ?? '简体中文'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    SizedBox(
+                      height: 41,
+                      child: LButton(
+                        label: '开始生成字幕',
+                        icon: Icons.auto_awesome_rounded,
+                        kind: LButtonKind.primary,
+                        height: 41,
+                        onTap: selected == null ? null : () async {
+                          await c.startSubtitleJob(media: selected!, targetLanguage: _targetLanguage);
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              const SizedBox(height: 11),
+              FutureBuilder<WhisperCppAsrProvider?>(
+                future: WhisperCppAsrProvider.discover(),
+                builder: (context, snapshot) {
+                  final ready = snapshot.data != null;
+                  final cloudReady = OpenAiCompatibleTranslationProvider.fromEnvironment().isAvailable;
+                  return Wrap(
+                    spacing: 7,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      LTag(label: '语音识别：本地 Whisper ${ready ? '已就绪' : '未检测到'}', color: ready ? LColors.mint : LColors.amber, dot: true),
+                      LTag(label: '翻译：${cloudReady ? '云端 API 已配置' : '未配置云端 API'}', color: cloudReady ? LColors.mint : LColors.amber, dot: true),
+                      const Text('本地识别需要 tools/whisper-cli.exe 与 ggml-*.bin；云端翻译读取 LUMAREEL_OPENAI_* 环境变量。', style: TextStyle(fontSize: 9.5, color: LColors.muted2)),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        Expanded(
+          child: LPanel(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.queue_music_rounded, size: 17, color: LColors.lime),
+                    const SizedBox(width: 7),
+                    const Text('字幕任务队列', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                    const SizedBox(width: 8),
+                    LTag(label: c.subtitleTasks.isEmpty ? '暂无任务' : '${c.subtitleTasks.length} 个任务', color: c.subtitleTasks.isEmpty ? LColors.muted : LColors.mint, dot: c.subtitleTasks.isNotEmpty),
+                    const Spacer(),
+                    const Text('任务写入 SQLite · 重启可恢复', style: TextStyle(fontSize: 10, color: LColors.muted2)),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Expanded(
+                  child: c.subtitleTasks.isEmpty
+                      ? const Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.subtitles_off_outlined, size: 34, color: LColors.muted2),
+                              SizedBox(height: 9),
+                              Text('还没有字幕任务', style: TextStyle(fontSize: 13, color: LColors.muted)),
+                              SizedBox(height: 4),
+                              Text('选择视频与目标语言，点「开始生成字幕」；任务会在后台异步完成。', style: TextStyle(fontSize: 11, color: LColors.muted2)),
+                            ],
+                          ),
+                        )
+                      : ListView.separated(
+                          padding: const EdgeInsets.only(bottom: 4, right: 2),
+                          itemCount: c.subtitleTasks.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 8),
+                          itemBuilder: (context, index) => _TaskCard(controller: c, task: c.subtitleTasks[index]),
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Selector extends StatelessWidget {
+  const _Selector({required this.label, required this.value, required this.items, required this.onChanged});
+
+  final String label;
+  final String? value;
+  final List<DropdownMenuItem<String>> items;
+  final ValueChanged<String?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 41,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(color: const Color(0xFF0A100E), borderRadius: BorderRadius.circular(10), border: Border.all(color: LColors.line)),
+      child: Row(
+        children: [
+          Text(label, style: const TextStyle(fontSize: 10, color: LColors.muted2)),
+          const SizedBox(width: 7),
+          Expanded(
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                value: value,
+                isExpanded: true,
+                dropdownColor: LColors.panel,
+                icon: const Icon(Icons.expand_more_rounded, size: 16, color: LColors.muted),
+                style: const TextStyle(fontSize: 12, color: LColors.text),
+                items: items,
+                onChanged: onChanged,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TaskCard extends StatelessWidget {
+  const _TaskCard({required this.controller, required this.task});
+
+  final LumareelController controller;
+  final SubtitleTask task;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = task.isCompleted ? LColors.mint : task.isFailed ? LColors.danger : LColors.lime;
+    final statusLabel = switch (task.stage) {
+      SubtitleStage.queued => '排队中',
+      SubtitleStage.extracting => '抽音中',
+      SubtitleStage.transcribing => '识别中',
+      SubtitleStage.translating => '翻译中',
+      SubtitleStage.exporting => '导出中',
+      SubtitleStage.completed => '已完成',
+      SubtitleStage.failed => '失败',
+    };
+    var currentStep = 0;
+    switch (task.stage) {
+      case SubtitleStage.extracting:
+        currentStep = 0;
+      case SubtitleStage.transcribing:
+        currentStep = 1;
+      case SubtitleStage.translating:
+        currentStep = 2;
+      case SubtitleStage.exporting:
+        currentStep = 3;
+      case SubtitleStage.completed:
+        currentStep = 4;
+      case SubtitleStage.failed:
+        currentStep = task.progress < 0.22 ? 0 : (task.progress < 0.66 ? 1 : 2);
+      case SubtitleStage.queued:
+        currentStep = -1;
+    }
+    const steps = ['抽音', '识别', '翻译', '导出'];
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 11, 10),
+      decoration: BoxDecoration(
+        color: LColors.panelSoft,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: task.isRunning ? LColors.lime.withValues(alpha: 0.22) : LColors.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(10), border: Border.all(color: color.withValues(alpha: 0.18))),
+                child: Icon(task.isCompleted ? Icons.check_rounded : task.isFailed ? Icons.error_outline_rounded : Icons.auto_awesome_rounded, size: 18, color: color),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(child: Text(task.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600))),
+                        const SizedBox(width: 7),
+                        LTag(label: statusLabel, color: color, dot: task.stage == SubtitleStage.queued || task.isRunning),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text('目标：${task.targetLanguage}${task.useTranslation ? '' : ' · 不翻译'} · 输出原文 / 译文 / 双语 SRT', style: const TextStyle(fontSize: 10, color: LColors.muted2)),
+                  ],
+                ),
+              ),
+              if (task.isFailed)
+                LButton(label: '重试', icon: Icons.refresh_rounded, height: 28, kind: LButtonKind.primary, onTap: () => controller.retrySubtitleTask(task.id)),
+              if (task.isCompleted)
+                LButton(label: '在播放器加载', icon: Icons.play_arrow_rounded, height: 28, kind: LButtonKind.primary, onTap: () => controller.loadSubtitleTask(task)),
+              if (!task.isRunning) ...[
+                const SizedBox(width: 4),
+                MiniIconButton(icon: Icons.delete_outline_rounded, tooltip: '移除记录', onTap: () => controller.removeSubtitleTask(task.id), size: 28, iconSize: 16),
+              ],
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              for (var i = 0; i < steps.length; i++) ...[
+                Icon(i < currentStep ? Icons.check_circle_rounded : i == currentStep && task.isRunning ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded, size: 13, color: i < currentStep || task.isCompleted ? LColors.mint : i == currentStep ? LColors.lime : LColors.muted2),
+                const SizedBox(width: 4),
+                Text(steps[i], style: TextStyle(fontSize: 10, color: i <= currentStep || task.isCompleted ? LColors.muted : LColors.muted2)),
+                if (i < steps.length - 1) const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Icon(Icons.chevron_right_rounded, size: 12, color: LColors.muted2)),
+              ],
+              const Spacer(),
+              Text('${(task.progress.clamp(0.0, 1.0) * 100).round()}%', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: color)),
+            ],
+          ),
+          const SizedBox(height: 5),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: LinearProgressIndicator(
+              value: task.progress.clamp(0.0, 1.0),
+              minHeight: 3.5,
+              backgroundColor: const Color(0x14FFFFFF),
+              valueColor: AlwaysStoppedAnimation<Color>(color),
+            ),
+          ),
+          if (task.isFailed && task.error != null) ...[
+            const SizedBox(height: 6),
+            SelectableText(task.error!, style: const TextStyle(fontSize: 10, color: LColors.danger, height: 1.45)),
+          ],
+          if (task.isCompleted && task.originalPath != null) ...[
+            const SizedBox(height: 5),
+            Text('已导出：${task.dualPath ?? task.originalPath}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 9.5, color: LColors.muted2)),
+          ],
+        ],
+      ),
+    );
+  }
+}

@@ -255,7 +255,7 @@ class SettingsPage extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 10),
-                      const _InfoLine(label: '版本', value: '0.2.0 · 视频列表与剧集'),
+                      const _InfoLine(label: '版本', value: '0.3.0 · 字幕工坊'),
                       const _InfoLine(label: 'Flutter', value: '3.50.4 / Dart 3.14.4'),
                       const _InfoLine(label: '播放引擎', value: 'media_kit 2.0.1 · libmpv'),
                       const _InfoLine(label: '本地存储', value: 'SQLite · lumareel.sqlite'),
@@ -263,7 +263,7 @@ class SettingsPage extends StatelessWidget {
                       const _InfoLine(label: '许可证', value: '待确认（ffmpeg / libmpv）'),
                       const SizedBox(height: 10),
                       const Text(
-                        '目前为第二阶段版本：本地播放、字幕、媒体库、视频列表、剧集自动识别与自动连播已可用。链接解析、下载、字幕工坊与能力提供方组件包在后续阶段接入。',
+                        '目前为第五阶段版本：本地播放、字幕、媒体库、视频列表、剧集、下载、在线播放与异步字幕工坊已接入。能力提供方组件包、截图/录屏、悬停预览等工具与打包在后续阶段继续。',
                         style: TextStyle(fontSize: 11, color: LColors.muted2, height: 1.6),
                       ),
                       const SizedBox(height: 12),
