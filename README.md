@@ -41,6 +41,7 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
   - 流水线：ffmpeg 抽音 → 识别 → 翻译 → 导出 `*.lumareel.srt` / `*.lumareel.zh.srt` / `*.lumareel.dual.srt`
   - 任务持久化到 SQLite；阶段进度（抽音/识别/翻译/导出）、失败原因、重试、移除、完成后在播放器加载
   - 自动把生成的字幕挂到对应媒体并立即显示
+  - **真实本地识别已验证**：本机从源码构建 whisper.cpp（whisper-cli.exe + DLL）并从 hf-mirror 下载 `ggml-tiny.bin`；`--transcribe <video>` 通过 Studio 控制器真实识别并生成 `*.lumareel.srt`，写回媒体字幕路径
 - [x] **第六阶段（播放工具）**
   - 播放页右下「工具」面板：截图当前帧、片头片尾设置、A-B 循环
   - 截图通过 ffmpeg 截取当前播放位置，PNG 保存到「文档 / Lumareel / Screenshots」
@@ -102,7 +103,7 @@ flutter test
 
 - URL 视频列表目前是「勾选后加入下载队列」，自动创建剧集 / 视频列表将在后续阶段接入；字幕工坊与能力提供方组件包仍是后续阶段。
 - 解析/下载需要本机 `yt-dlp.exe`；高画质自动合并需要 `ffmpeg.exe`。可通过 `tool\fetch_tools.ps1` 安装到应用数据目录的 `tools\`，或加入 PATH。
-- 本地识别需要把 `whisper-cli.exe`（whisper.cpp）与 `ggml-*.bin` 放到 `%APPDATA%\com.lumareel\lumareel\tools\`；云端翻译需设置 `LUMAREEL_OPENAI_API_KEY` / `LUMAREEL_OPENAI_BASE_URL` / `LUMAREEL_OPENAI_MODEL`。本轮尚未下载实际 Whisper 模型与未接入云端 ASR、模型包管理器。
+- 本地识别需要把 `whisper-cli.exe`（whisper.cpp，连同 whisper.dll / ggml*.dll）与 `ggml-*.bin` 放到 `%APPDATA%\com.lumareel\lumareel\tools\`；`tool\fetch_tools.ps1` 会自动下载模型，whisper-cli.exe 需从源码构建或手动放置。云端翻译需设置 `LUMAREEL_OPENAI_API_KEY` / `LUMAREEL_OPENAI_BASE_URL` / `LUMAREEL_OPENAI_MODEL`；云端 ASR 与模型包管理器尚未接入。
 - 播放工具（截图/片头片尾/A-B）的代码与持久化均已接入；由于 CUA 授权未通过，尚未做界面点击级端到端验收。下一步：悬停帧预览、录制、剪贴板/全局快捷键、极简全屏与设置页完善。
 - 剪贴板监听与快速打开已接入应用内；目前是应用运行时轮询（非独立系统弹窗）、快捷键为应用内 `Ctrl+Shift+Space`，尚未接系统级全局热键；极简模式尚未做 CUA 点击验收（窗口全屏 + 纯播放页布局已接）。
 - 无边框窗口的边缘缩放、系统托盘、全局快捷键、录屏与图片预览尚未实现。

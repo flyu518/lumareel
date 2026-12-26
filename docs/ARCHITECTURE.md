@@ -47,6 +47,7 @@ ui/
 - 播放工具由 `LumareelController` 持有：片头片尾存 `media_segments`；位置监听里执行自动跳过与 A-B 循环（循环优先）；截图调用 ffmpeg 抓取当前时间帧到文档目录。
 - 剪贴板监听：控制器用 `pasteboard` 约每 0.85 秒读取文本，提取首个 URL 后设置 `clipboardUrl`，AppShell 右下角渲染建议卡片；忽略/播放后去重。快速打开弹窗与标题栏按钮复用 `openQuickUrl()`。
 - 极简模式：`LumareelController.minimalMode` 控制 AppShell 走独立分支（仅 `PlayerPage(minimal: true)`），并通过 window_manager 切换全屏；`Esc` / 退出按钮恢复。
+- 本地识别工具：`tools/` 内放置 whisper-cli.exe、whisper.dll、ggml*.dll、ggml-tiny.bin；`WhisperCppAsrProvider` 通过 `-m -f -osrt -of` 输出 SRT 并解析为分段。`--transcribe <video>` 命令行走和应用内 Studio 相同的控制器/流水线，便于真实识别验收。
 - 解析/下载依赖的 `yt-dlp.exe`、`ffmpeg.exe`、`ffprobe.exe` 放在应用数据目录 `tools/`（Windows 为 `%APPDATA%\com.lumareel\lumareel\tools\`），不进入仓库；可用 `tool/fetch_tools.ps1` 重新获取。
 
 ## 2. 能力提供方（Provider）与可选组件包（Pack）

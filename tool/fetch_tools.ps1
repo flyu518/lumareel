@@ -35,4 +35,18 @@ if (-not (Test-Path -LiteralPath $ffmpeg)) {
 } else {
   Write-Host 'ffmpeg already present.'
 }
+
+# Whisper.cpp tiny model for local subtitle recognition. The whisper-cli.exe
+# binary itself is not distributed here: build it from https://github.com/ggml-org/whisper.cpp
+# (cmake -DWHISPER_BUILD_EXAMPLES=ON; target whisper-cli) and copy whisper-cli.exe
+# plus whisper.dll / ggml*.dll into this tools directory, or place a prebuilt
+# whisper-cli.exe here.
+$model = Join-Path $tools 'ggml-tiny.bin'
+if (-not (Test-Path -LiteralPath $model)) {
+  Write-Host 'Downloading ggml-tiny.bin (~74 MB, via hf-mirror)...'
+  & curl.exe -L --fail --retry 4 --retry-delay 2 --retry-all-errors --silent --show-error -o $model 'https://hf-mirror.com/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin'
+  if ($LASTEXITCODE -ne 0) { throw 'whisper model download failed' }
+} else {
+  Write-Host 'whisper model already present.'
+}
 Write-Host "Tools ready in $tools"

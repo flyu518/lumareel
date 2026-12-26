@@ -63,6 +63,23 @@ Future<void> main(List<String> args) async {
     } catch (_) {}
   }
 
+  // `lumareel.exe --transcribe <video>` opens a local video and starts a real
+  // subtitle job (original only) through the same provider pipeline as the UI.
+  final transcribeIndex = args.indexOf('--transcribe');
+  if (transcribeIndex >= 0 && transcribeIndex + 1 < args.length) {
+    final path = args[transcribeIndex + 1];
+    try {
+      if (controller.current?.path != path) {
+        await controller.openPath(path, autoplay: false);
+      }
+      final media = controller.current;
+      if (media != null && media.path == path) {
+        await controller.startSubtitleJob(media: media, targetLanguage: '仅识别原文');
+        controller.setSection(AppSection.studio);
+      }
+    } catch (_) {}
+  }
+
   const options = wm.WindowOptions(
     size: Size(1440, 900),
     minimumSize: Size(1180, 720),
