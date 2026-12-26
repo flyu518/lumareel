@@ -16,6 +16,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:window_manager/legacy.dart' as wm;
 
 import 'models/collections.dart';
+import 'models/bookmark.dart';
 import 'models/download_task.dart';
 import 'models/media_item.dart';
 import 'models/playback_segments.dart';
@@ -27,6 +28,7 @@ import 'services/recording.dart';
 import 'services/series_parser.dart';
 import 'services/subtitle_pipeline.dart';
 import 'services/subtitle_parser.dart';
+import 'services/subtitle_timing.dart';
 import 'services/ytdlp_service.dart';
 
 enum AppSection { player, library, lists, downloads, studio, settings }
@@ -66,6 +68,11 @@ class LumareelController extends ChangeNotifier {
   String? subtitlePath;
   String? error;
   String? notice;
+  double subtitleDelayMs = 0;
+  double subtitleFontSize = 26;
+  double subtitlePosition = 20;
+  bool subtitleOutline = true;
+  List<Bookmark> bookmarks = [];
 
   StreamSubscription<Duration>? _positionSub;
   StreamSubscription<Duration>? _durationSub;
@@ -146,7 +153,7 @@ class LumareelController extends ChangeNotifier {
 
   SubtitleCue? get activeCue {
     if (!subtitlesEnabled || _cues.isEmpty) return null;
-    final ms = position.inMilliseconds;
+    final ms = subtitleLookupMs(position.inMilliseconds, subtitleDelayMs);
     for (final cue in _cues) {
       if (ms < cue.startMs) return null;
       if (ms <= cue.endMs) return cue;
@@ -222,6 +229,18 @@ class LumareelController extends ChangeNotifier {
         ? 'gif'
         : 'mp4';
     recordSubtitles = settings['recordSubtitles'] as bool? ?? false;
+    subtitleDelayMs = ((settings['subtitleDelayMs'] as num?)?.toDouble() ?? 0)
+        .clamp(-30000, 30000)
+        .toDouble();
+    subtitleFontSize =
+        ((settings['subtitleFontSize'] as num?)?.toDouble() ?? 26)
+            .clamp(16, 44)
+            .toDouble();
+    subtitlePosition =
+        ((settings['subtitlePosition'] as num?)?.toDouble() ?? 20)
+            .clamp(0, 100)
+            .toDouble();
+    subtitleOutline = settings['subtitleOutline'] as bool? ?? true;
 
     _bindStreams();
     try {
@@ -516,6 +535,7 @@ class LumareelController extends ChangeNotifier {
     _cues.clear();
     subtitleName = null;
     subtitlePath = null;
+    bookmarks = item.isRemote ? [] : _db.loadBookmarks(item.path);
     _pendingResumeMs = resumePlayback && item.lastPositionMs > 0
         ? item.lastPositionMs
         : 0;
@@ -800,6 +820,114 @@ class LumareelController extends ChangeNotifier {
     loopBms = null;
     _notify();
     _setNotice('已清除 A-B 循环');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Subtitle timing & appearance
+  // ---------------------------------------------------------------------------
+
+  Future<void> setSubtitleDelay(int delayMs) async {
+    subtitleDelayMs = delayMs.clamp(-30000, 30000).toDouble();
+    _notify();
+    await _saveSettings();
+    _setNotice('字幕延迟 ${formatSubtitleDelay(subtitleDelayMs)}');
+  }
+
+  Future<void> adjustSubtitleDelay(int deltaMs) =>
+      setSubtitleDelay(subtitleDelayMs.round() + deltaMs);
+
+  Future<void> resetSubtitleDelay() async {
+    subtitleDelayMs = 0;
+    _notify();
+    await _saveSettings();
+    _setNotice('字幕延迟已归零');
+  }
+
+  /// Live-updates the preview while a slider is being dragged; call
+  /// [saveSubtitleStyle] on release to persist and notify the rest of the app.
+  void previewSubtitleFontSize(double value) {
+    subtitleFontSize = value.clamp(16, 44).toDouble();
+    playheadTick.value++;
+  }
+
+  void previewSubtitlePosition(double value) {
+    subtitlePosition = value.clamp(0, 100).toDouble();
+    playheadTick.value++;
+  }
+
+  Future<void> saveSubtitleStyle() async {
+    _notify();
+    await _saveSettings();
+  }
+
+  Future<void> setSubtitleOutline(bool value) async {
+    if (subtitleOutline == value) return;
+    subtitleOutline = value;
+    _notify();
+    await _saveSettings();
+    _setNotice(value ? '字幕描边已开启' : '字幕描边已关闭');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Bookmarks
+  // ---------------------------------------------------------------------------
+
+  Future<Bookmark?> addBookmark({String note = ''}) async {
+    final media = current;
+    if (media == null) {
+      _setNotice('先打开一个视频再添加书签');
+      return null;
+    }
+    if (media.isRemote) {
+      _setNotice('在线播放暂不支持保存书签');
+      return null;
+    }
+    final ms = position.inMilliseconds;
+    var text = note.trim();
+    if (text.isEmpty) {
+      final cue = activeCue;
+      if (cue != null) text = cue.text.replaceAll('\n', ' ');
+    }
+    final now = DateTime.now();
+    final bookmark = Bookmark(
+      id: 'bm-${now.microsecondsSinceEpoch}',
+      mediaPath: media.path,
+      timeMs: ms,
+      note: text,
+      createdAt: now.millisecondsSinceEpoch,
+    );
+    _db.upsertBookmark(bookmark);
+    bookmarks = _db.loadBookmarks(media.path);
+    _notify();
+    _setNotice('已添加书签：${_clockMs(ms)}${text.isEmpty ? '' : ' · $text'}');
+    return bookmark;
+  }
+
+  Future<void> updateBookmarkNote(String id, String note) async {
+    final index = bookmarks.indexWhere((bookmark) => bookmark.id == id);
+    if (index < 0) return;
+    final updated = bookmarks[index].copyWith(note: note.trim());
+    _db.upsertBookmark(updated);
+    final media = current;
+    if (media != null && !media.isRemote) {
+      bookmarks = _db.loadBookmarks(media.path);
+    }
+    _notify();
+    _setNotice('书签备注已更新');
+  }
+
+  Future<void> deleteBookmark(String id) async {
+    _db.deleteBookmark(id);
+    final media = current;
+    if (media != null && !media.isRemote) {
+      bookmarks = _db.loadBookmarks(media.path);
+    }
+    _notify();
+    _setNotice('已删除书签');
+  }
+
+  Future<void> seekToBookmark(Bookmark bookmark) async {
+    await seekTo(Duration(milliseconds: bookmark.timeMs));
   }
 
   Future<void> takeScreenshot() async {
@@ -2092,6 +2220,10 @@ class LumareelController extends ChangeNotifier {
         'screenshotSubtitles': screenshotWithSubtitles,
         'recordFormat': recordingFormat,
         'recordSubtitles': recordSubtitles,
+        'subtitleDelayMs': subtitleDelayMs,
+        'subtitleFontSize': subtitleFontSize,
+        'subtitlePosition': subtitlePosition,
+        'subtitleOutline': subtitleOutline,
       });
     } catch (_) {}
   }

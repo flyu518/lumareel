@@ -8,7 +8,7 @@
 main.dart                入口：绑定初始化、media_kit、window_manager、命令行打开文件
 app_controller.dart      唯一状态源：播放、进度、字幕、媒体库、设置、持久化
 theme.dart               设计 token 与全局主题
-  models/                  MediaItem、SubtitleCue、VideoList/Series、DownloadTask
+  models/                  MediaItem、SubtitleCue、Bookmark、VideoList/Series、DownloadTask
   services/
   subtitle_parser.dart   SRT 解析、同目录字幕发现
   series_parser.dart     S01E01 / 第3集 / EP03 剧集文件名识别
@@ -18,6 +18,7 @@ theme.dart               设计 token 与全局主题
   subtitle_formatter.dart SRT / 双语格式化与语言标签
   subtitle_pipeline.dart  ffmpeg 抽音 → ASR → 翻译 → SRT 导出流水线
   recording.dart         ffmpeg 录制片段参数构建（MP4/GIF、字幕烧录）与安全文件名
+  subtitle_timing.dart   字幕延迟换算与延迟标签格式化
 ui/
   app_shell.dart         标题栏、侧边栏、页头、页面路由
   player_page.dart       播放舞台、字幕叠加、控制条、字幕列表、文件信息
@@ -26,6 +27,7 @@ ui/
   downloads_page.dart    链接解析、格式选择、下载队列
   studio_page.dart       字幕任务创建、Provider 状态与任务队列
   player_tools.dart      截图、片头片尾设置与 A-B 循环面板
+  bookmarks_dialog.dart  书签与时间标记面板（添加/编辑/删除/跳转）
   quick_open.dart        快速打开链接弹窗（剪贴板粘贴 / 在线播放）
   dialogs.dart           新建列表、加入列表、剧集抽屉、列表详情
   settings_page.dart     本地优先开关、截图/录制默认行为、工具就绪状态、快捷键与关于
@@ -61,6 +63,9 @@ packaging/               便携版说明模板
 - 设置持久化：`app_settings` 增加 `autoLoadSubtitles`、`resume`、`screenshotSubtitles`；录制相关的 `recordFormat`、`recordSubtitles` 一并保存。`SettingsPage` 初始化时异步检测 ffmpeg、yt-dlp、whisper.cpp/模型与云端翻译环境变量。
 - Windows 打包：`tool/package_windows.ps1` 读取 pubspec 版本，复制 Release 目录、`THIRD_PARTY_NOTICES.md`、字体 OFL、`fetch_tools.ps1`、安装脚本与便携说明到 `build/package/Lumareel-<version>-windows-x64`，再用 `tar.exe -a` 生成 `dist/Lumareel-<version>-windows-x64-portable.zip`。`Runner.rc` 的 CompanyName/ProductName 保持 `com.lumareel`/`lumareel`，避免 path_provider 数据目录漂移；FileDescription/版权与窗口标题使用 Lumareel。
 - 录制片段：`startRecording()` 记录当前播放位置，`stopRecording()` 取当前播放位置作为终点并交给 `exportClip()`；`RecordingPlan` 生成 ffmpeg 参数（H.264/AAC MP4 或调色板 GIF，可选 libass 字幕烧录，以字幕目录为工作目录避免盘符转义）。产物写入「文档 / Lumareel / Recordings」。`recording` / `recordingBusy` 状态驱动标题栏与极简模式的全局 REC 指示；快捷键 R/S/B/L 仅在播放页（或极简模式）绑定。`--record-clip` 命令行复用同一导出器。
+- 书签：`bookmarks` 表（`id`、`media_path` 外键级联、`time_ms`、`note`、`created_at`）由 `LumareelDatabase.loadBookmarks / upsertBookmark / deleteBookmark` 管理；`_openMedia` 载入当前媒体书签，`addBookmark()` 默认取当前字幕文本作为备注，`M` 快捷键、工具面板与 `bookmarks_dialog.dart` 均可管理；`_TimelineScrubber` 在对应时间位置绘制暖砂色标记。
+- 字幕延迟与样式：`activeCue` 使用 `subtitleLookupMs(position, subtitleDelayMs)`（正延迟=字幕晚出现）；`subtitleFontSize`、`subtitlePosition`（0–100，按舞台高度自适应，避免窗口模式高位置时裁切）、`subtitleOutline` 传给 `_SubtitleOverlay`；滑块拖动通过 `previewSubtitleFontSize/Position` 只递增 `playheadTick` 做实时预览，`saveSubtitleStyle()` 在松手时保存；`[` / `]` 每次调整延迟 0.1 秒。设置键：`subtitleDelayMs`、`subtitleFontSize`、`subtitlePosition`、`subtitleOutline`。
+- 工具面板（`player_tools.dart`）现在限高可滚动，包含截图、录制片段、字幕显示、书签、片头片尾与 A-B 循环；快捷键扩展为 R / S / M / [ / ] / B / L（播放页与极简模式）。
 - 解析/下载依赖的 `yt-dlp.exe`、`ffmpeg.exe`、`ffprobe.exe` 放在应用数据目录 `tools/`（Windows 为 `%APPDATA%\com.lumareel\lumareel\tools\`），不进入仓库；可用 `tool/fetch_tools.ps1` 重新获取。
 
 ## 2. 能力提供方（Provider）与可选组件包（Pack）

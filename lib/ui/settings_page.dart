@@ -243,6 +243,10 @@ class _SettingsPageState extends State<SettingsPage> {
                             children: [
                               _KeyHint(keys: 'R', label: '开始 / 停止录制'),
                               _KeyHint(keys: 'S', label: '截图当前帧'),
+                              _KeyHint(keys: 'M', label: '添加书签'),
+                              _KeyHint(keys: '[ / ]', label: '字幕延迟 ±0.1s'),
+                              _KeyHint(keys: 'T', label: '播放工具面板'),
+                              _KeyHint(keys: 'K', label: '书签面板'),
                               _KeyHint(keys: 'B', label: '极简全屏 / 退出'),
                               _KeyHint(keys: 'L', label: '剧集列表'),
                               _KeyHint(
@@ -389,7 +393,10 @@ class _SettingsPageState extends State<SettingsPage> {
                             ],
                           ),
                           const SizedBox(height: 10),
-                          const _InfoLine(label: '版本', value: '0.9.0 · 设置与打包'),
+                          const _InfoLine(
+                            label: '版本',
+                            value: '0.10.0 · 书签与字幕样式',
+                          ),
                           const _InfoLine(
                             label: 'Flutter',
                             value: '3.50.4 / Dart 3.14.4',
@@ -412,7 +419,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           const SizedBox(height: 8),
                           const Text(
-                            '本地/在线播放、字幕工坊、媒体库、视频列表与剧集、下载、播放工具、剪贴板与快速打开、极简全屏、悬停帧预览、录制片段均已接入。',
+                            '本地/在线播放、字幕工坊、书签与字幕样式、媒体库、视频列表与剧集、下载、播放工具、剪贴板与快速打开、极简全屏、悬停帧预览、录制片段均已接入。',
                             style: TextStyle(
                               fontSize: 12,
                               color: LColors.muted2,

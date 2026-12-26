@@ -13,7 +13,9 @@ import 'downloads_page.dart';
 import 'library_page.dart';
 import 'lists_page.dart';
 import 'player_page.dart';
+import 'player_tools.dart';
 import 'quick_open.dart';
+import 'bookmarks_dialog.dart';
 import 'settings_page.dart';
 import 'studio_page.dart';
 import 'widgets.dart';
@@ -62,6 +64,16 @@ class AppShell extends StatelessWidget {
                   : controller.startRecording(),
               const SingleActivator(LogicalKeyboardKey.keyS): () =>
                   controller.takeScreenshot(),
+              const SingleActivator(LogicalKeyboardKey.keyM): () =>
+                  controller.addBookmark(),
+              const SingleActivator(LogicalKeyboardKey.bracketLeft): () =>
+                  controller.adjustSubtitleDelay(-100),
+              const SingleActivator(LogicalKeyboardKey.bracketRight): () =>
+                  controller.adjustSubtitleDelay(100),
+              const SingleActivator(LogicalKeyboardKey.keyT): () =>
+                  showPlayerToolsDialog(context, controller),
+              const SingleActivator(LogicalKeyboardKey.keyK): () =>
+                  showBookmarksDialog(context, controller),
             },
             child: Focus(
               autofocus: true,
@@ -147,6 +159,16 @@ class AppShell extends StatelessWidget {
                   : controller.startRecording(),
               const SingleActivator(LogicalKeyboardKey.keyS): () =>
                   controller.takeScreenshot(),
+              const SingleActivator(LogicalKeyboardKey.keyM): () =>
+                  controller.addBookmark(),
+              const SingleActivator(LogicalKeyboardKey.bracketLeft): () =>
+                  controller.adjustSubtitleDelay(-100),
+              const SingleActivator(LogicalKeyboardKey.bracketRight): () =>
+                  controller.adjustSubtitleDelay(100),
+              const SingleActivator(LogicalKeyboardKey.keyT): () =>
+                  showPlayerToolsDialog(context, controller),
+              const SingleActivator(LogicalKeyboardKey.keyK): () =>
+                  showBookmarksDialog(context, controller),
               const SingleActivator(LogicalKeyboardKey.keyB): () =>
                   controller.setMinimalMode(true),
               const SingleActivator(LogicalKeyboardKey.keyL): () =>

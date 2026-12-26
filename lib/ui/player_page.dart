@@ -138,11 +138,34 @@ class _Stage extends StatelessWidget {
           if (media == null) _EmptyStage(controller: c),
 
           if (media != null && cue != null)
-            Positioned(
-              left: 36,
-              right: 36,
-              bottom: 190,
-              child: IgnorePointer(child: _SubtitleOverlay(cue: cue)),
+            Positioned.fill(
+              child: IgnorePointer(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final stageHeight = constraints.maxHeight;
+                    final low = math.min(
+                      190.0,
+                      math.max(80.0, stageHeight * 0.42),
+                    );
+                    final high = math.max(low + 20.0, stageHeight - 180.0);
+                    final bottom =
+                        low +
+                        (high - low) *
+                            (c.subtitlePosition.clamp(0.0, 100.0) / 100.0);
+                    return Align(
+                      alignment: Alignment.bottomCenter,
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(36, 0, 36, bottom),
+                        child: _SubtitleOverlay(
+                          cue: cue,
+                          fontSize: c.subtitleFontSize,
+                          outline: c.subtitleOutline,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
             ),
 
           if (media != null && c.hasError)
@@ -356,9 +379,15 @@ class _FeatureHint extends StatelessWidget {
 }
 
 class _SubtitleOverlay extends StatelessWidget {
-  const _SubtitleOverlay({required this.cue});
+  const _SubtitleOverlay({
+    required this.cue,
+    this.fontSize = 26,
+    this.outline = true,
+  });
 
   final SubtitleCue cue;
+  final double fontSize;
+  final bool outline;
 
   @override
   Widget build(BuildContext context) {
@@ -382,22 +411,52 @@ class _SubtitleOverlay extends StatelessWidget {
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: Colors.white,
-                    fontSize: i == 0 ? 26 : 16,
+                    fontSize: i == 0
+                        ? fontSize
+                        : (fontSize * 0.62).clamp(12.0, 34.0),
                     fontWeight: i == 0 ? FontWeight.w700 : FontWeight.w500,
                     height: 1.35,
                     letterSpacing: 0.2,
-                    shadows: const [
-                      Shadow(
-                        blurRadius: 14,
-                        color: Colors.black,
-                        offset: Offset(0, 2),
-                      ),
-                      Shadow(
-                        blurRadius: 4,
-                        color: Colors.black,
-                        offset: Offset(0, 1),
-                      ),
-                    ],
+                    shadows: outline
+                        ? const [
+                            Shadow(
+                              color: Colors.black,
+                              offset: Offset(1.6, 1.6),
+                              blurRadius: 2,
+                            ),
+                            Shadow(
+                              color: Colors.black,
+                              offset: Offset(-1.6, 1.6),
+                              blurRadius: 2,
+                            ),
+                            Shadow(
+                              color: Colors.black,
+                              offset: Offset(1.6, -1.6),
+                              blurRadius: 2,
+                            ),
+                            Shadow(
+                              color: Colors.black,
+                              offset: Offset(-1.6, -1.6),
+                              blurRadius: 2,
+                            ),
+                            Shadow(
+                              blurRadius: 14,
+                              color: Colors.black,
+                              offset: Offset(0, 2),
+                            ),
+                          ]
+                        : const [
+                            Shadow(
+                              blurRadius: 14,
+                              color: Colors.black,
+                              offset: Offset(0, 2),
+                            ),
+                            Shadow(
+                              blurRadius: 4,
+                              color: Colors.black,
+                              offset: Offset(0, 1),
+                            ),
+                          ],
                   ),
                 ),
               ),
@@ -1416,6 +1475,30 @@ class _TimelineScrubberState extends State<_TimelineScrubber> {
                       ),
                     ),
                   ),
+                  for (final bookmark in c.bookmarks)
+                    if (total > 0)
+                      Positioned(
+                        left:
+                            ((bookmark.timeMs / total).clamp(0.0, 1.0) * width -
+                                    1.5)
+                                .clamp(0.0, math.max(0.0, width - 3))
+                                .toDouble(),
+                        top: 4,
+                        width: 3,
+                        height: 14,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFD8D1B8),
+                            borderRadius: BorderRadius.circular(2),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x66000000),
+                                blurRadius: 3,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                   if (_hoverRatio != null && _hoverSeconds != null)
                     Positioned(
                       left: previewLeft,

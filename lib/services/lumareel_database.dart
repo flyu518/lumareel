@@ -9,6 +9,7 @@ import 'package:sqlite3/sqlite3.dart';
 import '../models/collections.dart';
 import '../models/download_task.dart';
 import '../models/media_item.dart';
+import '../models/bookmark.dart';
 import '../models/playback_segments.dart';
 import '../models/subtitle_task.dart';
 
@@ -18,7 +19,8 @@ import '../models/subtitle_task.dart';
 /// small local database. The public methods are deliberately narrow so a future
 /// background isolate migration stays mechanical.
 class LumareelDatabase {
-  LumareelDatabase({String? pathOverride, this.inMemory = false}) : _pathOverride = pathOverride;
+  LumareelDatabase({String? pathOverride, this.inMemory = false})
+    : _pathOverride = pathOverride;
 
   final String? _pathOverride;
   final bool inMemory;
@@ -146,8 +148,23 @@ class LumareelDatabase {
         FOREIGN KEY (media_path) REFERENCES media(path) ON DELETE CASCADE
       );
     ''');
-    db.execute('CREATE INDEX IF NOT EXISTS idx_media_series ON media(series_id);');
-    db.execute('PRAGMA user_version = 5;');
+    db.execute('''
+      CREATE TABLE IF NOT EXISTS bookmarks (
+        id TEXT PRIMARY KEY,
+        media_path TEXT NOT NULL,
+        time_ms INTEGER NOT NULL DEFAULT 0,
+        note TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL,
+        FOREIGN KEY (media_path) REFERENCES media(path) ON DELETE CASCADE
+      );
+    ''');
+    db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_media_series ON media(series_id);',
+    );
+    db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_bookmarks_media ON bookmarks(media_path, time_ms);',
+    );
+    db.execute('PRAGMA user_version = 6;');
   }
 
   // ---------------------------------------------------------------------------
@@ -155,7 +172,9 @@ class LumareelDatabase {
   // ---------------------------------------------------------------------------
 
   List<MediaItem> loadMedia() {
-    final rows = _database.select('SELECT * FROM media ORDER BY added_at DESC;');
+    final rows = _database.select(
+      'SELECT * FROM media ORDER BY added_at DESC;',
+    );
     return rows.map(_mediaFromRow).toList(growable: true);
   }
 
@@ -175,7 +194,8 @@ class LumareelDatabase {
   }
 
   void upsertMedia(MediaItem item) {
-    _database.execute('''
+    _database.execute(
+      '''
       INSERT INTO media (path, title, duration_ms, last_position_ms, last_played_at, added_at, subtitle_path, series_id, season_number, episode_number)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(path) DO UPDATE SET
@@ -187,18 +207,20 @@ class LumareelDatabase {
         series_id = excluded.series_id,
         season_number = excluded.season_number,
         episode_number = excluded.episode_number;
-    ''', [
-      item.path,
-      item.title,
-      item.durationMs,
-      item.lastPositionMs,
-      item.lastPlayedAt,
-      item.addedAt,
-      item.subtitlePath,
-      item.seriesId,
-      item.seasonNumber,
-      item.episodeNumber,
-    ]);
+    ''',
+      [
+        item.path,
+        item.title,
+        item.durationMs,
+        item.lastPositionMs,
+        item.lastPlayedAt,
+        item.addedAt,
+        item.subtitlePath,
+        item.seriesId,
+        item.seasonNumber,
+        item.episodeNumber,
+      ],
+    );
   }
 
   void deleteMedia(String path) {
@@ -211,7 +233,9 @@ class LumareelDatabase {
   // ---------------------------------------------------------------------------
 
   List<Series> loadSeries(List<MediaItem> media) {
-    final rows = _database.select('SELECT * FROM series ORDER BY created_at DESC;');
+    final rows = _database.select(
+      'SELECT * FROM series ORDER BY created_at DESC;',
+    );
     final bySeries = <String, List<MediaItem>>{};
     for (final item in media) {
       final id = item.seriesId;
@@ -228,27 +252,44 @@ class LumareelDatabase {
         if (season != 0) return season;
         return (a.episodeNumber ?? 0).compareTo(b.episodeNumber ?? 0);
       });
-      result.add(Series(
-        id: id,
-        title: row['title'] as String,
-        coverVariant: (row['cover_variant'] as int?) ?? 0,
-        createdAt: (row['created_at'] as int?) ?? 0,
-        episodes: episodes,
-      ));
+      result.add(
+        Series(
+          id: id,
+          title: row['title'] as String,
+          coverVariant: (row['cover_variant'] as int?) ?? 0,
+          createdAt: (row['created_at'] as int?) ?? 0,
+          episodes: episodes,
+        ),
+      );
     }
     return result;
   }
 
-  void upsertSeries({required String id, required String title, int coverVariant = 0, int? createdAt}) {
-    _database.execute('''
+  void upsertSeries({
+    required String id,
+    required String title,
+    int coverVariant = 0,
+    int? createdAt,
+  }) {
+    _database.execute(
+      '''
       INSERT INTO series (id, title, cover_variant, created_at)
       VALUES (?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET title = excluded.title, cover_variant = excluded.cover_variant;
-    ''', [id, title, coverVariant, createdAt ?? DateTime.now().millisecondsSinceEpoch]);
+    ''',
+      [
+        id,
+        title,
+        coverVariant,
+        createdAt ?? DateTime.now().millisecondsSinceEpoch,
+      ],
+    );
   }
 
   void cleanupOrphanSeries() {
-    _database.execute('DELETE FROM series WHERE id NOT IN (SELECT DISTINCT series_id FROM media WHERE series_id IS NOT NULL);');
+    _database.execute(
+      'DELETE FROM series WHERE id NOT IN (SELECT DISTINCT series_id FROM media WHERE series_id IS NOT NULL);',
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -256,19 +297,26 @@ class LumareelDatabase {
   // ---------------------------------------------------------------------------
 
   List<VideoList> loadVideoLists() {
-    final rows = _database.select('SELECT * FROM video_lists ORDER BY updated_at DESC, created_at DESC;');
+    final rows = _database.select(
+      'SELECT * FROM video_lists ORDER BY updated_at DESC, created_at DESC;',
+    );
     final result = <VideoList>[];
     for (final row in rows) {
       final id = row['id'] as String;
-      final itemRows = _database.select('SELECT media_path FROM video_list_items WHERE list_id = ? ORDER BY sort_order ASC;', [id]);
-      result.add(VideoList(
-        id: id,
-        title: row['title'] as String,
-        description: (row['description'] as String?) ?? '',
-        createdAt: (row['created_at'] as int?) ?? 0,
-        updatedAt: (row['updated_at'] as int?) ?? 0,
-        paths: itemRows.map((item) => item['media_path'] as String).toList(),
-      ));
+      final itemRows = _database.select(
+        'SELECT media_path FROM video_list_items WHERE list_id = ? ORDER BY sort_order ASC;',
+        [id],
+      );
+      result.add(
+        VideoList(
+          id: id,
+          title: row['title'] as String,
+          description: (row['description'] as String?) ?? '',
+          createdAt: (row['created_at'] as int?) ?? 0,
+          updatedAt: (row['updated_at'] as int?) ?? 0,
+          paths: itemRows.map((item) => item['media_path'] as String).toList(),
+        ),
+      );
     }
     return result;
   }
@@ -277,15 +325,15 @@ class LumareelDatabase {
     final db = _database;
     db.execute('BEGIN;');
     try {
-      db.execute('INSERT INTO video_lists (id, title, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?);', [
-        list.id,
-        list.title,
-        list.description,
-        list.createdAt,
-        list.updatedAt,
-      ]);
+      db.execute(
+        'INSERT INTO video_lists (id, title, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?);',
+        [list.id, list.title, list.description, list.createdAt, list.updatedAt],
+      );
       for (var i = 0; i < list.paths.length; i++) {
-        db.execute('INSERT OR IGNORE INTO video_list_items (list_id, media_path, sort_order) VALUES (?, ?, ?);', [list.id, list.paths[i], i]);
+        db.execute(
+          'INSERT OR IGNORE INTO video_list_items (list_id, media_path, sort_order) VALUES (?, ?, ?);',
+          [list.id, list.paths[i], i],
+        );
       }
       db.execute('COMMIT;');
     } catch (_) {
@@ -298,7 +346,10 @@ class LumareelDatabase {
     final db = _database;
     db.execute('BEGIN;');
     try {
-      db.execute('UPDATE video_lists SET title = ?, description = ?, updated_at = ? WHERE id = ?;', [list.title, list.description, list.updatedAt, list.id]);
+      db.execute(
+        'UPDATE video_lists SET title = ?, description = ?, updated_at = ? WHERE id = ?;',
+        [list.title, list.description, list.updatedAt, list.id],
+      );
       _replaceListItems(list.id, list.paths);
       db.execute('COMMIT;');
     } catch (_) {
@@ -308,9 +359,14 @@ class LumareelDatabase {
   }
 
   void _replaceListItems(String listId, List<String> paths) {
-    _database.execute('DELETE FROM video_list_items WHERE list_id = ?;', [listId]);
+    _database.execute('DELETE FROM video_list_items WHERE list_id = ?;', [
+      listId,
+    ]);
     for (var i = 0; i < paths.length; i++) {
-      _database.execute('INSERT OR IGNORE INTO video_list_items (list_id, media_path, sort_order) VALUES (?, ?, ?);', [listId, paths[i], i]);
+      _database.execute(
+        'INSERT OR IGNORE INTO video_list_items (list_id, media_path, sort_order) VALUES (?, ?, ?);',
+        [listId, paths[i], i],
+      );
     }
   }
 
@@ -329,13 +385,28 @@ class LumareelDatabase {
         final shouldContain = listIds.contains(list.id);
         final contains = list.paths.contains(path);
         if (shouldContain && !contains) {
-          final maxRow = db.select('SELECT COALESCE(MAX(sort_order), -1) AS m FROM video_list_items WHERE list_id = ?;', [list.id]);
+          final maxRow = db.select(
+            'SELECT COALESCE(MAX(sort_order), -1) AS m FROM video_list_items WHERE list_id = ?;',
+            [list.id],
+          );
           final next = ((maxRow.first['m'] as int?) ?? -1) + 1;
-          db.execute('INSERT OR IGNORE INTO video_list_items (list_id, media_path, sort_order) VALUES (?, ?, ?);', [list.id, path, next]);
-          db.execute('UPDATE video_lists SET updated_at = ? WHERE id = ?;', [DateTime.now().millisecondsSinceEpoch, list.id]);
+          db.execute(
+            'INSERT OR IGNORE INTO video_list_items (list_id, media_path, sort_order) VALUES (?, ?, ?);',
+            [list.id, path, next],
+          );
+          db.execute('UPDATE video_lists SET updated_at = ? WHERE id = ?;', [
+            DateTime.now().millisecondsSinceEpoch,
+            list.id,
+          ]);
         } else if (!shouldContain && contains) {
-          db.execute('DELETE FROM video_list_items WHERE list_id = ? AND media_path = ?;', [list.id, path]);
-          db.execute('UPDATE video_lists SET updated_at = ? WHERE id = ?;', [DateTime.now().millisecondsSinceEpoch, list.id]);
+          db.execute(
+            'DELETE FROM video_list_items WHERE list_id = ? AND media_path = ?;',
+            [list.id, path],
+          );
+          db.execute('UPDATE video_lists SET updated_at = ? WHERE id = ?;', [
+            DateTime.now().millisecondsSinceEpoch,
+            list.id,
+          ]);
         }
       }
       db.execute('COMMIT;');
@@ -354,7 +425,9 @@ class LumareelDatabase {
   // ---------------------------------------------------------------------------
 
   List<DownloadTask> loadDownloadTasks() {
-    final rows = _database.select('SELECT * FROM download_tasks ORDER BY created_at DESC;');
+    final rows = _database.select(
+      'SELECT * FROM download_tasks ORDER BY created_at DESC;',
+    );
     return rows.map((row) {
       return DownloadTask.fromMap({
         'id': row['id'],
@@ -378,7 +451,8 @@ class LumareelDatabase {
 
   void upsertDownloadTask(DownloadTask task) {
     final data = task.toMap();
-    _database.execute('''
+    _database.execute(
+      '''
       INSERT INTO download_tasks (id, url, title, format_selector, format_label, output_path, error, downloaded_bytes, total_bytes, speed, eta, progress, status, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
@@ -395,23 +469,25 @@ class LumareelDatabase {
         progress = excluded.progress,
         status = excluded.status,
         updated_at = excluded.updated_at;
-    ''', [
-      data['id'],
-      data['url'],
-      data['title'],
-      data['format_selector'],
-      data['format_label'],
-      data['output_path'],
-      data['error'],
-      data['downloaded_bytes'],
-      data['total_bytes'],
-      data['speed'],
-      data['eta'],
-      data['progress'],
-      data['status'],
-      data['created_at'],
-      data['updated_at'],
-    ]);
+    ''',
+      [
+        data['id'],
+        data['url'],
+        data['title'],
+        data['format_selector'],
+        data['format_label'],
+        data['output_path'],
+        data['error'],
+        data['downloaded_bytes'],
+        data['total_bytes'],
+        data['speed'],
+        data['eta'],
+        data['progress'],
+        data['status'],
+        data['created_at'],
+        data['updated_at'],
+      ],
+    );
   }
 
   void deleteDownloadTask(String id) {
@@ -427,27 +503,34 @@ class LumareelDatabase {
   // ---------------------------------------------------------------------------
 
   List<SubtitleTask> loadSubtitleTasks() {
-    final rows = _database.select('SELECT * FROM subtitle_tasks ORDER BY created_at DESC;');
-    return rows.map((row) => SubtitleTask.fromMap({
-          'id': row['id'],
-          'media_path': row['media_path'],
-          'title': row['title'],
-          'target_language': row['target_language'],
-          'use_translation': row['use_translation'],
-          'stage': row['stage'],
-          'progress': row['progress'],
-          'error': row['error'],
-          'original_path': row['original_path'],
-          'translated_path': row['translated_path'],
-          'dual_path': row['dual_path'],
-          'created_at': row['created_at'],
-          'updated_at': row['updated_at'],
-        })).toList();
+    final rows = _database.select(
+      'SELECT * FROM subtitle_tasks ORDER BY created_at DESC;',
+    );
+    return rows
+        .map(
+          (row) => SubtitleTask.fromMap({
+            'id': row['id'],
+            'media_path': row['media_path'],
+            'title': row['title'],
+            'target_language': row['target_language'],
+            'use_translation': row['use_translation'],
+            'stage': row['stage'],
+            'progress': row['progress'],
+            'error': row['error'],
+            'original_path': row['original_path'],
+            'translated_path': row['translated_path'],
+            'dual_path': row['dual_path'],
+            'created_at': row['created_at'],
+            'updated_at': row['updated_at'],
+          }),
+        )
+        .toList();
   }
 
   void upsertSubtitleTask(SubtitleTask task) {
     final data = task.toMap();
-    _database.execute('''
+    _database.execute(
+      '''
       INSERT INTO subtitle_tasks (id, media_path, title, target_language, use_translation, stage, progress, error, original_path, translated_path, dual_path, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
@@ -458,21 +541,23 @@ class LumareelDatabase {
         translated_path = excluded.translated_path,
         dual_path = excluded.dual_path,
         updated_at = excluded.updated_at;
-    ''', [
-      data['id'],
-      data['media_path'],
-      data['title'],
-      data['target_language'],
-      data['use_translation'],
-      data['stage'],
-      data['progress'],
-      data['error'],
-      data['original_path'],
-      data['translated_path'],
-      data['dual_path'],
-      data['created_at'],
-      data['updated_at'],
-    ]);
+    ''',
+      [
+        data['id'],
+        data['media_path'],
+        data['title'],
+        data['target_language'],
+        data['use_translation'],
+        data['stage'],
+        data['progress'],
+        data['error'],
+        data['original_path'],
+        data['translated_path'],
+        data['dual_path'],
+        data['created_at'],
+        data['updated_at'],
+      ],
+    );
   }
 
   void deleteSubtitleTask(String id) {
@@ -484,7 +569,10 @@ class LumareelDatabase {
   // ---------------------------------------------------------------------------
 
   PlaybackSegments loadSegments(String mediaPath) {
-    final rows = _database.select('SELECT * FROM media_segments WHERE media_path = ?;', [mediaPath]);
+    final rows = _database.select(
+      'SELECT * FROM media_segments WHERE media_path = ?;',
+      [mediaPath],
+    );
     if (rows.isEmpty) return PlaybackSegments();
     final row = rows.first;
     return PlaybackSegments.fromMap({
@@ -499,7 +587,8 @@ class LumareelDatabase {
 
   void saveSegments(String mediaPath, PlaybackSegments segments) {
     final data = segments.toMap();
-    _database.execute('''
+    _database.execute(
+      '''
       INSERT INTO media_segments (media_path, intro_start_ms, intro_end_ms, outro_start_ms, outro_end_ms, skip_intro, skip_outro)
       VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(media_path) DO UPDATE SET
@@ -509,19 +598,69 @@ class LumareelDatabase {
         outro_end_ms = excluded.outro_end_ms,
         skip_intro = excluded.skip_intro,
         skip_outro = excluded.skip_outro;
-    ''', [
-      mediaPath,
-      data['intro_start_ms'],
-      data['intro_end_ms'],
-      data['outro_start_ms'],
-      data['outro_end_ms'],
-      data['skip_intro'],
-      data['skip_outro'],
-    ]);
+    ''',
+      [
+        mediaPath,
+        data['intro_start_ms'],
+        data['intro_end_ms'],
+        data['outro_start_ms'],
+        data['outro_end_ms'],
+        data['skip_intro'],
+        data['skip_outro'],
+      ],
+    );
   }
 
   void deleteSegments(String mediaPath) {
-    _database.execute('DELETE FROM media_segments WHERE media_path = ?;', [mediaPath]);
+    _database.execute('DELETE FROM media_segments WHERE media_path = ?;', [
+      mediaPath,
+    ]);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Bookmarks
+  // ---------------------------------------------------------------------------
+
+  List<Bookmark> loadBookmarks(String mediaPath) {
+    final rows = _database.select(
+      'SELECT * FROM bookmarks WHERE media_path = ? ORDER BY time_ms ASC, created_at ASC;',
+      [mediaPath],
+    );
+    return rows
+        .map(
+          (row) => Bookmark.fromMap({
+            'id': row['id'],
+            'media_path': row['media_path'],
+            'time_ms': row['time_ms'],
+            'note': row['note'],
+            'created_at': row['created_at'],
+          }),
+        )
+        .toList();
+  }
+
+  void upsertBookmark(Bookmark bookmark) {
+    final data = bookmark.toMap();
+    _database.execute(
+      '''
+      INSERT INTO bookmarks (id, media_path, time_ms, note, created_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        time_ms = excluded.time_ms,
+        note = excluded.note;
+    ''',
+      [
+        data['id'],
+        data['media_path'],
+        data['time_ms'],
+        data['note'],
+        data['created_at'],
+      ],
+    );
+  }
+
+  void deleteBookmark(String id) {
+    _database.execute('DELETE FROM bookmarks WHERE id = ?;', [id]);
   }
 
   // ---------------------------------------------------------------------------
@@ -546,7 +685,10 @@ class LumareelDatabase {
     db.execute('BEGIN;');
     try {
       for (final entry in settings.entries) {
-        db.execute('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;', [entry.key, jsonEncode(entry.value)]);
+        db.execute(
+          'INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;',
+          [entry.key, jsonEncode(entry.value)],
+        );
       }
       db.execute('COMMIT;');
     } catch (_) {

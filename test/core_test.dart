@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumareel/models/collections.dart';
+import 'package:lumareel/models/bookmark.dart';
 import 'package:lumareel/models/download_task.dart';
 import 'package:lumareel/models/media_item.dart';
 import 'package:lumareel/models/playback_segments.dart';
@@ -16,6 +17,7 @@ import 'package:lumareel/services/series_parser.dart';
 import 'package:lumareel/services/subtitle_formatter.dart';
 import 'package:lumareel/services/subtitle_pipeline.dart';
 import 'package:lumareel/services/subtitle_parser.dart';
+import 'package:lumareel/services/subtitle_timing.dart';
 import 'package:lumareel/services/ytdlp_service.dart';
 import 'package:path/path.dart' as p;
 import 'package:lumareel/ui/widgets.dart';
@@ -23,7 +25,8 @@ import 'package:lumareel/ui/widgets.dart';
 void main() {
   group('SRT parser', () {
     test('parses BOM, CRLF, multi-line text and strips markup', () {
-      const source = '\uFEFF1\r\n'
+      const source =
+          '\uFEFF1\r\n'
           '00:00:01,000 --> 00:00:03,500\r\n'
           '<i>Hello</i> world\r\n'
           'Second line\r\n'
@@ -43,7 +46,8 @@ void main() {
     });
 
     test('ignores invalid blocks and sorts by start time', () {
-      const source = '2\n00:00:05,000 --> 00:00:06,000\nLater\n\n'
+      const source =
+          '2\n00:00:05,000 --> 00:00:06,000\nLater\n\n'
           'bad block\n\n'
           '1\n00:00:01,000 --> 00:00:02,000\nEarlier\n';
       final cues = parseSrt(source);
@@ -53,7 +57,9 @@ void main() {
 
   group('series filename parser', () {
     test('recognises SxxExx and removes quality tags from title', () {
-      final guess = parseSeriesFromFilename(r'D:\media\North Road S01E03 1080p WEB-DL.mp4');
+      final guess = parseSeriesFromFilename(
+        r'D:\media\North Road S01E03 1080p WEB-DL.mp4',
+      );
       expect(guess, isNotNull);
       expect(guess!.title, 'North Road');
       expect(guess.season, 1);
@@ -71,7 +77,10 @@ void main() {
     });
 
     test('does not group ordinary single videos', () {
-      expect(parseSeriesFromFilename(r'D:\media\Holiday 2026 1080p.mp4'), isNull);
+      expect(
+        parseSeriesFromFilename(r'D:\media\Holiday 2026 1080p.mp4'),
+        isNull,
+      );
       expect(parseSeriesFromFilename(r'D:\media\holiday.mp4'), isNull);
     });
   });
@@ -90,18 +99,37 @@ void main() {
 
     test('stores media and groups episodes into a series', () {
       db.upsertSeries(id: 'series-1', title: '北境公路');
-      final ep2 = MediaItem(path: r'D:\videos\Northbound S01E02.mp4', title: '雪线之上', durationMs: 253000, seasonNumber: 1, episodeNumber: 2, seriesId: 'series-1');
-      final ep1 = MediaItem(path: r'D:\videos\Northbound S01E01.mp4', title: '出发前夜', durationMs: 253000, seasonNumber: 1, episodeNumber: 1, seriesId: 'series-1');
+      final ep2 = MediaItem(
+        path: r'D:\videos\Northbound S01E02.mp4',
+        title: '雪线之上',
+        durationMs: 253000,
+        seasonNumber: 1,
+        episodeNumber: 2,
+        seriesId: 'series-1',
+      );
+      final ep1 = MediaItem(
+        path: r'D:\videos\Northbound S01E01.mp4',
+        title: '出发前夜',
+        durationMs: 253000,
+        seasonNumber: 1,
+        episodeNumber: 1,
+        seriesId: 'series-1',
+      );
       db.upsertMedia(ep2);
       db.upsertMedia(ep1);
-      db.upsertMedia(MediaItem(path: r'D:\videos\standalone.mp4', title: '单视频'));
+      db.upsertMedia(
+        MediaItem(path: r'D:\videos\standalone.mp4', title: '单视频'),
+      );
 
       final media = db.loadMedia();
       expect(media, hasLength(3));
       final series = db.loadSeries(media);
       expect(series, hasLength(1));
       expect(series.first.title, '北境公路');
-      expect(series.first.episodes.map((episode) => episode.episodeNumber), [1, 2]);
+      expect(series.first.episodes.map((episode) => episode.episodeNumber), [
+        1,
+        2,
+      ]);
       expect(series.first.episodes.first.lastPositionMs, 0);
     });
 
@@ -112,8 +140,22 @@ void main() {
       db.upsertMedia(b);
 
       final now = DateTime.now().millisecondsSinceEpoch;
-      db.createVideoList(VideoList(id: 'list-a', title: '夜间公路', description: 'demo', createdAt: now, updatedAt: now, paths: [a.path]));
-      final listB = VideoList(id: 'list-b', title: '收藏', createdAt: now, updatedAt: now);
+      db.createVideoList(
+        VideoList(
+          id: 'list-a',
+          title: '夜间公路',
+          description: 'demo',
+          createdAt: now,
+          updatedAt: now,
+          paths: [a.path],
+        ),
+      );
+      final listB = VideoList(
+        id: 'list-b',
+        title: '收藏',
+        createdAt: now,
+        updatedAt: now,
+      );
       db.createVideoList(listB);
 
       db.setMediaLists(a.path, {'list-a', 'list-b'});
@@ -142,7 +184,12 @@ void main() {
       final path = '${temp.path}/lumareel.sqlite';
       var fileDb = LumareelDatabase(pathOverride: path);
       await fileDb.init();
-      fileDb.saveSettings({'volume': 0.6, 'speed': 1.25, 'subtitles': false, 'autoNext': false});
+      fileDb.saveSettings({
+        'volume': 0.6,
+        'speed': 1.25,
+        'subtitles': false,
+        'autoNext': false,
+      });
       fileDb.close();
 
       fileDb = LumareelDatabase(pathOverride: path);
@@ -187,7 +234,10 @@ void main() {
       var tasks = db.loadDownloadTasks();
       expect(tasks, hasLength(2));
       expect(tasks.firstWhere((task) => task.id == 'dl-1').progress, 0.42);
-      expect(tasks.firstWhere((task) => task.id == 'dl-2').outputPath, r'D:\downloads\done.mp4');
+      expect(
+        tasks.firstWhere((task) => task.id == 'dl-2').outputPath,
+        r'D:\downloads\done.mp4',
+      );
 
       db.clearCompletedDownloads();
       tasks = db.loadDownloadTasks();
@@ -241,6 +291,43 @@ void main() {
       db.deleteMedia(r'D:\videos\seg.mp4');
       expect(db.loadSegments(r'D:\videos\seg.mp4').hasIntro, isFalse);
     });
+
+    test(
+      'stores bookmarks per media, edits notes and cascades on media delete',
+      () {
+        final path = r'D:\videos\bookmarks.mp4';
+        db.upsertMedia(MediaItem(path: path, title: 'bookmarks'));
+        final late = Bookmark(
+          id: 'bm-late',
+          mediaPath: path,
+          timeMs: 5000,
+          note: '第二处',
+          createdAt: 2,
+        );
+        final early = Bookmark(
+          id: 'bm-early',
+          mediaPath: path,
+          timeMs: 2000,
+          note: '',
+          createdAt: 1,
+        );
+        db.upsertBookmark(late);
+        db.upsertBookmark(early);
+
+        final loaded = db.loadBookmarks(path);
+        expect(loaded.map((bookmark) => bookmark.id), ['bm-early', 'bm-late']);
+        expect(loaded.first.note, isEmpty);
+
+        db.upsertBookmark(late.copyWith(note: '已编辑'));
+        expect(db.loadBookmarks(path).last.note, '已编辑');
+
+        db.deleteBookmark('bm-early');
+        expect(db.loadBookmarks(path).single.id, 'bm-late');
+
+        db.deleteMedia(path);
+        expect(db.loadBookmarks(path), isEmpty);
+      },
+    );
   });
 
   group('subtitle formatting', () {
@@ -267,24 +354,41 @@ void main() {
     test('no-translation provider preserves texts', () async {
       final provider = NoTranslationProvider();
       expect(provider.isAvailable, isTrue);
-      expect(await provider.translate(['a', 'b'], targetLanguage: '简体中文'), ['a', 'b']);
+      expect(await provider.translate(['a', 'b'], targetLanguage: '简体中文'), [
+        'a',
+        'b',
+      ]);
     });
 
     test('pipeline runs ffmpeg extraction, providers and SRT export', () async {
       final appData = Platform.environment['APPDATA'];
-      final ffmpeg = appData == null ? '' : p.join(appData, 'com.lumareel', 'lumareel', 'tools', 'ffmpeg.exe');
+      final ffmpeg = appData == null
+          ? ''
+          : p.join(appData, 'com.lumareel', 'lumareel', 'tools', 'ffmpeg.exe');
       if (ffmpeg.isEmpty || !File(ffmpeg).existsSync()) {
         markTestSkipped('ffmpeg tool not installed on this machine');
         return;
       }
-      final temp = await Directory.systemTemp.createTemp('lumareel_pipeline_test_');
+      final temp = await Directory.systemTemp.createTemp(
+        'lumareel_pipeline_test_',
+      );
       try {
         final video = p.join(temp.path, 'demo.mp4');
         final make = await Process.run(ffmpeg, [
-          '-hide_banner', '-loglevel', 'error', '-y',
-          '-f', 'lavfi', '-i', 'color=c=black:s=64x64:d=1',
-          '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1',
-          '-shortest', video,
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-y',
+          '-f',
+          'lavfi',
+          '-i',
+          'color=c=black:s=64x64:d=1',
+          '-f',
+          'lavfi',
+          '-i',
+          'sine=frequency=440:duration=1',
+          '-shortest',
+          video,
         ]);
         expect(make.exitCode, 0, reason: make.stderr.toString());
         final stages = <SubtitleStage>[];
@@ -295,7 +399,10 @@ void main() {
           targetLanguage: '简体中文',
           useTranslation: true,
         );
-        final result = await pipeline.run(video, onStage: (stage, _) => stages.add(stage));
+        final result = await pipeline.run(
+          video,
+          onStage: (stage, _) => stages.add(stage),
+        );
 
         expect(stages, contains(SubtitleStage.extracting));
         expect(stages.last, SubtitleStage.completed);
@@ -303,7 +410,9 @@ void main() {
         expect(result.translatedPath, isNotNull);
         expect(await File(result.translatedPath!).exists(), isTrue);
         expect(result.dualPath, isNotNull);
-        final original = parseSrt(await File(result.originalPath).readAsString());
+        final original = parseSrt(
+          await File(result.originalPath).readAsString(),
+        );
         expect(original, hasLength(2));
         final dual = parseSrt(await File(result.dualPath!).readAsString());
         expect(dual.first.text, '翻译：你好\n你好');
@@ -314,31 +423,65 @@ void main() {
   });
 
   group('yt-dlp helpers', () {
-    test('builds best + progressive format choices without video-only formats', () {
-      final options = YtDlpService.buildFormats({
-        'formats': [
-          {'format_id': '137', 'ext': 'mp4', 'height': 1080, 'vcodec': 'avc1', 'acodec': 'none', 'filesize': 50000000},
-          {'format_id': '22', 'ext': 'mp4', 'height': 720, 'vcodec': 'avc1', 'acodec': 'mp4a', 'filesize': 20000000},
-          {'format_id': '18', 'ext': 'mp4', 'height': 360, 'vcodec': 'avc1', 'acodec': 'mp4a', 'filesize': 5000000},
-          {'format_id': '251', 'ext': 'webm', 'height': null, 'vcodec': 'none', 'acodec': 'opus'},
-        ],
-      }, hasFfmpeg: true);
+    test(
+      'builds best + progressive format choices without video-only formats',
+      () {
+        final options = YtDlpService.buildFormats({
+          'formats': [
+            {
+              'format_id': '137',
+              'ext': 'mp4',
+              'height': 1080,
+              'vcodec': 'avc1',
+              'acodec': 'none',
+              'filesize': 50000000,
+            },
+            {
+              'format_id': '22',
+              'ext': 'mp4',
+              'height': 720,
+              'vcodec': 'avc1',
+              'acodec': 'mp4a',
+              'filesize': 20000000,
+            },
+            {
+              'format_id': '18',
+              'ext': 'mp4',
+              'height': 360,
+              'vcodec': 'avc1',
+              'acodec': 'mp4a',
+              'filesize': 5000000,
+            },
+            {
+              'format_id': '251',
+              'ext': 'webm',
+              'height': null,
+              'vcodec': 'none',
+              'acodec': 'opus',
+            },
+          ],
+        }, hasFfmpeg: true);
 
-      expect(options.first.selector, 'bestvideo*+bestaudio/best');
-      expect(options.where((option) => option.selector == '137'), isEmpty);
-      expect(options.where((option) => option.selector == '251'), isEmpty);
-      expect(options.skip(1).map((option) => option.height), [720, 360]);
-      expect(options[1].label, contains('720p'));
-      expect(options[1].label, contains('MP4'));
-    });
+        expect(options.first.selector, 'bestvideo*+bestaudio/best');
+        expect(options.where((option) => option.selector == '137'), isEmpty);
+        expect(options.where((option) => option.selector == '251'), isEmpty);
+        expect(options.skip(1).map((option) => option.height), [720, 360]);
+        expect(options[1].label, contains('720p'));
+        expect(options[1].label, contains('MP4'));
+      },
+    );
 
     test('falls back to single-file best when ffmpeg is missing', () {
-      final options = YtDlpService.buildFormats({'formats': const []}, hasFfmpeg: false);
+      final options = YtDlpService.buildFormats({
+        'formats': const [],
+      }, hasFfmpeg: false);
       expect(options.single.selector, 'best[ext=mp4]/best');
     });
 
     test('parses progress template output', () {
-      final parsed = YtDlpService.parseProgressLine('download:1048576|2097152|NA|524288|4| 50.0%');
+      final parsed = YtDlpService.parseProgressLine(
+        'download:1048576|2097152|NA|524288|4| 50.0%',
+      );
       expect(parsed, isNotNull);
       expect(parsed!['downloaded'], 1048576);
       expect(parsed['total'], 2097152);
@@ -347,12 +490,21 @@ void main() {
       expect(parsed['progress'], closeTo(0.5, 0.001));
       final raw = YtDlpService.parseProgressLine('1024|2048|NA|512|4| 50.0%');
       expect(raw!['progress'], closeTo(0.5, 0.001));
-      expect(YtDlpService.parseProgressLine('[download] Destination: test.mp4'), isNull);
+      expect(
+        YtDlpService.parseProgressLine('[download] Destination: test.mp4'),
+        isNull,
+      );
     });
 
     test('extracts the first URL from copied text', () {
-      expect(extractFirstUrl('看看这个 https://example.com/watch/video?id=1 不错'), 'https://example.com/watch/video?id=1');
-      expect(extractFirstUrl('https://example.com/a.mp4'), 'https://example.com/a.mp4');
+      expect(
+        extractFirstUrl('看看这个 https://example.com/watch/video?id=1 不错'),
+        'https://example.com/watch/video?id=1',
+      );
+      expect(
+        extractFirstUrl('https://example.com/a.mp4'),
+        'https://example.com/a.mp4',
+      );
       expect(extractFirstUrl('没有链接的一段文本'), isNull);
       expect(extractFirstUrl('  '), isNull);
     });
@@ -368,8 +520,28 @@ void main() {
         format: 'mp4',
         subtitlePath: r"D:\subs\it's a test.srt",
       );
-      expect(plan.args, containsAllInOrder(['-ss', '1.500', '-i', r'D:\videos\demo.mp4', '-t', '3.000']));
-      expect(plan.args, containsAllInOrder(['-c:v', 'libx264', '-c:a', 'aac', '-movflags', '+faststart']));
+      expect(
+        plan.args,
+        containsAllInOrder([
+          '-ss',
+          '1.500',
+          '-i',
+          r'D:\videos\demo.mp4',
+          '-t',
+          '3.000',
+        ]),
+      );
+      expect(
+        plan.args,
+        containsAllInOrder([
+          '-c:v',
+          'libx264',
+          '-c:a',
+          'aac',
+          '-movflags',
+          '+faststart',
+        ]),
+      );
       expect(plan.workingDirectory, r'D:\subs');
       final vf = plan.args[plan.args.indexOf('-vf') + 1];
       expect(vf, r"subtitles=filename='it\'s a test.srt'");
@@ -377,7 +549,13 @@ void main() {
     });
 
     test('builds GIF args with palette filters and no audio', () {
-      final plan = RecordingPlan.build(input: 'in.mp4', target: 'out.gif', startMs: 0, endMs: 2000, format: 'gif');
+      final plan = RecordingPlan.build(
+        input: 'in.mp4',
+        target: 'out.gif',
+        startMs: 0,
+        endMs: 2000,
+        format: 'gif',
+      );
       expect(plan.args, containsAll(['-an', '-vf', '-loop', '0', 'out.gif']));
       expect(plan.args.join(' '), contains('palettegen'));
       expect(plan.args.join(' '), contains('paletteuse'));
@@ -387,70 +565,163 @@ void main() {
 
     test('rejects empty or reversed spans', () {
       expect(
-        () => RecordingPlan.build(input: 'a.mp4', target: 'b.mp4', startMs: 2000, endMs: 2000, format: 'mp4'),
+        () => RecordingPlan.build(
+          input: 'a.mp4',
+          target: 'b.mp4',
+          startMs: 2000,
+          endMs: 2000,
+          format: 'mp4',
+        ),
         throwsArgumentError,
       );
       expect(
-        () => RecordingPlan.build(input: 'a.mp4', target: 'b.mp4', startMs: 2000, endMs: 1000, format: 'mp4'),
+        () => RecordingPlan.build(
+          input: 'a.mp4',
+          target: 'b.mp4',
+          startMs: 2000,
+          endMs: 1000,
+          format: 'mp4',
+        ),
         throwsArgumentError,
       );
     });
 
     test('creates safe recording file names', () {
       final at = DateTime(2026, 1, 2, 15, 30, 45);
-      expect(recordingOutputName('Demo: Part 1/2', at, 'mp4'), 'Demo_ Part 1_2_20260102_153045.mp4');
+      expect(
+        recordingOutputName('Demo: Part 1/2', at, 'mp4'),
+        'Demo_ Part 1_2_20260102_153045.mp4',
+      );
       expect(recordingOutputName('   ', at, 'gif'), 'clip_20260102_153045.gif');
       expect(recordingOutputName('x' * 80, at, 'mp4').length, lessThan(70));
     });
 
-    test('exports real MP4, GIF and subtitle-burned clips with ffmpeg', () async {
-      final appData = Platform.environment['APPDATA'];
-      final tools = appData == null ? '' : p.join(appData, 'com.lumareel', 'lumareel', 'tools');
-      final ffmpeg = p.join(tools, 'ffmpeg.exe');
-      final ffprobe = p.join(tools, 'ffprobe.exe');
-      if (tools.isEmpty || !File(ffmpeg).existsSync()) {
-        markTestSkipped('ffmpeg tool not installed on this machine');
-        return;
-      }
-      final temp = await Directory.systemTemp.createTemp('lumareel_record_test_');
-      try {
-        final video = p.join(temp.path, 'source.mp4');
-        final make = await Process.run(ffmpeg, [
-          '-hide_banner', '-loglevel', 'error', '-y',
-          '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=25:duration=4',
-          '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4',
-          '-shortest', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', video,
-        ]);
-        expect(make.exitCode, 0, reason: make.stderr.toString());
+    test(
+      'exports real MP4, GIF and subtitle-burned clips with ffmpeg',
+      () async {
+        final appData = Platform.environment['APPDATA'];
+        final tools = appData == null
+            ? ''
+            : p.join(appData, 'com.lumareel', 'lumareel', 'tools');
+        final ffmpeg = p.join(tools, 'ffmpeg.exe');
+        final ffprobe = p.join(tools, 'ffprobe.exe');
+        if (tools.isEmpty || !File(ffmpeg).existsSync()) {
+          markTestSkipped('ffmpeg tool not installed on this machine');
+          return;
+        }
+        final temp = await Directory.systemTemp.createTemp(
+          'lumareel_record_test_',
+        );
+        try {
+          final video = p.join(temp.path, 'source.mp4');
+          final make = await Process.run(ffmpeg, [
+            '-hide_banner',
+            '-loglevel',
+            'error',
+            '-y',
+            '-f',
+            'lavfi',
+            '-i',
+            'testsrc2=size=320x180:rate=25:duration=4',
+            '-f',
+            'lavfi',
+            '-i',
+            'sine=frequency=440:duration=4',
+            '-shortest',
+            '-c:v',
+            'libx264',
+            '-pix_fmt',
+            'yuv420p',
+            '-c:a',
+            'aac',
+            video,
+          ]);
+          expect(make.exitCode, 0, reason: make.stderr.toString());
 
-        final mp4 = p.join(temp.path, 'clip.mp4');
-        final mp4Plan = RecordingPlan.build(input: video, target: mp4, startMs: 1000, endMs: 3000, format: 'mp4');
-        final mp4Run = await Process.run(ffmpeg, mp4Plan.args);
-        expect(mp4Run.exitCode, 0, reason: mp4Run.stderr.toString());
-        expect(await File(mp4).exists(), isTrue);
-        final probe = await Process.run(ffprobe, ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type', '-of', 'default=nw=1:nk=1', mp4]);
-        final lines = (probe.stdout as String).trim().split('\n').map((line) => line.trim()).toList();
-        expect(lines, contains('video'));
-        expect(lines, contains('audio'));
-        final seconds = double.parse(lines.firstWhere((line) => double.tryParse(line) != null));
-        expect(seconds, closeTo(2.0, 0.25));
+          final mp4 = p.join(temp.path, 'clip.mp4');
+          final mp4Plan = RecordingPlan.build(
+            input: video,
+            target: mp4,
+            startMs: 1000,
+            endMs: 3000,
+            format: 'mp4',
+          );
+          final mp4Run = await Process.run(ffmpeg, mp4Plan.args);
+          expect(mp4Run.exitCode, 0, reason: mp4Run.stderr.toString());
+          expect(await File(mp4).exists(), isTrue);
+          final probe = await Process.run(ffprobe, [
+            '-v',
+            'error',
+            '-show_entries',
+            'format=duration:stream=codec_type',
+            '-of',
+            'default=nw=1:nk=1',
+            mp4,
+          ]);
+          final lines = (probe.stdout as String)
+              .trim()
+              .split('\n')
+              .map((line) => line.trim())
+              .toList();
+          expect(lines, contains('video'));
+          expect(lines, contains('audio'));
+          final seconds = double.parse(
+            lines.firstWhere((line) => double.tryParse(line) != null),
+          );
+          expect(seconds, closeTo(2.0, 0.25));
 
-        final gif = p.join(temp.path, 'clip.gif');
-        final gifPlan = RecordingPlan.build(input: video, target: gif, startMs: 1000, endMs: 3000, format: 'gif');
-        final gifRun = await Process.run(ffmpeg, gifPlan.args);
-        expect(gifRun.exitCode, 0, reason: gifRun.stderr.toString());
-        expect(await File(gif).length(), greaterThan(1000));
+          final gif = p.join(temp.path, 'clip.gif');
+          final gifPlan = RecordingPlan.build(
+            input: video,
+            target: gif,
+            startMs: 1000,
+            endMs: 3000,
+            format: 'gif',
+          );
+          final gifRun = await Process.run(ffmpeg, gifPlan.args);
+          expect(gifRun.exitCode, 0, reason: gifRun.stderr.toString());
+          expect(await File(gif).length(), greaterThan(1000));
 
-        final srt = p.join(temp.path, 'burn test.srt');
-        await File(srt).writeAsString('1\n00:00:00,000 --> 00:00:04,000\nHello Lumareel\n');
-        final burned = p.join(temp.path, 'burned.mp4');
-        final burnPlan = RecordingPlan.build(input: video, target: burned, startMs: 1000, endMs: 3000, format: 'mp4', subtitlePath: srt);
-        final burnRun = await Process.run(ffmpeg, burnPlan.args, workingDirectory: burnPlan.workingDirectory);
-        expect(burnRun.exitCode, 0, reason: burnRun.stderr.toString());
-        expect(await File(burned).length(), greaterThan(1000));
-      } finally {
-        await temp.delete(recursive: true);
-      }
+          final srt = p.join(temp.path, 'burn test.srt');
+          await File(
+            srt,
+          ).writeAsString('1\n00:00:00,000 --> 00:00:04,000\nHello Lumareel\n');
+          final burned = p.join(temp.path, 'burned.mp4');
+          final burnPlan = RecordingPlan.build(
+            input: video,
+            target: burned,
+            startMs: 1000,
+            endMs: 3000,
+            format: 'mp4',
+            subtitlePath: srt,
+          );
+          final burnRun = await Process.run(
+            ffmpeg,
+            burnPlan.args,
+            workingDirectory: burnPlan.workingDirectory,
+          );
+          expect(burnRun.exitCode, 0, reason: burnRun.stderr.toString());
+          expect(await File(burned).length(), greaterThan(1000));
+        } finally {
+          await temp.delete(recursive: true);
+        }
+      },
+    );
+  });
+
+  group('subtitle timing', () {
+    test('positive delay shows subtitles later and negative delay shows them earlier', () {
+      expect(subtitleLookupMs(10000, 0), 10000);
+      expect(subtitleLookupMs(10000, 500), 9500);
+      expect(subtitleLookupMs(10000, -300), 10300);
+      expect(subtitleLookupMs(10000, 2500), 7500);
+    });
+
+    test('formats delay labels with one decimal and sign', () {
+      expect(formatSubtitleDelay(0), '0.0s');
+      expect(formatSubtitleDelay(500), '+0.5s');
+      expect(formatSubtitleDelay(-100), '-0.1s');
+      expect(formatSubtitleDelay(1000), '+1.0s');
     });
   });
 
@@ -458,7 +729,11 @@ void main() {
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
-          body: SizedBox(width: 320, height: 180, child: LumareelPoster(variant: 0)),
+          body: SizedBox(
+            width: 320,
+            height: 180,
+            child: LumareelPoster(variant: 0),
+          ),
         ),
       ),
     );
@@ -478,9 +753,9 @@ class _FakeAsr implements AsrProvider {
   Future<bool> isAvailable() async => true;
   @override
   Future<List<SubtitleSegment>> transcribe(String audioPath) async => const [
-        SubtitleSegment(startMs: 100, endMs: 900, text: '你好'),
-        SubtitleSegment(startMs: 1000, endMs: 1800, text: '世界'),
-      ];
+    SubtitleSegment(startMs: 100, endMs: 900, text: '你好'),
+    SubtitleSegment(startMs: 1000, endMs: 1800, text: '世界'),
+  ];
 }
 
 class _FakeTranslator implements TranslationProvider {
@@ -493,5 +768,8 @@ class _FakeTranslator implements TranslationProvider {
   @override
   bool get isAvailable => true;
   @override
-  Future<List<String>> translate(List<String> texts, {required String targetLanguage}) async => texts.map((text) => '翻译：$text').toList();
+  Future<List<String>> translate(
+    List<String> texts, {
+    required String targetLanguage,
+  }) async => texts.map((text) => '翻译：$text').toList();
 }

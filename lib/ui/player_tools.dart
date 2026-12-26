@@ -3,8 +3,11 @@
 import 'package:flutter/material.dart';
 
 import '../app_controller.dart';
+import '../models/bookmark.dart';
 import '../models/playback_segments.dart';
+import '../services/subtitle_timing.dart';
 import '../theme.dart';
+import 'bookmarks_dialog.dart';
 import 'widgets.dart';
 
 String _fmtMs(int ms) {
@@ -34,22 +37,42 @@ int? _parseMs(String raw) {
     final h = int.tryParse(parts[0]);
     final m = int.tryParse(parts[1]);
     final s = int.tryParse(parts[2]);
-    if (h == null || m == null || s == null || m < 0 || m >= 60 || s < 0 || s >= 60) return null;
+    if (h == null ||
+        m == null ||
+        s == null ||
+        m < 0 ||
+        m >= 60 ||
+        s < 0 ||
+        s >= 60) {
+      return null;
+    }
     return (h * 3600 + m * 60 + s) * 1000;
   }
   return null;
 }
 
-Future<void> showPlayerToolsDialog(BuildContext context, LumareelController controller) async {
+Future<void> showPlayerToolsDialog(
+  BuildContext context,
+  LumareelController controller,
+) async {
   final media = controller.current;
   if (media == null) {
     controller.setSection(AppSection.player);
     return;
   }
-  final introStart = TextEditingController(text: _fmtMs(controller.segments.introStartMs));
-  final introEnd = TextEditingController(text: _fmtMs(controller.segments.introEndMs));
-  final outroStart = TextEditingController(text: _fmtMs(controller.segments.outroStartMs));
-  final outroEnd = TextEditingController(text: _fmtMs(controller.segments.outroEndMs));
+  final hostContext = context;
+  final introStart = TextEditingController(
+    text: _fmtMs(controller.segments.introStartMs),
+  );
+  final introEnd = TextEditingController(
+    text: _fmtMs(controller.segments.introEndMs),
+  );
+  final outroStart = TextEditingController(
+    text: _fmtMs(controller.segments.outroStartMs),
+  );
+  final outroEnd = TextEditingController(
+    text: _fmtMs(controller.segments.outroEndMs),
+  );
   var skipIntro = controller.segments.skipIntro;
   var skipOutro = controller.segments.skipOutro;
   String? error;
@@ -89,28 +112,58 @@ Future<void> showPlayerToolsDialog(BuildContext context, LumareelController cont
               return;
             }
             setState(() => error = null);
-            await controller.saveCurrentSegments(PlaybackSegments(
-              introStartMs: a,
-              introEndMs: b,
-              outroStartMs: c,
-              outroEndMs: d,
-              skipIntro: skipIntro,
-              skipOutro: skipOutro,
-            ));
+            await controller.saveCurrentSegments(
+              PlaybackSegments(
+                introStartMs: a,
+                introEndMs: b,
+                outroStartMs: c,
+                outroEndMs: d,
+                skipIntro: skipIntro,
+                skipOutro: skipOutro,
+              ),
+            );
             if (dialogContext.mounted) Navigator.of(dialogContext).pop();
           }
 
-          Widget fieldRow({required String label, required TextEditingController start, required TextEditingController end}) {
+          Widget fieldRow({
+            required String label,
+            required TextEditingController start,
+            required TextEditingController end,
+          }) {
             return Padding(
               padding: const EdgeInsets.only(bottom: 7),
               child: Row(
                 children: [
-                  SizedBox(width: 36, child: Text(label, style: const TextStyle(fontSize: 12, color: LColors.muted))),
-                  _TimeField(controller: start, onPickCurrent: () => fillCurrent(start)),
-                  const Padding(padding: EdgeInsets.symmetric(horizontal: 4), child: Text('→', style: TextStyle(fontSize: 11.5, color: LColors.muted2))),
-                  _TimeField(controller: end, onPickCurrent: () => fillCurrent(end)),
+                  SizedBox(
+                    width: 36,
+                    child: Text(
+                      label,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: LColors.muted,
+                      ),
+                    ),
+                  ),
+                  _TimeField(
+                    controller: start,
+                    onPickCurrent: () => fillCurrent(start),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 4),
+                    child: Text(
+                      '→',
+                      style: TextStyle(fontSize: 11.5, color: LColors.muted2),
+                    ),
+                  ),
+                  _TimeField(
+                    controller: end,
+                    onPickCurrent: () => fillCurrent(end),
+                  ),
                   const Spacer(),
-                  const Text('mm:ss', style: TextStyle(fontSize: 11, color: LColors.muted2)),
+                  const Text(
+                    'mm:ss',
+                    style: TextStyle(fontSize: 11, color: LColors.muted2),
+                  ),
                 ],
               ),
             );
@@ -119,9 +172,18 @@ Future<void> showPlayerToolsDialog(BuildContext context, LumareelController cont
           return Dialog(
             backgroundColor: LColors.panel,
             insetPadding: const EdgeInsets.all(24),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: LColors.line)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: const BorderSide(color: LColors.line),
+            ),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
+              constraints: BoxConstraints(
+                maxWidth: 520,
+                maxHeight: (MediaQuery.sizeOf(context).height - 80).clamp(
+                  360.0,
+                  780.0,
+                ),
+              ),
               child: SingleChildScrollView(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(20, 16, 20, 15),
@@ -131,15 +193,39 @@ Future<void> showPlayerToolsDialog(BuildContext context, LumareelController cont
                     children: [
                       Row(
                         children: [
-                          const Icon(Icons.tune_rounded, size: 18, color: LColors.lime),
+                          const Icon(
+                            Icons.tune_rounded,
+                            size: 18,
+                            color: LColors.lime,
+                          ),
                           const SizedBox(width: 7),
-                          const Text('播放工具', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+                          const Text(
+                            '播放工具',
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                           const Spacer(),
-                          MiniIconButton(icon: Icons.close_rounded, tooltip: '关闭', onTap: () => Navigator.of(dialogContext).pop(), size: 28, iconSize: 17),
+                          MiniIconButton(
+                            icon: Icons.close_rounded,
+                            tooltip: '关闭',
+                            onTap: () => Navigator.of(dialogContext).pop(),
+                            size: 28,
+                            iconSize: 17,
+                          ),
                         ],
                       ),
                       const SizedBox(height: 4),
-                      Text(media.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: LColors.muted)),
+                      Text(
+                        media.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: LColors.muted,
+                        ),
+                      ),
                       const SizedBox(height: 12),
                       Row(
                         children: [
@@ -154,17 +240,40 @@ Future<void> showPlayerToolsDialog(BuildContext context, LumareelController cont
                             },
                           ),
                           const SizedBox(width: 8),
-                          const Expanded(child: Text('保存为 PNG 到「文档 / Lumareel / Screenshots」；当前帧位置与画面同步。', style: TextStyle(fontSize: 11, color: LColors.muted2, height: 1.45))),
+                          const Expanded(
+                            child: Text(
+                              '保存为 PNG 到「文档 / Lumareel / Screenshots」；当前帧位置与画面同步。',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: LColors.muted2,
+                                height: 1.45,
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                       const SizedBox(height: 12),
                       Row(
                         children: [
-                          const Text('录制片段', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                          const Text(
+                            '录制片段',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                           const SizedBox(width: 7),
                           LTag(
-                            label: controller.recording ? '录制中' : controller.recordingBusy ? '保存中' : '当前视频流',
-                            color: controller.recording ? _recCoral : controller.recordingBusy ? _recCalm : LColors.muted,
+                            label: controller.recording
+                                ? '录制中'
+                                : controller.recordingBusy
+                                ? '保存中'
+                                : '当前视频流',
+                            color: controller.recording
+                                ? _recCoral
+                                : controller.recordingBusy
+                                ? _recCalm
+                                : LColors.muted,
                             dot: controller.recording,
                           ),
                           const Spacer(),
@@ -208,7 +317,11 @@ Future<void> showPlayerToolsDialog(BuildContext context, LumareelController cont
                               controller.recording
                                   ? '正在录制，停止后保存到「文档 / Lumareel / Recordings」。'
                                   : '从当前播放位置录到停止位置，保持播放即可；停止后自动保存。',
-                              style: const TextStyle(fontSize: 11, color: LColors.muted2, height: 1.45),
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: LColors.muted2,
+                                height: 1.45,
+                              ),
                             ),
                           ),
                         ],
@@ -217,7 +330,9 @@ Future<void> showPlayerToolsDialog(BuildContext context, LumareelController cont
                       Row(
                         children: [
                           _ToggleChip(
-                            label: controller.hasSubtitles ? '烧录当前字幕' : '烧录当前字幕（未加载）',
+                            label: controller.hasSubtitles
+                                ? '烧录当前字幕'
+                                : '烧录当前字幕（未加载）',
                             value: controller.recordSubtitles,
                             onChanged: (value) {
                               controller.setRecordSubtitles(value);
@@ -234,22 +349,280 @@ Future<void> showPlayerToolsDialog(BuildContext context, LumareelController cont
                           ),
                           const SizedBox(width: 5),
                           const Expanded(
-                            child: Text('MP4 保留音频；GIF 无音频。录制前请保持播放。', style: TextStyle(fontSize: 11, color: LColors.muted2, height: 1.45)),
+                            child: Text(
+                              'MP4 保留音频；GIF 无音频。录制前请保持播放。',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: LColors.muted2,
+                                height: 1.45,
+                              ),
+                            ),
                           ),
                         ],
                       ),
                       if (controller.recordingError != null) ...[
                         const SizedBox(height: 7),
-                        Text(controller.recordingError!, style: const TextStyle(fontSize: 12, color: _recCoral)),
+                        Text(
+                          controller.recordingError!,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: _recCoral,
+                          ),
+                        ),
                       ],
                       const Divider(height: 22, color: LColors.line),
                       Row(
                         children: [
-                          const Text('片头与片尾', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                          const Text(
+                            '字幕显示',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          LTag(
+                            label: formatSubtitleDelay(
+                              controller.subtitleDelayMs,
+                            ),
+                            color: controller.subtitleDelayMs == 0
+                                ? LColors.muted
+                                : LColors.mint,
+                            dot: controller.subtitleDelayMs != 0,
+                          ),
+                          const Spacer(),
+                          _ToggleChip(
+                            label: '描边',
+                            value: controller.subtitleOutline,
+                            onChanged: (value) {
+                              controller.setSubtitleOutline(value);
+                              setState(() {});
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          const SizedBox(
+                            width: 38,
+                            child: Text(
+                              '延迟',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: LColors.muted,
+                              ),
+                            ),
+                          ),
+                          MiniIconButton(
+                            icon: Icons.remove_rounded,
+                            tooltip: '字幕提前 0.1 秒',
+                            onTap: () {
+                              controller.adjustSubtitleDelay(-100);
+                              setState(() {});
+                            },
+                            size: 28,
+                            iconSize: 16,
+                          ),
+                          SizedBox(
+                            width: 58,
+                            child: Text(
+                              formatSubtitleDelay(controller.subtitleDelayMs),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ),
+                          MiniIconButton(
+                            icon: Icons.add_rounded,
+                            tooltip: '字幕延后 0.1 秒',
+                            onTap: () {
+                              controller.adjustSubtitleDelay(100);
+                              setState(() {});
+                            },
+                            size: 28,
+                            iconSize: 16,
+                          ),
+                          const SizedBox(width: 6),
+                          LButton(
+                            label: '归零',
+                            height: 28,
+                            kind: LButtonKind.quiet,
+                            onTap: controller.subtitleDelayMs == 0
+                                ? null
+                                : () {
+                                    controller.resetSubtitleDelay();
+                                    setState(() {});
+                                  },
+                          ),
+                          const Spacer(),
+                          Text(
+                            controller.hasSubtitles ? '实时生效' : '未加载字幕',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: LColors.muted2,
+                            ),
+                          ),
+                        ],
+                      ),
+                      _ToolSliderRow(
+                        label: '字号',
+                        value: controller.subtitleFontSize.clamp(16.0, 44.0),
+                        min: 16,
+                        max: 44,
+                        divisions: 28,
+                        valueLabel: '${controller.subtitleFontSize.round()}px',
+                        onChanged: (value) {
+                          controller.previewSubtitleFontSize(value);
+                          setState(() {});
+                        },
+                        onChangeEnd: (value) async {
+                          controller.previewSubtitleFontSize(value);
+                          await controller.saveSubtitleStyle();
+                        },
+                      ),
+                      _ToolSliderRow(
+                        label: '位置',
+                        value: controller.subtitlePosition.clamp(0.0, 100.0),
+                        min: 0,
+                        max: 100,
+                        divisions: 20,
+                        valueLabel: _subtitlePositionLabel(
+                          controller.subtitlePosition,
+                        ),
+                        onChanged: (value) {
+                          controller.previewSubtitlePosition(value);
+                          setState(() {});
+                        },
+                        onChangeEnd: (value) async {
+                          controller.previewSubtitlePosition(value);
+                          await controller.saveSubtitleStyle();
+                        },
+                      ),
+                      const Text(
+                        '延迟 +0.5s 表示字幕晚 0.5 秒出现；[ / ] 每次调整 0.1 秒。字号与位置会实时预览并记住。',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: LColors.muted2,
+                          height: 1.45,
+                        ),
+                      ),
+                      const Divider(height: 22, color: LColors.line),
+                      Row(
+                        children: [
+                          const Text(
+                            '书签',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          LTag(
+                            label: controller.bookmarks.isEmpty
+                                ? '暂无'
+                                : '${controller.bookmarks.length} 个',
+                            color: controller.bookmarks.isEmpty
+                                ? LColors.muted
+                                : LColors.mint,
+                            dot: controller.bookmarks.isNotEmpty,
+                          ),
+                          const Spacer(),
+                          LButton(
+                            label:
+                                '在 ${_fmtMs(controller.position.inMilliseconds)} 添加',
+                            icon: Icons.bookmark_add_outlined,
+                            height: 30,
+                            onTap: media.isRemote
+                                ? null
+                                : () async {
+                                    final created = await controller
+                                        .addBookmark();
+                                    if (created != null &&
+                                        dialogContext.mounted) {
+                                      setState(() {});
+                                    }
+                                  },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              controller.bookmarks.isEmpty
+                                  ? '在进度条上留下标记，之后可随时跳回；按 M 也可快速添加。'
+                                  : '最近书签（按时间排序）· 点击时间或播放按钮跳转',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: LColors.muted2,
+                                height: 1.45,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          LButton(
+                            label: '书签面板',
+                            icon: Icons.bookmarks_outlined,
+                            height: 28,
+                            kind: LButtonKind.quiet,
+                            onTap: () {
+                              Navigator.of(dialogContext).pop();
+                              showBookmarksDialog(hostContext, controller);
+                            },
+                          ),
+                        ],
+                      ),
+                      if (controller.bookmarks.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        for (final bookmark in controller.bookmarks.take(4))
+                          _MiniBookmarkRow(
+                            bookmark: bookmark,
+                            onJump: () {
+                              Navigator.of(dialogContext).pop();
+                              controller.seekToBookmark(bookmark);
+                            },
+                            onDelete: () async {
+                              await controller.deleteBookmark(bookmark.id);
+                              if (dialogContext.mounted) setState(() {});
+                            },
+                          ),
+                        if (controller.bookmarks.length > 4)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text(
+                              '还有 ${controller.bookmarks.length - 4} 个书签，打开书签面板查看全部。',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: LColors.muted2,
+                              ),
+                            ),
+                          ),
+                      ],
+                      const Divider(height: 22, color: LColors.line),
+                      Row(
+                        children: [
+                          const Text(
+                            '片头与片尾',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                           const SizedBox(width: 7),
                           const LTag(label: '按媒体记住', color: LColors.mint),
                           const Spacer(),
-                          Text(media.isRemote ? '在线播放不持久化' : '自动跳过', style: const TextStyle(fontSize: 11.5, color: LColors.muted2)),
+                          Text(
+                            media.isRemote ? '在线播放不持久化' : '自动跳过',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: LColors.muted2,
+                            ),
+                          ),
                         ],
                       ),
                       const SizedBox(height: 9),
@@ -257,14 +630,30 @@ Future<void> showPlayerToolsDialog(BuildContext context, LumareelController cont
                       fieldRow(label: '片尾', start: outroStart, end: outroEnd),
                       Row(
                         children: [
-                          _ToggleChip(label: '自动跳过片头', value: skipIntro, onChanged: (value) => setState(() => skipIntro = value)),
+                          _ToggleChip(
+                            label: '自动跳过片头',
+                            value: skipIntro,
+                            onChanged: (value) =>
+                                setState(() => skipIntro = value),
+                          ),
                           const SizedBox(width: 8),
-                          _ToggleChip(label: '自动跳过片尾', value: skipOutro, onChanged: (value) => setState(() => skipOutro = value)),
+                          _ToggleChip(
+                            label: '自动跳过片尾',
+                            value: skipOutro,
+                            onChanged: (value) =>
+                                setState(() => skipOutro = value),
+                          ),
                         ],
                       ),
                       if (error != null) ...[
                         const SizedBox(height: 7),
-                        Text(error!, style: const TextStyle(fontSize: 12, color: LColors.danger)),
+                        Text(
+                          error!,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: LColors.danger,
+                          ),
+                        ),
                       ],
                       const SizedBox(height: 9),
                       Row(
@@ -276,21 +665,42 @@ Future<void> showPlayerToolsDialog(BuildContext context, LumareelController cont
                             kind: LButtonKind.quiet,
                             onTap: () async {
                               await controller.resetCurrentSegments();
-                              if (dialogContext.mounted) Navigator.of(dialogContext).pop();
+                              if (dialogContext.mounted) {
+                                Navigator.of(dialogContext).pop();
+                              }
                             },
                           ),
                           const Spacer(),
-                          LButton(label: '保存片头片尾', icon: Icons.check_rounded, height: 32, kind: LButtonKind.primary, onTap: saveSegments),
+                          LButton(
+                            label: '保存片头片尾',
+                            icon: Icons.check_rounded,
+                            height: 32,
+                            kind: LButtonKind.primary,
+                            onTap: saveSegments,
+                          ),
                         ],
                       ),
                       const Divider(height: 22, color: LColors.line),
                       Row(
                         children: [
-                          const Text('A-B 循环', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                          const Text(
+                            'A-B 循环',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                           const SizedBox(width: 8),
                           Text(
-                            controller.loopAms == null ? '未设置' : (controller.loopBms == null ? 'A ${_fmtMs(controller.loopAms!)} · 待设 B 点' : '${_fmtMs(controller.loopAms!)} → ${_fmtMs(controller.loopBms!)}'),
-                            style: const TextStyle(fontSize: 12, color: LColors.muted),
+                            controller.loopAms == null
+                                ? '未设置'
+                                : (controller.loopBms == null
+                                      ? 'A ${_fmtMs(controller.loopAms!)} · 待设 B 点'
+                                      : '${_fmtMs(controller.loopAms!)} → ${_fmtMs(controller.loopBms!)}'),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: LColors.muted,
+                            ),
                           ),
                           const Spacer(),
                           LButton(
@@ -315,15 +725,24 @@ Future<void> showPlayerToolsDialog(BuildContext context, LumareelController cont
                             label: '清除',
                             height: 30,
                             kind: LButtonKind.quiet,
-                            onTap: controller.loopAms == null ? null : () {
-                              controller.clearLoop();
-                              setState(() {});
-                            },
+                            onTap: controller.loopAms == null
+                                ? null
+                                : () {
+                                    controller.clearLoop();
+                                    setState(() {});
+                                  },
                           ),
                         ],
                       ),
                       const SizedBox(height: 5),
-                      const Text('A-B 循环优先于片头片尾自动跳过：播放到 B 点会回到 A 点，直到你点「清除」。', style: TextStyle(fontSize: 11, color: LColors.muted2, height: 1.45)),
+                      const Text(
+                        'A-B 循环优先于片头片尾自动跳过：播放到 B 点会回到 A 点，直到你点「清除」。',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: LColors.muted2,
+                          height: 1.45,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -362,22 +781,46 @@ class _TimeField extends StatelessWidget {
             decoration: InputDecoration(
               filled: true,
               fillColor: const Color(0xFF121417),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 5, vertical: 8),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(7), borderSide: const BorderSide(color: LColors.line)),
-              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(7), borderSide: const BorderSide(color: LColors.line)),
-              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(7), borderSide: BorderSide(color: LColors.lime.withValues(alpha: 0.5))),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 5,
+                vertical: 8,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(7),
+                borderSide: const BorderSide(color: LColors.line),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(7),
+                borderSide: const BorderSide(color: LColors.line),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(7),
+                borderSide: BorderSide(
+                  color: LColors.lime.withValues(alpha: 0.5),
+                ),
+              ),
             ),
           ),
         ),
         const SizedBox(width: 3),
-        MiniIconButton(icon: Icons.my_location_rounded, tooltip: '用当前播放时间填入', onTap: onPickCurrent, size: 26, iconSize: 13),
+        MiniIconButton(
+          icon: Icons.my_location_rounded,
+          tooltip: '用当前播放时间填入',
+          onTap: onPickCurrent,
+          size: 26,
+          iconSize: 13,
+        ),
       ],
     );
   }
 }
 
 class _ToggleChip extends StatelessWidget {
-  const _ToggleChip({required this.label, required this.value, required this.onChanged});
+  const _ToggleChip({
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
 
   final String label;
   final bool value;
@@ -395,14 +838,30 @@ class _ToggleChip extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: value ? LColors.lime.withValues(alpha: 0.22) : LColors.line),
+            border: Border.all(
+              color: value
+                  ? LColors.lime.withValues(alpha: 0.22)
+                  : LColors.line,
+            ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(value ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, size: 13, color: value ? LColors.lime : LColors.muted2),
+              Icon(
+                value
+                    ? Icons.check_circle_rounded
+                    : Icons.radio_button_unchecked_rounded,
+                size: 13,
+                color: value ? LColors.lime : LColors.muted2,
+              ),
               const SizedBox(width: 5),
-              Text(label, style: TextStyle(fontSize: 12, color: value ? LColors.lime : LColors.muted)),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: value ? LColors.lime : LColors.muted,
+                ),
+              ),
             ],
           ),
         ),
@@ -415,7 +874,11 @@ const Color _recCalm = Color(0xFFD8D1B8);
 const Color _recCoral = Color(0xFFDE958C);
 
 class _FormatChip extends StatelessWidget {
-  const _FormatChip({required this.label, required this.selected, required this.onTap});
+  const _FormatChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
 
   final String label;
   final bool selected;
@@ -435,11 +898,19 @@ class _FormatChip extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(7),
-            border: Border.all(color: selected ? LColors.lime.withValues(alpha: 0.22) : LColors.line),
+            border: Border.all(
+              color: selected
+                  ? LColors.lime.withValues(alpha: 0.22)
+                  : LColors.line,
+            ),
           ),
           child: Text(
             label,
-            style: TextStyle(fontSize: 11.5, fontWeight: selected ? FontWeight.w600 : FontWeight.w400, color: selected ? LColors.lime : LColors.muted),
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+              color: selected ? LColors.lime : LColors.muted,
+            ),
           ),
         ),
       ),
@@ -448,7 +919,11 @@ class _FormatChip extends StatelessWidget {
 }
 
 class _RecordActionButton extends StatelessWidget {
-  const _RecordActionButton({required this.recording, required this.busy, required this.onTap});
+  const _RecordActionButton({
+    required this.recording,
+    required this.busy,
+    required this.onTap,
+  });
 
   final bool recording;
   final bool busy;
@@ -473,17 +948,188 @@ class _RecordActionButton extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (busy)
-                const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2, color: _recCoral))
+                const SizedBox(
+                  width: 12,
+                  height: 12,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: _recCoral,
+                  ),
+                )
               else
-                Icon(recording ? Icons.stop_rounded : Icons.fiber_manual_record_rounded, size: 14, color: _recCoral),
+                Icon(
+                  recording
+                      ? Icons.stop_rounded
+                      : Icons.fiber_manual_record_rounded,
+                  size: 14,
+                  color: _recCoral,
+                ),
               const SizedBox(width: 6),
               Text(
                 busy ? '正在保存…' : (recording ? '停止并保存' : '开始录制'),
-                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: recording ? const Color(0xFFF6DAD5) : _recCoral),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: recording ? const Color(0xFFF6DAD5) : _recCoral,
+                ),
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+String _subtitlePositionLabel(double position) {
+  if (position <= 33) return '靠下';
+  if (position >= 66) return '靠上';
+  return '居中';
+}
+
+class _ToolSliderRow extends StatelessWidget {
+  const _ToolSliderRow({
+    required this.label,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.divisions,
+    required this.valueLabel,
+    required this.onChanged,
+    required this.onChangeEnd,
+  });
+
+  final String label;
+  final double value;
+  final double min;
+  final double max;
+  final int divisions;
+  final String valueLabel;
+  final ValueChanged<double> onChanged;
+  final ValueChanged<double> onChangeEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        SizedBox(
+          width: 38,
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 12, color: LColors.muted),
+          ),
+        ),
+        Expanded(
+          child: SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 3,
+              activeTrackColor: LColors.lime,
+              inactiveTrackColor: const Color(0x38FFFFFF),
+              thumbColor: LColors.lime,
+              overlayColor: LColors.lime.withValues(alpha: 0.12),
+              thumbShape: const RoundSliderThumbShape(
+                enabledThumbRadius: 6,
+                elevation: 0,
+                pressedElevation: 0,
+              ),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+              showValueIndicator: ShowValueIndicator.never,
+            ),
+            child: Slider(
+              value: value,
+              min: min,
+              max: max,
+              divisions: divisions,
+              onChanged: onChanged,
+              onChangeEnd: onChangeEnd,
+            ),
+          ),
+        ),
+        SizedBox(
+          width: 42,
+          child: Text(
+            valueLabel,
+            textAlign: TextAlign.right,
+            style: const TextStyle(
+              fontSize: 11.5,
+              color: LColors.muted,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MiniBookmarkRow extends StatelessWidget {
+  const _MiniBookmarkRow({
+    required this.bookmark,
+    required this.onJump,
+    required this.onDelete,
+  });
+
+  final Bookmark bookmark;
+  final VoidCallback onJump;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasNote = bookmark.note.trim().isNotEmpty;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.fromLTRB(7, 2, 2, 2),
+      decoration: BoxDecoration(
+        color: LColors.panelSoft,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: LColors.line),
+      ),
+      child: Row(
+        children: [
+          InkWell(
+            onTap: onJump,
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+              child: Text(
+                _fmtMs(bookmark.timeMs),
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFFE8E2D0),
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              hasNote ? bookmark.note : '未命名书签',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                color: hasNote ? LColors.text : LColors.muted2,
+              ),
+            ),
+          ),
+          MiniIconButton(
+            icon: Icons.play_arrow_rounded,
+            tooltip: '跳转到书签',
+            onTap: onJump,
+            size: 26,
+            iconSize: 16,
+            color: LColors.lime,
+          ),
+          MiniIconButton(
+            icon: Icons.close_rounded,
+            tooltip: '删除书签',
+            onTap: onDelete,
+            size: 26,
+            iconSize: 14,
+          ),
+        ],
       ),
     );
   }
