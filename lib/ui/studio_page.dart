@@ -9,6 +9,14 @@ import '../services/providers.dart';
 import '../theme.dart';
 import 'widgets.dart';
 
+// A calmer palette for the Studio tab: warm parchment for active work, muted
+// sage for success and soft coral for errors. Brand lime stays only on the
+// primary "开始生成字幕" action so the page no longer reads as all green.
+const Color _stCalm = Color(0xFFD8D1B8);
+const Color _stSage = Color(0xFFA2BCAA);
+const Color _stCoral = Color(0xFFDE958C);
+const Color _stGray = Color(0xFF8C958F);
+
 class StudioPage extends StatefulWidget {
   const StudioPage({super.key, required this.controller});
 
@@ -42,11 +50,11 @@ class _StudioPageState extends State<StudioPage> {
             children: [
               Row(
                 children: [
-                  const Icon(Icons.auto_awesome_rounded, size: 17, color: LColors.lime),
+                  const Icon(Icons.auto_awesome_rounded, size: 17, color: _stCalm),
                   const SizedBox(width: 7),
                   const Text('异步字幕工坊', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
                   const SizedBox(width: 8),
-                  const LTag(label: '本地优先', color: LColors.mint, dot: true),
+                  const LTag(label: '本地优先', color: LColors.muted, dot: true),
                   const Spacer(),
                   const Text('抽音 → 识别 → 翻译 → 导出', style: TextStyle(fontSize: 10, color: LColors.muted2)),
                 ],
@@ -112,8 +120,8 @@ class _StudioPageState extends State<StudioPage> {
                     runSpacing: 6,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      LTag(label: '语音识别：本地 Whisper ${ready ? '已就绪' : '未检测到'}', color: ready ? LColors.mint : LColors.amber, dot: true),
-                      LTag(label: '翻译：${cloudReady ? '云端 API 已配置' : '未配置云端 API'}', color: cloudReady ? LColors.mint : LColors.amber, dot: true),
+                      LTag(label: '语音识别：本地 Whisper ${ready ? '已就绪' : '未检测到'}', color: ready ? _stSage : LColors.amber, dot: true),
+                      LTag(label: '翻译：${cloudReady ? '云端 API 已配置' : '未配置云端 API'}', color: cloudReady ? _stSage : LColors.amber, dot: true),
                       const Text('本地识别需要 tools/whisper-cli.exe 与 ggml-*.bin；云端翻译读取 LUMAREEL_OPENAI_* 环境变量。', style: TextStyle(fontSize: 9.5, color: LColors.muted2)),
                     ],
                   );
@@ -131,11 +139,11 @@ class _StudioPageState extends State<StudioPage> {
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.queue_music_rounded, size: 17, color: LColors.lime),
+                    const Icon(Icons.queue_music_rounded, size: 17, color: _stCalm),
                     const SizedBox(width: 7),
                     const Text('字幕任务队列', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
                     const SizedBox(width: 8),
-                    LTag(label: c.subtitleTasks.isEmpty ? '暂无任务' : '${c.subtitleTasks.length} 个任务', color: c.subtitleTasks.isEmpty ? LColors.muted : LColors.mint, dot: c.subtitleTasks.isNotEmpty),
+                    LTag(label: c.subtitleTasks.isEmpty ? '暂无任务' : '${c.subtitleTasks.length} 个任务', color: c.subtitleTasks.isEmpty ? LColors.muted : _stSage, dot: c.subtitleTasks.isNotEmpty),
                     const Spacer(),
                     const Text('任务写入 SQLite · 重启可恢复', style: TextStyle(fontSize: 10, color: LColors.muted2)),
                   ],
@@ -216,7 +224,7 @@ class _TaskCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = task.isCompleted ? LColors.mint : task.isFailed ? LColors.danger : LColors.lime;
+    final color = task.isCompleted ? _stSage : task.isFailed ? _stCoral : task.isRunning ? _stCalm : _stGray;
     final statusLabel = switch (task.stage) {
       SubtitleStage.queued => '排队中',
       SubtitleStage.extracting => '抽音中',
@@ -249,7 +257,7 @@ class _TaskCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: LColors.panelSoft,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: task.isRunning ? LColors.lime.withValues(alpha: 0.22) : LColors.line),
+        border: Border.all(color: task.isRunning ? _stCalm.withValues(alpha: 0.18) : LColors.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -259,7 +267,7 @@ class _TaskCard extends StatelessWidget {
               Container(
                 width: 36,
                 height: 36,
-                decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(10), border: Border.all(color: color.withValues(alpha: 0.18))),
+                decoration: BoxDecoration(color: color.withValues(alpha: 0.07), borderRadius: BorderRadius.circular(10), border: Border.all(color: color.withValues(alpha: 0.14))),
                 child: Icon(task.isCompleted ? Icons.check_rounded : task.isFailed ? Icons.error_outline_rounded : Icons.auto_awesome_rounded, size: 18, color: color),
               ),
               const SizedBox(width: 10),
@@ -280,9 +288,9 @@ class _TaskCard extends StatelessWidget {
                 ),
               ),
               if (task.isFailed)
-                LButton(label: '重试', icon: Icons.refresh_rounded, height: 28, kind: LButtonKind.primary, onTap: () => controller.retrySubtitleTask(task.id)),
+                LButton(label: '重试', icon: Icons.refresh_rounded, height: 28, kind: LButtonKind.ghost, onTap: () => controller.retrySubtitleTask(task.id)),
               if (task.isCompleted)
-                LButton(label: '在播放器加载', icon: Icons.play_arrow_rounded, height: 28, kind: LButtonKind.primary, onTap: () => controller.loadSubtitleTask(task)),
+                LButton(label: '在播放器加载', icon: Icons.play_arrow_rounded, height: 28, kind: LButtonKind.ghost, onTap: () => controller.loadSubtitleTask(task)),
               if (!task.isRunning) ...[
                 const SizedBox(width: 4),
                 MiniIconButton(icon: Icons.delete_outline_rounded, tooltip: '移除记录', onTap: () => controller.removeSubtitleTask(task.id), size: 28, iconSize: 16),
@@ -293,7 +301,7 @@ class _TaskCard extends StatelessWidget {
           Row(
             children: [
               for (var i = 0; i < steps.length; i++) ...[
-                Icon(i < currentStep ? Icons.check_circle_rounded : i == currentStep && task.isRunning ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded, size: 13, color: i < currentStep || task.isCompleted ? LColors.mint : i == currentStep ? LColors.lime : LColors.muted2),
+                Icon(i < currentStep ? Icons.check_circle_rounded : i == currentStep && task.isRunning ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded, size: 13, color: i < currentStep || task.isCompleted ? _stSage : i == currentStep ? color : LColors.muted2),
                 const SizedBox(width: 4),
                 Text(steps[i], style: TextStyle(fontSize: 10, color: i <= currentStep || task.isCompleted ? LColors.muted : LColors.muted2)),
                 if (i < steps.length - 1) const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Icon(Icons.chevron_right_rounded, size: 12, color: LColors.muted2)),
@@ -314,7 +322,7 @@ class _TaskCard extends StatelessWidget {
           ),
           if (task.isFailed && task.error != null) ...[
             const SizedBox(height: 6),
-            SelectableText(task.error!, style: const TextStyle(fontSize: 10, color: LColors.danger, height: 1.45)),
+            SelectableText(task.error!, style: const TextStyle(fontSize: 10, color: _stCoral, height: 1.45)),
           ],
           if (task.isCompleted && task.originalPath != null) ...[
             const SizedBox(height: 5),

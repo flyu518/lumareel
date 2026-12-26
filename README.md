@@ -42,6 +42,7 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
   - 任务持久化到 SQLite；阶段进度（抽音/识别/翻译/导出）、失败原因、重试、移除、完成后在播放器加载
   - 自动把生成的字幕挂到对应媒体并立即显示
   - **真实本地识别已验证**：本机从源码构建 whisper.cpp（whisper-cli.exe + DLL）并从 hf-mirror 下载 `ggml-tiny.bin`；`--transcribe <video>` 通过 Studio 控制器真实识别并生成 `*.lumareel.srt`，写回媒体字幕路径
+  - 字幕工坊采用低饱和配色：进行中暖砂、完成鼠尾草绿、失败柔珊瑚、排队中性灰；仅主操作保留品牌青柠
 - [x] **第六阶段（播放工具）**
   - 播放页右下「工具」面板：截图当前帧、片头片尾设置、A-B 循环
   - 截图通过 ffmpeg 截取当前播放位置，PNG 保存到「文档 / Lumareel / Screenshots」
