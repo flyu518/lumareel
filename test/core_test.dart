@@ -747,6 +747,32 @@ void main() {
     expect(const AudioTrackOption(id: '2', label: '音轨 1').displayName, '音轨 1');
   });
 
+  group('cloud translation config', () {
+    test('normalizes base URL and model defaults', () {
+      expect(normalizeOpenAiBaseUrl(null), 'https://api.openai.com/v1');
+      expect(normalizeOpenAiBaseUrl('   '), 'https://api.openai.com/v1');
+      expect(
+        normalizeOpenAiBaseUrl(' https://example.com/v1/// '),
+        'https://example.com/v1',
+      );
+      expect(effectiveOpenAiModel(null), 'gpt-4o-mini');
+      expect(effectiveOpenAiModel('  '), 'gpt-4o-mini');
+      expect(effectiveOpenAiModel('  qwen-plus  '), 'qwen-plus');
+    });
+
+    test('provider requires a non-empty key before testing', () async {
+      final empty = OpenAiCompatibleTranslationProvider(
+        apiKey: '   ',
+        baseUrl: '',
+        model: '',
+      );
+      expect(empty.isAvailable, isFalse);
+      final result = await empty.testConnection();
+      expect(result.ok, isFalse);
+      expect(result.message, contains('API Key'));
+    });
+  });
+
   testWidgets('poster artwork renders without assets', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(

@@ -28,6 +28,7 @@ import 'models/subtitle_task.dart';
 import 'services/lumareel_database.dart';
 import 'services/providers.dart';
 import 'services/recording.dart';
+import 'services/secret_store.dart';
 import 'services/series_parser.dart';
 import 'services/subtitle_pipeline.dart';
 import 'services/subtitle_parser.dart';
@@ -112,6 +113,15 @@ class LumareelController extends ChangeNotifier with TrayListener {
   bool minimizeToTray = true;
   bool closeToTray = false;
   bool _trayReady = false;
+  static const _cloudKeyStorageKey = 'lumareel_openai_api_key';
+  final SecretStore _secretStore = const SecretStore();
+  String cloudBaseUrl = 'https://api.openai.com/v1';
+  String cloudModel = 'gpt-4o-mini';
+  String _cloudApiKey = '';
+  bool cloudKeyFromEnvironment = false;
+  bool cloudTesting = false;
+  String? cloudTestMessage;
+  bool? cloudTestOk;
   Timer? _sleepTimer;
   DateTime? sleepEndsAt;
   bool sleepAtEnd = false;
@@ -157,6 +167,18 @@ class LumareelController extends ChangeNotifier with TrayListener {
   bool get hasError => error != null && error!.isNotEmpty;
   bool get isRecordingActive => recording || recordingBusy;
   bool get trayReady => _trayReady;
+  bool get cloudTranslationReady => _cloudApiKey.trim().isNotEmpty;
+  String get cloudKeySourceLabel {
+    if (!cloudTranslationReady) return '未配置';
+    return cloudKeyFromEnvironment ? '来自环境变量' : '已安全保存';
+  }
+
+  OpenAiCompatibleTranslationProvider get cloudTranslator =>
+      OpenAiCompatibleTranslationProvider(
+        apiKey: _cloudApiKey.trim(),
+        baseUrl: cloudBaseUrl,
+        model: cloudModel,
+      );
   bool get sleepActive => _sleepTimer != null || sleepAtEnd;
   Duration? get sleepRemaining {
     final ends = sleepEndsAt;
@@ -268,6 +290,15 @@ class LumareelController extends ChangeNotifier with TrayListener {
             .clamp(0, 100)
             .toDouble();
     subtitleOutline = settings['subtitleOutline'] as bool? ?? true;
+    cloudBaseUrl = normalizeOpenAiBaseUrl(
+      (settings['cloudBaseUrl'] as String?) ??
+          Platform.environment['LUMAREEL_OPENAI_BASE_URL'],
+    );
+    cloudModel = effectiveOpenAiModel(
+      (settings['cloudModel'] as String?) ??
+          Platform.environment['LUMAREEL_OPENAI_MODEL'],
+    );
+    await _loadCloudApiKey();
 
     _bindStreams();
     try {
@@ -2134,6 +2165,84 @@ class LumareelController extends ChangeNotifier with TrayListener {
   }
 
   // ---------------------------------------------------------------------------
+  // Cloud translation configuration
+  // ---------------------------------------------------------------------------
+
+  Future<void> _loadCloudApiKey() async {
+    String stored = '';
+    try {
+      stored = (await _secretStore.read(_cloudKeyStorageKey))?.trim() ?? '';
+    } catch (_) {}
+    if (stored.isNotEmpty) {
+      _cloudApiKey = stored;
+      cloudKeyFromEnvironment = false;
+      return;
+    }
+    final envKey = (Platform.environment['LUMAREEL_OPENAI_API_KEY'] ?? '')
+        .trim();
+    _cloudApiKey = envKey;
+    cloudKeyFromEnvironment = envKey.isNotEmpty;
+  }
+
+  Future<void> saveCloudConfig({
+    required String apiKey,
+    required String baseUrl,
+    required String model,
+  }) async {
+    final trimmedKey = apiKey.trim();
+    if (trimmedKey.isNotEmpty) {
+      try {
+        await _secretStore.write(_cloudKeyStorageKey, trimmedKey);
+        _cloudApiKey = trimmedKey;
+        cloudKeyFromEnvironment = false;
+      } catch (exception) {
+        _setNotice('保存 API Key 失败：$exception');
+        return;
+      }
+    }
+    cloudBaseUrl = normalizeOpenAiBaseUrl(baseUrl);
+    cloudModel = effectiveOpenAiModel(model);
+    cloudTestOk = null;
+    cloudTestMessage = null;
+    await _saveSettings();
+    _notify();
+    _setNotice('云端翻译配置已保存');
+  }
+
+  Future<void> clearCloudApiKey() async {
+    try {
+      await _secretStore.delete(_cloudKeyStorageKey);
+    } catch (_) {}
+    final envKey = (Platform.environment['LUMAREEL_OPENAI_API_KEY'] ?? '')
+        .trim();
+    _cloudApiKey = envKey;
+    cloudKeyFromEnvironment = envKey.isNotEmpty;
+    cloudTestOk = null;
+    cloudTestMessage = null;
+    _notify();
+    _setNotice(envKey.isNotEmpty ? '已清除保存的密钥，当前使用环境变量' : '已清除云端 API 密钥');
+  }
+
+  Future<void> testCloudConnection() async {
+    if (cloudTesting) return;
+    if (!cloudTranslationReady) {
+      cloudTestOk = false;
+      cloudTestMessage = '请先填写并保存 API Key';
+      _notify();
+      return;
+    }
+    cloudTesting = true;
+    cloudTestOk = null;
+    cloudTestMessage = '正在测试连接…';
+    _notify();
+    final result = await cloudTranslator.testConnection();
+    cloudTesting = false;
+    cloudTestOk = result.ok;
+    cloudTestMessage = result.message;
+    _notify();
+  }
+
+  // ---------------------------------------------------------------------------
   // Subtitle studio (async pipeline)
   // ---------------------------------------------------------------------------
 
@@ -2185,11 +2294,11 @@ class LumareelController extends ChangeNotifier with TrayListener {
         );
       }
       final translator = task.useTranslation
-          ? OpenAiCompatibleTranslationProvider.fromEnvironment()
+          ? cloudTranslator
           : NoTranslationProvider();
       if (task.useTranslation && !translator.isAvailable) {
         throw const FormatException(
-          '未配置云端翻译 API 密钥。设置 LUMAREEL_OPENAI_API_KEY 后重试，或选择「仅识别原文」。',
+          '未配置云端翻译 API 密钥。请在 设置 → 云端翻译 中保存 API Key，或设置 LUMAREEL_OPENAI_API_KEY 环境变量后重试，或选择「仅识别原文」。',
         );
       }
 
@@ -2636,6 +2745,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
         'subtitleOutline': subtitleOutline,
         'minimizeToTray': minimizeToTray,
         'closeToTray': closeToTray,
+        'cloudBaseUrl': cloudBaseUrl,
+        'cloudModel': cloudModel,
       });
     } catch (_) {}
   }

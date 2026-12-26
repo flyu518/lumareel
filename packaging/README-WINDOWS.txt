@@ -1,9 +1,9 @@
-Lumareel 0.13.0 — Windows x64 便携版
+Lumareel 0.14.0 — Windows x64 便携版
 ====================================
 
 Lumareel 是一个本地优先的桌面视频播放器：本地/在线播放、字幕叠加与同目录字幕、
 媒体库、视频列表与剧集、yt-dlp 下载、异步字幕工坊、书签与字幕样式、截图、片段录制、
-悬停帧预览、片头片尾跳过、A-B 循环、系统托盘、睡眠定时、迷你置顶小窗、音轨切换、逐帧步进、剪贴板链接提示、极简全屏和设置中心。
+悬停帧预览、片头片尾跳过、A-B 循环、系统托盘、睡眠定时、迷你置顶小窗、音轨切换、逐帧步进、云端翻译配置、剪贴板链接提示、极简全屏和设置中心。
 
 启动
 ----
@@ -36,6 +36,7 @@ Lumareel 是一个本地优先的桌面视频播放器：本地/在线播放、�
 - 录制片段：文档\Lumareel\Recordings（MP4 保留音频，GIF 无音频；可烧录当前字幕）
 - 下载文件：下载\Lumareel
 - 托盘图标缓存：%APPDATA%\com.lumareel\lumareel\icons\tray_icon.png
+- 云端翻译 API Key（DPAPI 加密）：%APPDATA%\com.lumareel\lumareel\secrets\lumareel_openai_api_key.bin
 
 系统托盘
 --------
@@ -44,6 +45,13 @@ Lumareel 是一个本地优先的桌面视频播放器：本地/在线播放、�
 - 设置 → 窗口与托盘：
   - 最小化到托盘（默认开启）：点击最小化时隐藏窗口，进程继续运行；
   - 关闭时最小化到托盘（默认关闭）：点关闭按钮不退出，需从托盘菜单选择「退出 Lumareel」。
+
+云端翻译（可选）
+----------------
+- 设置 → 云端翻译：填写 OpenAI 兼容接口的 API Key、Base URL（默认 https://api.openai.com/v1）与模型（默认 gpt-4o-mini）。
+- API Key 使用 Windows DPAPI 按当前用户加密保存，不写入 SQLite；Base URL 与模型名保存在本地设置。
+- 点击「测试连接」会先保存当前输入，再发送一个最小 chat 请求验证地址、密钥与模型；失败时会显示具体原因。
+- 也支持环境变量：LUMAREEL_OPENAI_API_KEY / LUMAREEL_OPENAI_BASE_URL / LUMAREEL_OPENAI_MODEL；未保存密钥时自动回退。
 
 说明：录制功能是“当前播放视频流的片段录制”（从当前播放位置录到停止位置），不是桌面录屏。
 
@@ -64,7 +72,7 @@ Lumareel 是一个本地优先的桌面视频播放器：本地/在线播放、�
 ----------
 - 中性炭黑/深灰配色，品牌青柠只用于主操作与少量强调。
 - 内置 Noto Sans SC 字体（SIL Open Font License 1.1，见 OFL-NotoSansSC.txt）。
-- 版本信息：0.13.0+13。
+- 版本信息：0.14.0+14。
 
 许可证与安全提示
 ----------------

@@ -13,6 +13,7 @@ Lumareel 的应用源码目前未附带开源许可证（All rights reserved）�
 | SQLite / `sqlite3` Dart 包 | 本地数据库 | SQLite 为 Public Domain；`sqlite3` 包为 MIT。 |
 | window_manager / `nativeapi*` | 无边框窗口管理 | MIT。 |
 | tray_manager / `nativeapi*` | 系统托盘图标、菜单与最小化到托盘 | MIT。 |
+| `ffi` Dart 包 | Windows DPAPI 调用所需 FFI 内存/类型辅助 | BSD-3-Clause。 |
 | file_selector | 文件选择对话框 | BSD-3-Clause。 |
 | path_provider / path | 应用数据与路径工具 | BSD-3-Clause / BSD-3-Clause。 |
 | pasteboard | 剪贴板读取 | Apache License 2.0。 |

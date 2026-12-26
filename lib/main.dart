@@ -4,6 +4,7 @@
 // ignore_for_file: deprecated_member_use
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -12,6 +13,7 @@ import 'package:window_manager/legacy.dart' as wm;
 
 import 'app_controller.dart';
 import 'services/ytdlp_service.dart';
+import 'services/secret_store.dart';
 import 'theme.dart';
 import 'ui/app_shell.dart';
 
@@ -158,6 +160,9 @@ Future<void> main(List<String> args) async {
   }
   if (args.contains('--frame-smoke')) {
     unawaited(_runFrameSmoke(controller));
+  }
+  if (args.contains('--cloud-smoke')) {
+    unawaited(_runCloudSmoke(controller));
   }
 
   const options = wm.WindowOptions(
@@ -342,6 +347,88 @@ Future<void> _runFrameSmoke(LumareelController controller) async {
       .join('\n');
   try {
     await File('${Directory.systemTemp.path}/lumareel_frame_smoke.txt')
+        .writeAsString('$lines\n');
+  } catch (_) {}
+  await controller.quitFromTray();
+}
+
+Future<void> _runCloudSmoke(LumareelController controller) async {
+  await Future<void>.delayed(const Duration(seconds: 3));
+  final result = <String, Object?>{};
+  final secret = ['lumareel', 'smoke', 'key', 'not', 'real'].join('-');
+  const storageKey = 'lumareel_openai_api_key';
+  const storage = SecretStore();
+  final originalBase = controller.cloudBaseUrl;
+  final originalModel = controller.cloudModel;
+  String? originalStored;
+  try {
+    originalStored = await storage.read(storageKey);
+    await controller.saveCloudConfig(
+      apiKey: secret,
+      baseUrl: 'http://127.0.0.1:9/v1',
+      model: 'smoke-model',
+    );
+    result['readyAfterSave'] = controller.cloudTranslationReady;
+    result['sourceLabel'] = controller.cloudKeySourceLabel;
+    final stored = await storage.read(storageKey);
+    result['secretInSecureStorage'] = stored == secret;
+    try {
+      final secretFile = await storage.debugSecretFile(storageKey);
+      if (await secretFile.exists()) {
+        final raw = await secretFile.readAsBytes();
+        result['secretPlaintextInSecretFile'] = utf8
+            .decode(raw, allowMalformed: true)
+            .contains(secret);
+      } else {
+        result['secretPlaintextInSecretFile'] = false;
+      }
+    } catch (_) {
+      result['secretPlaintextInSecretFile'] = false;
+    }
+    final appData = Platform.environment['APPDATA'];
+    final dbPath = appData == null
+        ? ''
+        : '$appData\\com.lumareel\\lumareel\\lumareel.sqlite';
+    var dbText = '';
+    if (dbPath.isNotEmpty && File(dbPath).existsSync()) {
+      dbText = utf8.decode(
+        File(dbPath).readAsBytesSync(),
+        allowMalformed: true,
+      );
+    }
+    result['secretInDatabase'] = dbText.contains(secret);
+    await controller.testCloudConnection();
+    result['testOk'] = controller.cloudTestOk;
+    result['testMessage'] = controller.cloudTestMessage;
+    await controller.clearCloudApiKey();
+    final cleared = await storage.read(storageKey);
+    result['clearedFromStorage'] = cleared == null || cleared.isEmpty;
+    result['readyAfterClear'] = controller.cloudTranslationReady;
+  } catch (exception) {
+    result['error'] = exception.toString();
+  } finally {
+    try {
+      if (originalStored != null && originalStored.isNotEmpty) {
+        await controller.saveCloudConfig(
+          apiKey: originalStored,
+          baseUrl: originalBase,
+          model: originalModel,
+        );
+      } else {
+        await controller.saveCloudConfig(
+          apiKey: '',
+          baseUrl: originalBase,
+          model: originalModel,
+        );
+        await controller.clearCloudApiKey();
+      }
+    } catch (_) {}
+  }
+  final lines = result.entries
+      .map((entry) => '${entry.key}=${entry.value}')
+      .join('\n');
+  try {
+    await File('${Directory.systemTemp.path}/lumareel_cloud_smoke.txt')
         .writeAsString('$lines\n');
   } catch (_) {}
   await controller.quitFromTray();

@@ -22,27 +22,67 @@ class _SettingsPageState extends State<SettingsPage> {
   bool? _ffmpegReady;
   bool? _ytdlpReady;
   bool? _whisperReady;
-  bool? _cloudReady;
   String? _modelName;
+  late final TextEditingController _cloudKeyController;
+  late final TextEditingController _cloudBaseController;
+  late final TextEditingController _cloudModelController;
+  bool _obscureCloudKey = true;
 
   @override
   void initState() {
     super.initState();
+    final controller = widget.controller;
+    _cloudKeyController = TextEditingController();
+    _cloudBaseController = TextEditingController(text: controller.cloudBaseUrl);
+    _cloudModelController = TextEditingController(text: controller.cloudModel);
     _refreshTools();
+  }
+
+  @override
+  void dispose() {
+    _cloudKeyController.dispose();
+    _cloudBaseController.dispose();
+    _cloudModelController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveCloud() async {
+    await widget.controller.saveCloudConfig(
+      apiKey: _cloudKeyController.text,
+      baseUrl: _cloudBaseController.text,
+      model: _cloudModelController.text,
+    );
+    if (!mounted) return;
+    _cloudKeyController.clear();
+    _cloudBaseController.text = widget.controller.cloudBaseUrl;
+    _cloudModelController.text = widget.controller.cloudModel;
+    setState(() {});
+  }
+
+  Future<void> _testCloud() async {
+    await _saveCloud();
+    if (!mounted) return;
+    await widget.controller.testCloudConnection();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _clearCloud() async {
+    await widget.controller.clearCloudApiKey();
+    if (!mounted) return;
+    _cloudKeyController.clear();
+    setState(() {});
   }
 
   Future<void> _refreshTools() async {
     final ffmpeg = await YtDlpService.ffmpegPath();
     final ytdlp = await YtDlpService.executable();
     final whisper = await WhisperCppAsrProvider.discover();
-    final cloud = OpenAiCompatibleTranslationProvider.fromEnvironment();
     if (!mounted) return;
     setState(() {
       _ffmpegReady = ffmpeg != null;
       _ytdlpReady = ytdlp != null;
       _whisperReady = whisper != null;
       _modelName = whisper == null ? null : p.basename(whisper.modelPath);
-      _cloudReady = cloud.isAvailable;
     });
   }
 
@@ -220,10 +260,10 @@ class _SettingsPageState extends State<SettingsPage> {
                               ),
                               _ToolStatus(
                                 label: '云端翻译',
-                                detail: _cloudReady == true
-                                    ? '已配置 API Key'
-                                    : '未配置环境变量',
-                                ready: _cloudReady,
+                                detail: c.cloudTranslationReady
+                                    ? '${c.cloudModel} · ${c.cloudKeySourceLabel}'
+                                    : '配置 API Key 或环境变量',
+                                ready: c.cloudTranslationReady,
                               ),
                             ],
                           ),
@@ -277,6 +317,163 @@ class _SettingsPageState extends State<SettingsPage> {
               Expanded(
                 child: Column(
                   children: [
+                    LPanel(
+                      padding: const EdgeInsets.all(18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.cloud_outlined,
+                                size: 18,
+                                color: LColors.lime,
+                              ),
+                              const SizedBox(width: 8),
+                              const Text(
+                                '云端翻译',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              const LTag(
+                                label: 'OpenAI 兼容',
+                                color: LColors.muted,
+                              ),
+                              const Spacer(),
+                              LTag(
+                                label: c.cloudTranslationReady
+                                    ? '已配置 · ${c.cloudKeySourceLabel}'
+                                    : '未配置',
+                                color: c.cloudTranslationReady
+                                    ? LColors.mint
+                                    : LColors.amber,
+                                dot: true,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 7),
+                          const Text(
+                            '用于字幕工坊的整段翻译。API Key 保存在系统安全存储（Windows DPAPI / macOS Keychain），不写入 SQLite；未保存时回退到 LUMAREEL_OPENAI_API_KEY 环境变量。',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: LColors.muted2,
+                              height: 1.5,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _cloudKeyController,
+                            obscureText: _obscureCloudKey,
+                            style: const TextStyle(fontSize: 12.5),
+                            decoration:
+                                _cloudFieldDecoration(
+                                  c.cloudTranslationReady
+                                      ? 'API Key 已配置（${c.cloudKeySourceLabel}），留空保持不变'
+                                      : 'API Key（sk-...）',
+                                ).copyWith(
+                                  suffixIcon: IconButton(
+                                    icon: Icon(
+                                      _obscureCloudKey
+                                          ? Icons.visibility_outlined
+                                          : Icons.visibility_off_outlined,
+                                      size: 17,
+                                    ),
+                                    tooltip: _obscureCloudKey
+                                        ? '显示 API Key'
+                                        : '隐藏 API Key',
+                                    onPressed: () => setState(
+                                      () =>
+                                          _obscureCloudKey = !_obscureCloudKey,
+                                    ),
+                                  ),
+                                ),
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                flex: 3,
+                                child: TextField(
+                                  controller: _cloudBaseController,
+                                  style: const TextStyle(fontSize: 12.5),
+                                  decoration: _cloudFieldDecoration(
+                                    'Base URL，例如 https://api.openai.com/v1',
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                flex: 2,
+                                child: TextField(
+                                  controller: _cloudModelController,
+                                  style: const TextStyle(fontSize: 12.5),
+                                  decoration: _cloudFieldDecoration(
+                                    '模型，例如 gpt-4o-mini',
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 9),
+                          Row(
+                            children: [
+                              LButton(
+                                label: '保存配置',
+                                icon: Icons.save_outlined,
+                                height: 32,
+                                kind: LButtonKind.primary,
+                                onTap: _saveCloud,
+                              ),
+                              const SizedBox(width: 6),
+                              LButton(
+                                label: '测试连接',
+                                icon: Icons.wifi_tethering_rounded,
+                                height: 32,
+                                onTap: c.cloudTesting ? null : _testCloud,
+                              ),
+                              const SizedBox(width: 6),
+                              LButton(
+                                label: '清除密钥',
+                                icon: Icons.key_off_outlined,
+                                height: 32,
+                                kind: LButtonKind.quiet,
+                                onTap: c.cloudTranslationReady
+                                    ? _clearCloud
+                                    : null,
+                              ),
+                              const Spacer(),
+                              if (c.cloudTesting)
+                                const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: LColors.lime,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          if (c.cloudTestMessage != null) ...[
+                            const SizedBox(height: 7),
+                            Text(
+                              c.cloudTestMessage!,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: c.cloudTestOk == true
+                                    ? LColors.mint
+                                    : c.cloudTestOk == false
+                                    ? LColors.danger
+                                    : LColors.muted,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
                     LPanel(
                       padding: const EdgeInsets.all(18),
                       child: Column(
@@ -460,7 +657,10 @@ class _SettingsPageState extends State<SettingsPage> {
                             ],
                           ),
                           const SizedBox(height: 10),
-                          const _InfoLine(label: '版本', value: '0.13.0 · 音轨与逐帧'),
+                          const _InfoLine(
+                            label: '版本',
+                            value: '0.14.0 · 云端翻译配置',
+                          ),
                           const _InfoLine(
                             label: 'Flutter',
                             value: '3.50.4 / Dart 3.14.4',
@@ -483,7 +683,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           const SizedBox(height: 8),
                           const Text(
-                            '本地/在线播放、字幕工坊、书签与字幕样式、音轨切换与逐帧步进、媒体库、视频列表与剧集、下载、播放工具、剪贴板与快速打开、极简全屏、悬停帧预览、录制片段、系统托盘、睡眠定时与迷你置顶小窗均已接入。',
+                            '本地/在线播放、字幕工坊与云端翻译配置、书签与字幕样式、音轨切换与逐帧步进、媒体库、视频列表与剧集、下载、播放工具、剪贴板与快速打开、极简全屏、悬停帧预览、录制片段、系统托盘、睡眠定时与迷你置顶小窗均已接入。',
                             style: TextStyle(
                               fontSize: 12,
                               color: LColors.muted2,
@@ -699,6 +899,28 @@ class _KeyHint extends StatelessWidget {
     );
   }
 }
+
+InputDecoration _cloudFieldDecoration(String hint) => InputDecoration(
+  hintText: hint,
+  hintStyle: const TextStyle(fontSize: 12, color: LColors.muted2),
+  filled: true,
+  fillColor: const Color(0xFF121417),
+  isDense: true,
+  contentPadding: const EdgeInsets.symmetric(horizontal: 11, vertical: 11),
+  suffixIconConstraints: const BoxConstraints(minWidth: 34, minHeight: 32),
+  border: OutlineInputBorder(
+    borderRadius: BorderRadius.circular(9),
+    borderSide: const BorderSide(color: LColors.line),
+  ),
+  enabledBorder: OutlineInputBorder(
+    borderRadius: BorderRadius.circular(9),
+    borderSide: const BorderSide(color: LColors.line),
+  ),
+  focusedBorder: OutlineInputBorder(
+    borderRadius: BorderRadius.circular(9),
+    borderSide: BorderSide(color: LColors.lime.withValues(alpha: 0.5)),
+  ),
+);
 
 class _InfoLine extends StatelessWidget {
   const _InfoLine({required this.label, required this.value});
