@@ -32,6 +32,8 @@ class MediaItem {
 
   String get fileName => p.basename(path);
 
+  bool get isRemote => path.startsWith('http://') || path.startsWith('https://');
+
   double get progress {
     if (durationMs <= 0) return 0;
     return (lastPositionMs / durationMs).clamp(0.0, 1.0);

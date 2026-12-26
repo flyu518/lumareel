@@ -1,0 +1,339 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+class FormatOption {
+  const FormatOption({
+    required this.selector,
+    required this.label,
+    required this.ext,
+    this.height,
+    this.sizeBytes,
+    this.requiresFfmpeg = false,
+  });
+
+  final String selector;
+  final String label;
+  final String ext;
+  final int? height;
+  final int? sizeBytes;
+  final bool requiresFfmpeg;
+}
+
+class PlaylistEntry {
+  const PlaylistEntry({required this.title, required this.url, this.durationMs});
+
+  final String title;
+  final String url;
+  final int? durationMs;
+}
+
+class ResolvedInfo {
+  const ResolvedInfo({
+    required this.url,
+    required this.title,
+    required this.durationMs,
+    required this.uploader,
+    required this.isPlaylist,
+    required this.formats,
+    required this.entries,
+  });
+
+  final String url;
+  final String title;
+  final double? durationMs;
+  final String uploader;
+  final bool isPlaylist;
+  final List<FormatOption> formats;
+  final List<PlaylistEntry> entries;
+}
+
+class YtDlpException implements Exception {
+  const YtDlpException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+class YtDlpService {
+  YtDlpService._();
+
+  static String? _cachedExecutable;
+  static String? _cachedFfmpeg;
+
+  static Future<String?> executable({bool refresh = false}) async {
+    if (!refresh && _cachedExecutable != null) return _cachedExecutable;
+    final candidates = <String>[
+      if ((Platform.environment['LUMAREEL_YTDLP'] ?? '').isNotEmpty) Platform.environment['LUMAREEL_YTDLP']!,
+    ];
+    final tools = await appToolsDirectory();
+    final exeName = Platform.isWindows ? 'yt-dlp.exe' : 'yt-dlp';
+    candidates.add(p.join(tools.path, exeName));
+    if (!Platform.isWindows) candidates.add(p.join(tools.path, 'yt-dlp.exe'));
+    final appDir = p.dirname(Platform.resolvedExecutable);
+    candidates.add(p.join(appDir, exeName));
+    candidates.add(p.join(appDir, 'tools', exeName));
+    candidates.add(p.join(Directory.current.path, 'tools', exeName));
+
+    for (final candidate in candidates) {
+      if (candidate.isEmpty) continue;
+      if (await File(candidate).exists()) {
+        _cachedExecutable = candidate;
+        return candidate;
+      }
+    }
+    // Last resort: rely on PATH.
+    try {
+      final result = await Process.run(
+        Platform.isWindows ? 'yt-dlp.exe' : 'yt-dlp',
+        ['--version'],
+        runInShell: true,
+        stdoutEncoding: utf8,
+        stderrEncoding: utf8,
+      ).timeout(const Duration(seconds: 8));
+      if (result.exitCode == 0) {
+        _cachedExecutable = Platform.isWindows ? 'yt-dlp.exe' : 'yt-dlp';
+        return _cachedExecutable;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<String?> ffmpegPath() async {
+    if (_cachedFfmpeg != null) return _cachedFfmpeg;
+    final candidates = <String>[
+      if ((Platform.environment['LUMAREEL_FFMPEG'] ?? '').isNotEmpty) Platform.environment['LUMAREEL_FFMPEG']!,
+    ];
+    final tools = await appToolsDirectory();
+    candidates.add(p.join(tools.path, Platform.isWindows ? 'ffmpeg.exe' : 'ffmpeg'));
+    final appDir = p.dirname(Platform.resolvedExecutable);
+    candidates.add(p.join(appDir, Platform.isWindows ? 'ffmpeg.exe' : 'ffmpeg'));
+    for (final candidate in candidates) {
+      if (candidate.isNotEmpty && await File(candidate).exists()) {
+        _cachedFfmpeg = candidate;
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  static Future<Directory> appToolsDirectory() async {
+    final support = await getApplicationSupportDirectory();
+    final dir = Directory(p.join(support.path, 'tools'));
+    if (!await dir.exists()) await dir.create(recursive: true);
+    return dir;
+  }
+
+  static Future<Directory> downloadsDirectory() async {
+    Directory base;
+    try {
+      base = await getDownloadsDirectory() ?? await getApplicationSupportDirectory();
+    } catch (_) {
+      base = await getApplicationSupportDirectory();
+    }
+    final dir = Directory(p.join(base.path, 'Lumareel'));
+    if (!await dir.exists()) await dir.create(recursive: true);
+    return dir;
+  }
+
+  static Future<ResolvedInfo> resolve(String url) async {
+    final exe = await executable();
+    if (exe == null) {
+      throw const YtDlpException('未找到 yt-dlp。请把 yt-dlp.exe 放到应用数据目录的 tools 文件夹，或加入系统 PATH。');
+    }
+    final useShell = !exe.contains(Platform.pathSeparator) && !exe.contains('/');
+    final ProcessResult result;
+    try {
+      result = await Process.run(
+        exe,
+        ['--dump-single-json', '--skip-download', '--no-warnings', '--socket-timeout', '20', url],
+        runInShell: useShell,
+        stdoutEncoding: utf8,
+        stderrEncoding: utf8,
+      ).timeout(const Duration(seconds: 90));
+    } on TimeoutException {
+      throw const YtDlpException('解析超时。请检查网络或稍后重试。');
+    } on ProcessException catch (exception) {
+      throw YtDlpException('无法启动 yt-dlp：${exception.message}');
+    }
+    if (result.exitCode != 0) {
+      final message = (result.stderr as String).trim();
+      throw YtDlpException(_tail(message.isEmpty ? '解析失败，请检查链接与网络。' : message));
+    }
+    final stdout = result.stdout as String;
+    final start = stdout.indexOf('{');
+    final end = stdout.lastIndexOf('}');
+    if (start < 0 || end <= start) throw const YtDlpException('yt-dlp 返回了无法识别的数据。');
+    Map<String, dynamic> data;
+    try {
+      data = Map<String, dynamic>.from(jsonDecode(stdout.substring(start, end + 1)) as Map);
+    } catch (_) {
+      throw const YtDlpException('解析 yt-dlp 返回数据失败。');
+    }
+
+    final isPlaylist = data['_type'] == 'playlist' && data['entries'] is List;
+    if (isPlaylist) {
+      final entries = <PlaylistEntry>[];
+      for (final raw in (data['entries'] as List)) {
+        if (raw is! Map) continue;
+        final map = Map<String, dynamic>.from(raw);
+        final entryUrl = (map['url'] ?? map['webpage_url'] ?? '').toString();
+        if (entryUrl.isEmpty) continue;
+        final duration = _toDouble(map['duration']);
+        entries.add(PlaylistEntry(
+          title: (map['title'] ?? '未命名视频').toString(),
+          url: entryUrl,
+          durationMs: duration == null ? null : (duration * 1000).round(),
+        ));
+      }
+      return ResolvedInfo(
+        url: url,
+        title: (data['title'] ?? '视频列表').toString(),
+        durationMs: null,
+        uploader: (data['uploader'] ?? data['channel'] ?? '').toString(),
+        isPlaylist: true,
+        formats: const [],
+        entries: entries,
+      );
+    }
+
+    final hasFfmpeg = await ffmpegPath() != null;
+    final formats = buildFormats(data, hasFfmpeg: hasFfmpeg);
+    final duration = _toDouble(data['duration']);
+    return ResolvedInfo(
+      url: url,
+      title: (data['title'] ?? '未命名视频').toString(),
+      durationMs: duration == null ? null : duration * 1000,
+      uploader: (data['uploader'] ?? data['channel'] ?? '').toString(),
+      isPlaylist: false,
+      formats: formats,
+      entries: const [],
+    );
+  }
+
+  /// Builds the format options shown in the UI. Exposed for tests.
+  static List<FormatOption> buildFormats(Map<String, dynamic> data, {required bool hasFfmpeg}) {
+    final result = <FormatOption>[];
+    if (hasFfmpeg) {
+      result.add(const FormatOption(
+        selector: 'bestvideo*+bestaudio/best',
+        label: '最佳画质 · 自动选择（必要时合并音视频）',
+        ext: 'mp4',
+        requiresFfmpeg: true,
+      ));
+    } else {
+      result.add(const FormatOption(
+        selector: 'best[ext=mp4]/best',
+        label: '最佳可用 · 单文件',
+        ext: 'mp4',
+      ));
+    }
+
+    final rawFormats = (data['formats'] as List?)?.whereType<Map>().map((entry) => Map<String, dynamic>.from(entry)) ?? const <Map<String, dynamic>>[];
+    final progressive = <FormatOption>[];
+    final seen = <String>{};
+    const allowedExt = {'mp4', 'webm', 'mkv', 'mov', 'flv', 'ts'};
+    for (final format in rawFormats) {
+      final formatId = format['format_id']?.toString();
+      if (formatId == null || formatId.isEmpty) continue;
+      final vcodec = format['vcodec']?.toString() ?? '';
+      final acodec = format['acodec']?.toString() ?? '';
+      if (vcodec.isEmpty || vcodec == 'none') continue;
+      if (acodec.isEmpty || acodec == 'none') continue;
+      final ext = (format['ext']?.toString() ?? '').toLowerCase();
+      if (!allowedExt.contains(ext)) continue;
+      if (!seen.add(formatId)) continue;
+      final height = _toInt(format['height']);
+      final size = _toInt(format['filesize']) ?? _toInt(format['filesize_approx']);
+      final resolution = format['resolution']?.toString();
+      final note = format['format_note']?.toString();
+      final quality = height != null && height > 0
+          ? '${height}p'
+          : (resolution != null && resolution.isNotEmpty && resolution != 'audio only' ? resolution : (note ?? formatId));
+      final parts = <String>[quality, ext.toUpperCase(), '单文件'];
+      if (size != null && size > 0) parts.add(formatBytes(size));
+      progressive.add(FormatOption(
+        selector: formatId,
+        label: parts.join(' · '),
+        ext: ext,
+        height: height,
+        sizeBytes: size,
+      ));
+    }
+    progressive.sort((a, b) {
+      final height = (b.height ?? 0).compareTo(a.height ?? 0);
+      if (height != 0) return height;
+      return (b.sizeBytes ?? 0).compareTo(a.sizeBytes ?? 0);
+    });
+    result.addAll(progressive.take(10));
+    return result;
+  }
+
+  /// Parses a `--progress-template` line. Returns null for other output lines.
+  static Map<String, dynamic>? parseProgressLine(String line) {
+    var raw = line.trim();
+    if (raw.startsWith('download:')) raw = raw.substring('download:'.length);
+    if (!raw.contains('|')) return null;
+    final parts = raw.split('|');
+    if (parts.length < 5) return null;
+    final downloaded = _toInt(parts[0]);
+    final total = (_toInt(parts[1]) ?? 0) > 0 ? _toInt(parts[1]) : _toInt(parts[2]);
+    final speed = _toDouble(parts[3]);
+    final eta = _toInt(parts[4]);
+    double? percent;
+    if (parts.length >= 6) {
+      final raw = parts[5].replaceAll('%', '').trim();
+      percent = double.tryParse(raw);
+    }
+    final double computed;
+    if (percent != null && percent >= 0 && percent <= 100) {
+      computed = percent / 100;
+    } else if (downloaded != null && total != null && total > 0) {
+      computed = (downloaded / total).clamp(0.0, 1.0);
+    } else {
+      computed = 0;
+    }
+    return {
+      'downloaded': downloaded ?? 0,
+      'total': total ?? 0,
+      'speed': speed ?? 0.0,
+      'eta': eta,
+      'progress': computed,
+    };
+  }
+
+  static String formatBytes(num? bytes) {
+    if (bytes == null || bytes <= 0) return '未知大小';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    var value = bytes.toDouble();
+    var unit = 0;
+    while (value >= 1024 && unit < units.length - 1) {
+      value /= 1024;
+      unit++;
+    }
+    return '${value.toStringAsFixed(value >= 100 || unit == 0 ? 0 : 1)} ${units[unit]}';
+  }
+
+  static int? _toInt(dynamic value) {
+    if (value is int) return value;
+    if (value is num) return value.round();
+    if (value is String) return int.tryParse(value.trim());
+    return null;
+  }
+
+  static double? _toDouble(dynamic value) {
+    if (value is num) return value.toDouble();
+    if (value is String) return double.tryParse(value.trim());
+    return null;
+  }
+
+  static String _tail(String text) {
+    final normalized = text.replaceAll('\r\n', '\n').trim();
+    if (normalized.length <= 420) return normalized;
+    return '…${normalized.substring(normalized.length - 420)}';
+  }
+}

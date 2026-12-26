@@ -10,11 +10,13 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path/path.dart' as p;
 
 import 'models/collections.dart';
+import 'models/download_task.dart';
 import 'models/media_item.dart';
 import 'models/subtitle_cue.dart';
 import 'services/lumareel_database.dart';
 import 'services/series_parser.dart';
 import 'services/subtitle_parser.dart';
+import 'services/ytdlp_service.dart';
 
 enum AppSection { player, library, lists, downloads, studio, settings }
 
@@ -32,6 +34,7 @@ class LumareelController extends ChangeNotifier {
 
   List<VideoList> videoLists = [];
   List<Series> allSeries = [];
+  List<DownloadTask> downloadTasks = [];
 
   AppSection section = AppSection.player;
   MediaItem? current;
@@ -60,6 +63,10 @@ class LumareelController extends ChangeNotifier {
   int _pendingResumeMs = 0;
   DateTime _lastSavedAt = DateTime.fromMillisecondsSinceEpoch(0);
   Timer? _noticeTimer;
+
+  Process? _downloadProcess;
+  String? _activeDownloadId;
+  DateTime _lastDownloadPersist = DateTime.fromMillisecondsSinceEpoch(0);
 
   List<String>? _playQueue;
   int _queueIndex = 0;
@@ -166,6 +173,18 @@ class LumareelController extends ChangeNotifier {
 
     _autoGroupExistingSeries();
     _reloadCollections();
+
+    downloadTasks = _db.loadDownloadTasks();
+    for (final task in downloadTasks) {
+      if (task.status == DownloadStatus.downloading) {
+        // An interrupted download from a previous run becomes paused; the user
+        // can resume it with yt-dlp's partial-file support.
+        task.status = DownloadStatus.paused;
+        task.speedBytes = 0;
+        task.etaSeconds = null;
+        _db.upsertDownloadTask(task);
+      }
+    }
 
     final existing = _library.where((item) => File(item.path).existsSync()).toList()
       ..sort((a, b) => b.lastPlayedAt.compareTo(a.lastPlayedAt));
@@ -745,6 +764,341 @@ class LumareelController extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
+  // URL downloads (yt-dlp)
+  // ---------------------------------------------------------------------------
+
+  Future<void> enqueueDownload({
+    required String url,
+    required String title,
+    required String formatSelector,
+    required String formatLabel,
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final task = DownloadTask(
+      id: 'dl-$now',
+      url: url,
+      title: title.trim().isEmpty ? '未命名视频' : title.trim(),
+      formatSelector: formatSelector,
+      formatLabel: formatLabel,
+      createdAt: now,
+      updatedAt: now,
+    );
+    downloadTasks.insert(0, task);
+    _db.upsertDownloadTask(task);
+    _setNotice('已加入下载队列：${task.title}');
+    unawaited(_scheduleDownloads());
+  }
+
+  Future<void> _scheduleDownloads() async {
+    if (_downloadProcess != null) return;
+    DownloadTask? next;
+    for (final task in downloadTasks) {
+      if (task.status == DownloadStatus.queued) {
+        if (next == null || task.createdAt < next.createdAt) next = task;
+      }
+    }
+    if (next != null) await _startDownload(next);
+  }
+
+  Future<void> _startDownload(DownloadTask task) async {
+    final executable = await YtDlpService.executable();
+    if (executable == null) {
+      task.status = DownloadStatus.failed;
+      task.error = '未找到 yt-dlp，请把 yt-dlp.exe 放到应用数据目录的 tools 文件夹。';
+      task.speedBytes = 0;
+      task.etaSeconds = null;
+      task.updatedAt = DateTime.now().millisecondsSinceEpoch;
+      _db.upsertDownloadTask(task);
+      _notify();
+      _setNotice('无法开始下载：未找到 yt-dlp');
+      unawaited(_scheduleDownloads());
+      return;
+    }
+
+    final ffmpeg = await YtDlpService.ffmpegPath();
+    final outDir = await YtDlpService.downloadsDirectory();
+    final template = p.join(outDir.path, '%(title).100s [%(id)s].%(ext)s');
+
+    task.status = DownloadStatus.downloading;
+    task.error = null;
+    task.speedBytes = 0;
+    task.etaSeconds = null;
+    task.updatedAt = DateTime.now().millisecondsSinceEpoch;
+    _db.upsertDownloadTask(task);
+    _notify();
+
+    final args = <String>[
+      '--no-playlist',
+      '--no-warnings',
+      '--newline',
+      '--continue',
+      '--progress',
+      '--progress-template',
+      'download:%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress._percent_str)s',
+      '--print',
+      'after_move:__LUMAREEL_FILE__:%(filepath)s',
+      '-f',
+      task.formatSelector,
+      '-o',
+      template,
+      if (ffmpeg != null) ...['--ffmpeg-location', ffmpeg],
+      task.url,
+    ];
+
+    String? outputPath;
+    final stderrTail = StringBuffer();
+    final stdoutDone = Completer<void>();
+    final stderrDone = Completer<void>();
+    late final Process process;
+
+    try {
+      process = await Process.start(
+        executable,
+        args,
+        workingDirectory: outDir.path,
+        environment: {
+          ...Platform.environment,
+          if (ffmpeg != null)
+            'PATH': '${p.dirname(ffmpeg)}${Platform.isWindows ? ';' : ':'}${Platform.environment['PATH'] ?? ''}',
+        },
+      );
+    } catch (exception) {
+      task.status = DownloadStatus.failed;
+      task.error = '无法启动 yt-dlp：$exception';
+      task.updatedAt = DateTime.now().millisecondsSinceEpoch;
+      _db.upsertDownloadTask(task);
+      _notify();
+      unawaited(_scheduleDownloads());
+      return;
+    }
+
+    _downloadProcess = process;
+    _activeDownloadId = task.id;
+    bool isCurrent() => identical(_downloadProcess, process);
+
+    process.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
+      if (!isCurrent()) return;
+      final trimmed = line.trim();
+      if (trimmed.startsWith('__LUMAREEL_FILE__:')) {
+        outputPath = trimmed.substring('__LUMAREEL_FILE__:'.length).trim();
+        return;
+      }
+      final progress = YtDlpService.parseProgressLine(trimmed);
+      if (progress == null) return;
+      task.downloadedBytes = progress['downloaded'] as int;
+      task.totalBytes = progress['total'] as int;
+      task.speedBytes = progress['speed'] as double;
+      task.etaSeconds = progress['eta'] as int?;
+      task.progress = (progress['progress'] as double).clamp(0.0, 1.0);
+      task.updatedAt = DateTime.now().millisecondsSinceEpoch;
+      final now = DateTime.now();
+      if (now.difference(_lastDownloadPersist).inMilliseconds > 550) {
+        _lastDownloadPersist = now;
+        _db.upsertDownloadTask(task);
+      }
+      _notify();
+    }, onDone: () {
+      if (!stdoutDone.isCompleted) stdoutDone.complete();
+    }, onError: (_) {
+      if (!stdoutDone.isCompleted) stdoutDone.complete();
+    });
+
+    process.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
+      if (!isCurrent()) return;
+      stderrTail.write('$line\n');
+      if (stderrTail.length > 1200) {
+        final text = stderrTail.toString();
+        stderrTail
+          ..clear()
+          ..write(text.substring(text.length - 1200));
+      }
+    }, onDone: () {
+      if (!stderrDone.isCompleted) stderrDone.complete();
+    }, onError: (_) {
+      if (!stderrDone.isCompleted) stderrDone.complete();
+    });
+
+    unawaited(() async {
+      final exitCode = await process.exitCode;
+      await Future.wait([
+        stdoutDone.future,
+        stderrDone.future,
+      ]).timeout(const Duration(seconds: 2), onTimeout: () => const []);
+      if (!isCurrent()) return;
+      _downloadProcess = null;
+      _activeDownloadId = null;
+      task.speedBytes = 0;
+      task.etaSeconds = null;
+      task.updatedAt = DateTime.now().millisecondsSinceEpoch;
+
+      if (task.status == DownloadStatus.canceled) {
+        downloadTasks.removeWhere((entry) => entry.id == task.id);
+        _db.deleteDownloadTask(task.id);
+        _notify();
+        _setNotice('已取消下载');
+        unawaited(_scheduleDownloads());
+        return;
+      }
+      if (task.status == DownloadStatus.paused || task.status == DownloadStatus.queued) {
+        _db.upsertDownloadTask(task);
+        _notify();
+        unawaited(_scheduleDownloads());
+        return;
+      }
+      if (exitCode == 0) {
+        task.progress = 1;
+        task.status = DownloadStatus.completed;
+        task.error = null;
+        task.outputPath = outputPath ?? _newestDownloadedFile(outDir, task.createdAt);
+        _db.upsertDownloadTask(task);
+        final path = task.outputPath;
+        if (path != null && await File(path).exists()) {
+          if (mediaAtPath(path) == null) {
+            final media = MediaItem(path: path, title: task.title, addedAt: task.createdAt);
+            _library.insert(0, media);
+            _tryAssignSeries(media);
+            _db.upsertMedia(media);
+            _reloadCollections();
+          }
+          _setNotice('下载完成：${task.title}');
+        } else {
+          task.status = DownloadStatus.failed;
+          task.error = '下载结束但未找到输出文件。';
+          _db.upsertDownloadTask(task);
+          _setNotice('下载完成但未找到文件：${task.title}');
+        }
+      } else {
+        task.status = DownloadStatus.failed;
+        final detail = stderrTail.toString().trim();
+        task.error = detail.isEmpty ? 'yt-dlp 退出码 $exitCode' : _tailText(detail);
+        _db.upsertDownloadTask(task);
+        _setNotice('下载失败：${task.title}');
+      }
+      _notify();
+      unawaited(_scheduleDownloads());
+    }());
+  }
+
+  String? _newestDownloadedFile(Directory dir, int sinceMs) {
+    try {
+      final files = dir.listSync().whereType<File>().where((file) {
+        final name = p.basename(file.path).toLowerCase();
+        if (name.endsWith('.part') || name.endsWith('.ytdl')) return false;
+        return file.statSync().modified.millisecondsSinceEpoch >= sinceMs - 5000;
+      }).toList()
+        ..sort((a, b) => b.statSync().modified.compareTo(a.statSync().modified));
+      return files.isEmpty ? null : files.first.path;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _tailText(String text) {
+    final value = text.trim();
+    if (value.length <= 360) return value;
+    return '…${value.substring(value.length - 360)}';
+  }
+
+  DownloadTask? _taskById(String id) {
+    for (final task in downloadTasks) {
+      if (task.id == id) return task;
+    }
+    return null;
+  }
+
+  Future<void> pauseDownload(String id) async {
+    final task = _taskById(id);
+    if (task == null) return;
+    if (task.status == DownloadStatus.downloading && _activeDownloadId == id) {
+      task.status = DownloadStatus.paused;
+      task.speedBytes = 0;
+      task.etaSeconds = null;
+      task.updatedAt = DateTime.now().millisecondsSinceEpoch;
+      _db.upsertDownloadTask(task);
+      _downloadProcess?.kill();
+      _notify();
+      _setNotice('已暂停下载：${task.title}');
+    }
+  }
+
+  Future<void> resumeDownload(String id) async {
+    final task = _taskById(id);
+    if (task == null) return;
+    if (task.status != DownloadStatus.paused && task.status != DownloadStatus.failed) return;
+    task.status = DownloadStatus.queued;
+    task.error = null;
+    task.speedBytes = 0;
+    task.etaSeconds = null;
+    task.updatedAt = DateTime.now().millisecondsSinceEpoch;
+    _db.upsertDownloadTask(task);
+    _notify();
+    unawaited(_scheduleDownloads());
+  }
+
+  Future<void> cancelDownload(String id) async {
+    final task = _taskById(id);
+    if (task == null) return;
+    if (task.status == DownloadStatus.downloading && _activeDownloadId == id) {
+      task.status = DownloadStatus.canceled;
+      task.updatedAt = DateTime.now().millisecondsSinceEpoch;
+      _downloadProcess?.kill();
+      _notify();
+      return;
+    }
+    downloadTasks.removeWhere((entry) => entry.id == id);
+    _db.deleteDownloadTask(id);
+    _notify();
+    _setNotice('已移除下载任务');
+    unawaited(_scheduleDownloads());
+  }
+
+  Future<void> clearCompletedDownloads() async {
+    final before = downloadTasks.length;
+    downloadTasks.removeWhere((task) => task.status == DownloadStatus.completed);
+    _db.clearCompletedDownloads();
+    _notify();
+    _setNotice(before == downloadTasks.length ? '没有已完成的下载' : '已清空已完成记录（文件仍保留）');
+  }
+
+  Future<void> playDownloaded(DownloadTask task) async {
+    final path = task.outputPath;
+    if (path == null || !await File(path).exists()) {
+      _setNotice('下载文件不存在：${task.title}');
+      return;
+    }
+    await openPath(path, autoplay: true);
+  }
+
+  Future<void> openDownloadsFolder() async {
+    try {
+      final dir = await YtDlpService.downloadsDirectory();
+      if (Platform.isWindows) {
+        await Process.start('explorer.exe', [dir.path]);
+      } else if (Platform.isMacOS) {
+        await Process.start('open', [dir.path]);
+      } else {
+        await Process.start('xdg-open', [dir.path]);
+      }
+    } catch (exception) {
+      _setNotice('无法打开下载文件夹：$exception');
+    }
+  }
+
+  /// Called before the window closes: pause the active worker and flush state.
+  Future<void> shutdown() async {
+    final active = _taskById(_activeDownloadId ?? '');
+    if (active != null && active.status == DownloadStatus.downloading) {
+      active.status = DownloadStatus.paused;
+      active.speedBytes = 0;
+      active.etaSeconds = null;
+      active.updatedAt = DateTime.now().millisecondsSinceEpoch;
+      _db.upsertDownloadTask(active);
+      _downloadProcess?.kill();
+    }
+    await flush();
+  }
+
+  // ---------------------------------------------------------------------------
   // Persistence helpers
   // ---------------------------------------------------------------------------
 
@@ -807,6 +1161,7 @@ class LumareelController extends ChangeNotifier {
     _completedSub?.cancel();
     _bufferingSub?.cancel();
     _errorSub?.cancel();
+    _downloadProcess?.kill();
     unawaited(player.dispose());
     _db.close();
     super.dispose();

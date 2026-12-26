@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import '../models/collections.dart';
+import '../models/download_task.dart';
 import '../models/media_item.dart';
 
 /// Local SQLite store for Lumareel.
@@ -95,8 +96,27 @@ class LumareelDatabase {
         value TEXT NOT NULL
       );
     ''');
+    db.execute('''
+      CREATE TABLE IF NOT EXISTS download_tasks (
+        id TEXT PRIMARY KEY,
+        url TEXT NOT NULL,
+        title TEXT NOT NULL,
+        format_selector TEXT NOT NULL,
+        format_label TEXT NOT NULL,
+        output_path TEXT,
+        error TEXT,
+        downloaded_bytes INTEGER NOT NULL DEFAULT 0,
+        total_bytes INTEGER NOT NULL DEFAULT 0,
+        speed REAL NOT NULL DEFAULT 0,
+        eta INTEGER,
+        progress REAL NOT NULL DEFAULT 0,
+        status TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+    ''');
     db.execute('CREATE INDEX IF NOT EXISTS idx_media_series ON media(series_id);');
-    db.execute('PRAGMA user_version = 2;');
+    db.execute('PRAGMA user_version = 3;');
   }
 
   // ---------------------------------------------------------------------------
@@ -292,6 +312,83 @@ class LumareelDatabase {
       db.execute('ROLLBACK;');
       rethrow;
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Settings
+  // ---------------------------------------------------------------------------
+
+  // ---------------------------------------------------------------------------
+  // Download tasks
+  // ---------------------------------------------------------------------------
+
+  List<DownloadTask> loadDownloadTasks() {
+    final rows = _database.select('SELECT * FROM download_tasks ORDER BY created_at DESC;');
+    return rows.map((row) {
+      return DownloadTask.fromMap({
+        'id': row['id'],
+        'url': row['url'],
+        'title': row['title'],
+        'format_selector': row['format_selector'],
+        'format_label': row['format_label'],
+        'output_path': row['output_path'],
+        'error': row['error'],
+        'downloaded_bytes': row['downloaded_bytes'],
+        'total_bytes': row['total_bytes'],
+        'speed': row['speed'],
+        'eta': row['eta'],
+        'progress': row['progress'],
+        'status': row['status'],
+        'created_at': row['created_at'],
+        'updated_at': row['updated_at'],
+      });
+    }).toList();
+  }
+
+  void upsertDownloadTask(DownloadTask task) {
+    final data = task.toMap();
+    _database.execute('''
+      INSERT INTO download_tasks (id, url, title, format_selector, format_label, output_path, error, downloaded_bytes, total_bytes, speed, eta, progress, status, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        url = excluded.url,
+        title = excluded.title,
+        format_selector = excluded.format_selector,
+        format_label = excluded.format_label,
+        output_path = excluded.output_path,
+        error = excluded.error,
+        downloaded_bytes = excluded.downloaded_bytes,
+        total_bytes = excluded.total_bytes,
+        speed = excluded.speed,
+        eta = excluded.eta,
+        progress = excluded.progress,
+        status = excluded.status,
+        updated_at = excluded.updated_at;
+    ''', [
+      data['id'],
+      data['url'],
+      data['title'],
+      data['format_selector'],
+      data['format_label'],
+      data['output_path'],
+      data['error'],
+      data['downloaded_bytes'],
+      data['total_bytes'],
+      data['speed'],
+      data['eta'],
+      data['progress'],
+      data['status'],
+      data['created_at'],
+      data['updated_at'],
+    ]);
+  }
+
+  void deleteDownloadTask(String id) {
+    _database.execute('DELETE FROM download_tasks WHERE id = ?;', [id]);
+  }
+
+  void clearCompletedDownloads() {
+    _database.execute("DELETE FROM download_tasks WHERE status = 'completed';");
   }
 
   // ---------------------------------------------------------------------------

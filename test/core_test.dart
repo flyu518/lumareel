@@ -5,10 +5,12 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumareel/models/collections.dart';
+import 'package:lumareel/models/download_task.dart';
 import 'package:lumareel/models/media_item.dart';
 import 'package:lumareel/services/lumareel_database.dart';
 import 'package:lumareel/services/series_parser.dart';
 import 'package:lumareel/services/subtitle_parser.dart';
+import 'package:lumareel/services/ytdlp_service.dart';
 import 'package:lumareel/ui/widgets.dart';
 
 void main() {
@@ -143,6 +145,84 @@ void main() {
       expect(settings['autoNext'], false);
       fileDb.close();
       await temp.delete(recursive: true);
+    });
+
+    test('stores download tasks and clears only completed ones', () {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final running = DownloadTask(
+        id: 'dl-1',
+        url: 'https://example.com/video',
+        title: '测试视频',
+        formatSelector: 'best',
+        formatLabel: '最佳可用 · 单文件',
+        progress: 0.42,
+        downloadedBytes: 1024,
+        totalBytes: 2048,
+        status: DownloadStatus.downloading,
+        createdAt: now,
+        updatedAt: now,
+      );
+      final done = DownloadTask(
+        id: 'dl-2',
+        url: 'https://example.com/done',
+        title: '已完成',
+        formatSelector: 'best',
+        formatLabel: '最佳可用 · 单文件',
+        outputPath: r'D:\downloads\done.mp4',
+        progress: 1,
+        status: DownloadStatus.completed,
+        createdAt: now - 10,
+        updatedAt: now,
+      );
+      db.upsertDownloadTask(running);
+      db.upsertDownloadTask(done);
+
+      var tasks = db.loadDownloadTasks();
+      expect(tasks, hasLength(2));
+      expect(tasks.firstWhere((task) => task.id == 'dl-1').progress, 0.42);
+      expect(tasks.firstWhere((task) => task.id == 'dl-2').outputPath, r'D:\downloads\done.mp4');
+
+      db.clearCompletedDownloads();
+      tasks = db.loadDownloadTasks();
+      expect(tasks.map((task) => task.id), ['dl-1']);
+    });
+  });
+
+  group('yt-dlp helpers', () {
+    test('builds best + progressive format choices without video-only formats', () {
+      final options = YtDlpService.buildFormats({
+        'formats': [
+          {'format_id': '137', 'ext': 'mp4', 'height': 1080, 'vcodec': 'avc1', 'acodec': 'none', 'filesize': 50000000},
+          {'format_id': '22', 'ext': 'mp4', 'height': 720, 'vcodec': 'avc1', 'acodec': 'mp4a', 'filesize': 20000000},
+          {'format_id': '18', 'ext': 'mp4', 'height': 360, 'vcodec': 'avc1', 'acodec': 'mp4a', 'filesize': 5000000},
+          {'format_id': '251', 'ext': 'webm', 'height': null, 'vcodec': 'none', 'acodec': 'opus'},
+        ],
+      }, hasFfmpeg: true);
+
+      expect(options.first.selector, 'bestvideo*+bestaudio/best');
+      expect(options.where((option) => option.selector == '137'), isEmpty);
+      expect(options.where((option) => option.selector == '251'), isEmpty);
+      expect(options.skip(1).map((option) => option.height), [720, 360]);
+      expect(options[1].label, contains('720p'));
+      expect(options[1].label, contains('MP4'));
+    });
+
+    test('falls back to single-file best when ffmpeg is missing', () {
+      final options = YtDlpService.buildFormats({'formats': const []}, hasFfmpeg: false);
+      expect(options.single.selector, 'best[ext=mp4]/best');
+    });
+
+    test('parses progress template output', () {
+      final parsed = YtDlpService.parseProgressLine('download:1048576|2097152|NA|524288|4| 50.0%');
+      expect(parsed, isNotNull);
+      expect(parsed!['downloaded'], 1048576);
+      expect(parsed['total'], 2097152);
+      expect(parsed['speed'], 524288.0);
+      expect(parsed['eta'], 4);
+      expect(parsed['progress'], closeTo(0.5, 0.001));
+      final raw = YtDlpService.parseProgressLine('1024|2048|NA|512|4| 50.0%');
+      expect(raw!['progress'], closeTo(0.5, 0.001));
+      expect(YtDlpService.parseProgressLine('[download] Destination: test.mp4'), isNull);
     });
   });
 

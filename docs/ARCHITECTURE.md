@@ -8,16 +8,18 @@
 main.dart                入口：绑定初始化、media_kit、window_manager、命令行打开文件
 app_controller.dart      唯一状态源：播放、进度、字幕、媒体库、设置、持久化
 theme.dart               设计 token 与全局主题
-models/                  MediaItem（本地媒体条目）、SubtitleCue（字幕 cue）
+  models/                  MediaItem、SubtitleCue、VideoList/Series、DownloadTask
   services/
   subtitle_parser.dart   SRT 解析、同目录字幕发现
   series_parser.dart     S01E01 / 第3集 / EP03 剧集文件名识别
   lumareel_database.dart SQLite 持久化（媒体、设置、视频列表、剧集）
+  ytdlp_service.dart     yt-dlp 定位、解析、格式构建、进度行解析、工具/下载目录
 ui/
   app_shell.dart         标题栏、侧边栏、页头、页面路由
   player_page.dart       播放舞台、字幕叠加、控制条、字幕列表、文件信息
   library_page.dart      媒体库卡片与空状态
   lists_page.dart        视频列表 / 剧集页
+  downloads_page.dart    链接解析、格式选择、下载队列
   dialogs.dart           新建列表、加入列表、剧集抽屉、列表详情
   roadmap_pages.dart     后续功能路线图与设置页
   widgets.dart           按钮、标签、海报绘制等基础组件
@@ -32,6 +34,8 @@ ui/
 - 位置每 3 秒写入一次；暂停、切视频、关闭窗口时也会刷新；启动时自动打开最近视频并停在原位置（不自动播放）。
 - 数据写入 `getApplicationSupportDirectory()` 下的 `lumareel.sqlite`（Windows 为 `%APPDATA%\com.lumareel\lumareel\lumareel.sqlite`）。
 - 自动连播由控制器内的播放队列驱动：从剧集抽屉、剧集页或视频列表播放时建立队列；普通打开带剧集标记的文件时自动以该剧集为队列。
+- 下载由控制器协调：`enqueueDownload()` 写入 SQLite 队列；同一时刻只运行一个 yt-dlp 子进程；解析 `--progress-template` 更新进度；完成后把输出文件加入媒体库。暂停通过结束进程实现，继续时利用 yt-dlp 的 `--continue` 断点续传。
+- 解析/下载依赖的 `yt-dlp.exe`、`ffmpeg.exe`、`ffprobe.exe` 放在应用数据目录 `tools/`（Windows 为 `%APPDATA%\com.lumareel\lumareel\tools\`），不进入仓库；可用 `tool/fetch_tools.ps1` 重新获取。
 
 ## 2. 能力提供方（Provider）与可选组件包（Pack）
 
@@ -108,7 +112,7 @@ abstract class TranslationProvider {
 
 ## 3. 下一阶段需要改动的点
 
-- 数据库已包含 `media`、`series`、`video_lists`、`video_list_items`、`app_settings`；下一阶段新增 `download_tasks`、`subtitle_tasks`、`providers`。
+- 数据库已包含 `media`、`series`、`video_lists`、`video_list_items`、`download_tasks`、`app_settings`；下一阶段新增 `subtitle_tasks`、`providers`。
 - 新增 `PlaybackSession`（或将播放逻辑从 `LumareelController` 拆分）：A-B 循环、片头片尾、自动连播、片尾行为与录制状态统一进入状态机。
 - 媒体库增加：加入视频列表选择器、剧集抽屉、列表详情与排序。
 - 建立 `ProviderRegistry` 与 `PackManager`，优先用 manifest 安装本地模型/运行时，而非捆绑进基础安装包。
@@ -119,4 +123,5 @@ abstract class TranslationProvider {
 - Windows 无边框窗口使用 `window_manager` 的兼容 API（`legacy.dart`），因为它能稳定处理拖拽 / 最大化；后续可迁移到 nativeapi 新接口。
 - 首次构建在 CMake 3.30 + Flutter 3.50 组合下可能把安装前缀默认成 `C:/Program Files/<app>`，已在 `windows/CMakeLists.txt` 里增加兜底修复。
 - media_kit 首次构建会下载 libmpv 与 ANGLE：网络不稳定时 CMake 里的 `file(DOWNLOAD)` 没有重试；如失败可手动把 `ANGLE.7z` / `mpv-dev-*.7z` 放到 `build/windows/x64/` 并校验 MD5。
-- 当前没有后台下载线程/任务队列；播放状态仅在应用运行时保存。后续会加入窗口关闭拦截与写入队列，保证退出时一定落盘。
+- 下载队列为单 worker 顺序执行；退出时会暂停活动任务；播放位置每 3 秒及暂停时写入 SQLite。后续会加入窗口关闭拦截，保证所有退出路径都完成写入。
+- 下载任务为 SQLite 持久队列，单 worker 顺序处理；在线播放直链与 URL 视频列表确认加入尚未接入。yt-dlp 与 ffmpeg 下载失败时会在任务卡片显示 stderr 摘要。

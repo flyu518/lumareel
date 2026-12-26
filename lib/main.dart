@@ -11,6 +11,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:window_manager/legacy.dart' as wm;
 
 import 'app_controller.dart';
+import 'services/ytdlp_service.dart';
 import 'theme.dart';
 import 'ui/app_shell.dart';
 
@@ -26,6 +27,29 @@ Future<void> main(List<String> args) async {
   final input = args.where((arg) => !arg.startsWith('-')).where((arg) => File(arg).existsSync()).toList();
   if (input.isNotEmpty) {
     await controller.openPath(input.first, autoplay: true);
+  }
+
+  // Automation / smoke-test friendly: `lumareel.exe --download <url>` resolves
+  // the URL and enqueues its best format, without needing to operate the UI.
+  final downloadIndex = args.indexOf('--download');
+  if (downloadIndex >= 0 && downloadIndex + 1 < args.length) {
+    final url = args[downloadIndex + 1];
+    try {
+      final info = await YtDlpService.resolve(url);
+      if (!info.isPlaylist && info.formats.isNotEmpty) {
+        final format = info.formats.first;
+        await controller.enqueueDownload(
+          url: url,
+          title: info.title,
+          formatSelector: format.selector,
+          formatLabel: format.label,
+        );
+        controller.setSection(AppSection.downloads);
+      }
+    } catch (_) {
+      // The UI surfaces parse errors when the user triggers a resolve; CLI
+      // download is a convenience path and simply leaves the queue unchanged.
+    }
   }
 
   const options = wm.WindowOptions(

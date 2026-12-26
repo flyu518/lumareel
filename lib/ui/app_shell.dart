@@ -8,6 +8,7 @@ import 'package:window_manager/legacy.dart' as wm;
 import '../app_controller.dart';
 import '../theme.dart';
 import 'dialogs.dart';
+import 'downloads_page.dart';
 import 'library_page.dart';
 import 'lists_page.dart';
 import 'player_page.dart';
@@ -36,7 +37,7 @@ class AppShell extends StatelessWidget {
   final LumareelController controller;
 
   Future<void> _closeApp() async {
-    await controller.flush();
+    await controller.shutdown();
     await wm.windowManager.close();
   }
 
@@ -536,8 +537,9 @@ class _PageHeader extends StatelessWidget {
         return _SectionMeta(
           eyebrow: '下载管理',
           title: '下载',
-          description: '粘贴链接 → 解析格式 → 确认后加入下载队列',
-          secondary: _HeaderAction(label: '回到播放', icon: Icons.play_arrow_rounded, onTap: () => c.setSection(AppSection.player)),
+          description: '粘贴视频链接 → 解析格式 → 加入下载队列；文件保存到「下载 / Lumareel」',
+          secondary: _HeaderAction(label: '打开下载文件夹', icon: Icons.folder_open_rounded, onTap: c.openDownloadsFolder),
+          primary: _HeaderAction(label: '回到播放', icon: Icons.play_arrow_rounded, onTap: () => c.setSection(AppSection.player)),
         );
       case AppSection.studio:
         return _SectionMeta(
@@ -602,9 +604,10 @@ class _SectionBody extends StatelessWidget {
         return ListsPage(controller: controller);
       case AppSection.settings:
         return SettingsPage(controller: controller);
-      case AppSection.downloads:
       case AppSection.studio:
         return RoadmapPage(controller: controller, section: controller.section);
+      case AppSection.downloads:
+        return DownloadsPage(controller: controller);
     }
   }
 }

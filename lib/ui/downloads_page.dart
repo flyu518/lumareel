@@ -1,0 +1,452 @@
+// ignore_for_file: deprecated_member_use, unnecessary_underscores
+
+import 'package:flutter/material.dart';
+
+import '../app_controller.dart';
+import '../models/download_task.dart';
+import '../services/ytdlp_service.dart';
+import '../theme.dart';
+import 'dialogs.dart';
+import 'widgets.dart';
+
+class DownloadsPage extends StatefulWidget {
+  const DownloadsPage({super.key, required this.controller});
+
+  final LumareelController controller;
+
+  @override
+  State<DownloadsPage> createState() => _DownloadsPageState();
+}
+
+class _DownloadsPageState extends State<DownloadsPage> {
+  final TextEditingController _urlController = TextEditingController();
+  bool _resolving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _urlController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _parse() async {
+    if (_resolving) return;
+    final raw = _urlController.text.trim();
+    if (raw.isEmpty) {
+      setState(() => _error = '请先粘贴一个视频链接');
+      return;
+    }
+    setState(() {
+      _resolving = true;
+      _error = null;
+    });
+    try {
+      final info = await YtDlpService.resolve(raw);
+      if (!mounted) return;
+      setState(() => _resolving = false);
+      if (info.isPlaylist) {
+        setState(() => _error = '检测到视频列表（${info.entries.length} 个视频）。列表确认与批量加入将在下一阶段接入。');
+        return;
+      }
+      if (info.formats.isEmpty) {
+        setState(() => _error = '没有解析到可下载的格式');
+        return;
+      }
+      final selected = await showDownloadFormatDialog(context, info);
+      if (selected == null) return;
+      await widget.controller.enqueueDownload(
+        url: raw,
+        title: info.title,
+        formatSelector: selected.selector,
+        formatLabel: selected.label,
+      );
+      _urlController.clear();
+    } catch (exception) {
+      if (!mounted) return;
+      setState(() {
+        _resolving = false;
+        _error = exception.toString();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    final tasks = c.downloadTasks;
+    final completed = tasks.where((task) => task.status == DownloadStatus.completed).length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LPanel(
+          padding: const EdgeInsets.fromLTRB(16, 13, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.link_rounded, size: 17, color: LColors.lime),
+                  const SizedBox(width: 7),
+                  const Text('粘贴在线视频链接', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                  const Spacer(),
+                  const Text('由本机 yt-dlp 解析 · 不绕过 DRM', style: TextStyle(fontSize: 10, color: LColors.muted2)),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _urlController,
+                      enabled: !_resolving,
+                      style: const TextStyle(fontSize: 12.5),
+                      decoration: lInputDecoration('粘贴视频页面链接，或 HLS / MP4 直链…'),
+                      onSubmitted: (_) => _parse(),
+                    ),
+                  ),
+                  const SizedBox(width: 9),
+                  SizedBox(
+                    height: 42,
+                    child: LButton(
+                      label: _resolving ? '解析中…' : '解析格式',
+                      icon: _resolving ? null : Icons.travel_explore_rounded,
+                      kind: LButtonKind.primary,
+                      height: 42,
+                      onTap: _resolving ? null : _parse,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (_resolving)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 6),
+                  child: LinearProgressIndicator(minHeight: 2.5, backgroundColor: Color(0x14FFFFFF), valueColor: AlwaysStoppedAnimation<Color>(LColors.lime)),
+                ),
+              if (_error != null)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: LColors.danger.withValues(alpha: 0.07),
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(color: LColors.danger.withValues(alpha: 0.22)),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.error_outline_rounded, size: 15, color: LColors.danger),
+                      const SizedBox(width: 7),
+                      Expanded(child: SelectableText(_error!, style: const TextStyle(fontSize: 10.5, color: LColors.danger, height: 1.45))),
+                      MiniIconButton(icon: Icons.close_rounded, tooltip: '关闭', size: 22, iconSize: 14, onTap: () => setState(() => _error = null)),
+                    ],
+                  ),
+                ),
+              Wrap(
+                spacing: 7,
+                runSpacing: 6,
+                children: const [
+                  LTag(label: '解析后再选择格式', color: LColors.mint),
+                  LTag(label: '支持 HLS / 直链 / 常见网页视频'),
+                  LTag(label: '保存到 下载 / Lumareel'),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        Expanded(
+          child: LPanel(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.download_rounded, size: 17, color: LColors.lime),
+                    const SizedBox(width: 7),
+                    const Text('下载队列', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                    const SizedBox(width: 8),
+                    LTag(label: tasks.isEmpty ? '暂无任务' : '${tasks.length} 个任务${completed > 0 ? ' · $completed 个已完成' : ''}', color: completed > 0 ? LColors.mint : LColors.muted, dot: tasks.isNotEmpty),
+                    const Spacer(),
+                    if (completed > 0)
+                      LButton(label: '清空已完成', icon: Icons.cleaning_services_outlined, kind: LButtonKind.quiet, height: 29, onTap: c.clearCompletedDownloads),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Expanded(
+                  child: tasks.isEmpty
+                      ? const Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.download_for_offline_outlined, size: 34, color: LColors.muted2),
+                              SizedBox(height: 9),
+                              Text('下载队列是空的', style: TextStyle(fontSize: 13, color: LColors.muted)),
+                              SizedBox(height: 4),
+                              Text('粘贴一个视频链接，解析格式后加入队列。', style: TextStyle(fontSize: 11, color: LColors.muted2)),
+                            ],
+                          ),
+                        )
+                      : ListView.separated(
+                          padding: const EdgeInsets.only(bottom: 4, right: 2),
+                          itemCount: tasks.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 8),
+                          itemBuilder: (context, index) => _DownloadTaskCard(controller: c, task: tasks[index]),
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _DownloadTaskCard extends StatelessWidget {
+  const _DownloadTaskCard({required this.controller, required this.task});
+
+  final LumareelController controller;
+  final DownloadTask task;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = switch (task.status) {
+      DownloadStatus.completed => LColors.mint,
+      DownloadStatus.failed => LColors.danger,
+      DownloadStatus.downloading => LColors.lime,
+      DownloadStatus.paused => LColors.amber,
+      _ => LColors.muted,
+    };
+    final statusLabel = switch (task.status) {
+      DownloadStatus.completed => '已完成',
+      DownloadStatus.failed => '失败',
+      DownloadStatus.downloading => '下载中',
+      DownloadStatus.paused => '已暂停',
+      DownloadStatus.canceled => '已取消',
+      DownloadStatus.queued => '排队中',
+    };
+    final percent = (task.progress.clamp(0.0, 1.0) * 100).round();
+    final stats = switch (task.status) {
+      DownloadStatus.completed => '已保存 · ${YtDlpService.formatBytes(task.totalBytes > 0 ? task.totalBytes : task.downloadedBytes)}',
+      DownloadStatus.failed => task.error ?? '下载失败',
+      DownloadStatus.downloading => '${YtDlpService.formatBytes(task.downloadedBytes)} / ${task.totalBytes > 0 ? YtDlpService.formatBytes(task.totalBytes) : '未知大小'}${task.speedBytes > 0 ? ' · ${YtDlpService.formatBytes(task.speedBytes)}/s' : ''}${task.etaSeconds != null ? ' · 剩余 ${_formatEta(task.etaSeconds!)}' : ''}',
+      DownloadStatus.paused => '已暂停 · 已下载 ${YtDlpService.formatBytes(task.downloadedBytes)}',
+      DownloadStatus.queued => '等待开始',
+      DownloadStatus.canceled => '已取消',
+    };
+    final canPause = task.status == DownloadStatus.downloading;
+    final canResume = task.status == DownloadStatus.paused || task.status == DownloadStatus.failed;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+      decoration: BoxDecoration(
+        color: LColors.panelSoft,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: task.status == DownloadStatus.downloading ? LColors.lime.withValues(alpha: 0.2) : LColors.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(10), border: Border.all(color: color.withValues(alpha: 0.18))),
+                child: Icon(
+                  switch (task.status) {
+                    DownloadStatus.completed => Icons.check_rounded,
+                    DownloadStatus.failed => Icons.error_outline_rounded,
+                    DownloadStatus.paused => Icons.pause_rounded,
+                    _ => Icons.download_rounded,
+                  },
+                  size: 19,
+                  color: color,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(child: Text(task.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600))),
+                        const SizedBox(width: 7),
+                        LTag(label: statusLabel, color: color, dot: task.status == DownloadStatus.downloading),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(task.formatLabel.isEmpty ? task.formatSelector : task.formatLabel, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: LColors.muted2)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: LinearProgressIndicator(
+              value: task.progress.clamp(0.0, 1.0),
+              minHeight: 4,
+              backgroundColor: const Color(0x14FFFFFF),
+              valueColor: AlwaysStoppedAnimation<Color>(color),
+            ),
+          ),
+          const SizedBox(height: 5),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  task.status == DownloadStatus.failed || task.status == DownloadStatus.paused ? stats : '$stats · $percent%',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 9.5, color: task.status == DownloadStatus.failed ? LColors.danger : LColors.muted, height: 1.4),
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (canPause)
+                Tooltip(message: '暂停下载', child: MiniIconButton(icon: Icons.pause_rounded, onTap: () => controller.pauseDownload(task.id), size: 28, iconSize: 17)),
+              if (canResume)
+                LButton(label: '继续', icon: Icons.play_arrow_rounded, height: 28, kind: LButtonKind.primary, onTap: () => controller.resumeDownload(task.id)),
+              if (task.status == DownloadStatus.completed)
+                LButton(label: '播放', icon: Icons.play_arrow_rounded, height: 28, kind: LButtonKind.primary, onTap: () => controller.playDownloaded(task)),
+              if (task.status == DownloadStatus.queued || task.status == DownloadStatus.paused || canPause || canResume || task.status == DownloadStatus.failed)
+                MiniIconButton(icon: Icons.close_rounded, tooltip: '取消并移除', onTap: () => controller.cancelDownload(task.id), size: 28, iconSize: 16),
+              if (task.status == DownloadStatus.completed)
+                MiniIconButton(icon: Icons.delete_outline_rounded, tooltip: '移除记录（保留文件）', onTap: () => controller.cancelDownload(task.id), size: 28, iconSize: 16),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formatEta(int seconds) {
+    if (seconds <= 0) return '即将完成';
+    if (seconds >= 3600) return '${seconds ~/ 3600}小时${(seconds % 3600) ~/ 60}分';
+    if (seconds >= 60) return '${seconds ~/ 60}分${seconds % 60}秒';
+    return '$seconds秒';
+  }
+}
+
+Future<FormatOption?> showDownloadFormatDialog(BuildContext context, ResolvedInfo info) async {
+  var selected = 0;
+  final duration = info.durationMs;
+  return showDialog<FormatOption>(
+    context: context,
+    builder: (dialogContext) {
+      return StatefulBuilder(
+        builder: (context, setState) {
+          return Dialog(
+            backgroundColor: LColors.panel,
+            insetPadding: const EdgeInsets.all(24),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: LColors.line)),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 540),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('选择下载格式', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, letterSpacing: 1.4, color: LColors.lime)),
+                              const SizedBox(height: 5),
+                              Text(info.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, letterSpacing: -0.2)),
+                              const SizedBox(height: 4),
+                              Text(
+                                '${info.uploader.isEmpty ? '' : '${info.uploader} · '}${duration != null && duration > 0 ? _clock(duration.round()) : '时长未知'} · ${info.formats.length} 个可选格式',
+                                style: const TextStyle(fontSize: 11, color: LColors.muted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        MiniIconButton(icon: Icons.close_rounded, tooltip: '关闭', onTap: () => Navigator.of(dialogContext).pop(), size: 28, iconSize: 17),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Flexible(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 300),
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: info.formats.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 4),
+                          itemBuilder: (context, index) {
+                            final option = info.formats[index];
+                            final active = selected == index;
+                            return Material(
+                              color: active ? LColors.lime.withValues(alpha: 0.07) : LColors.panelSoft,
+                              borderRadius: BorderRadius.circular(9),
+                              clipBehavior: Clip.antiAlias,
+                              child: InkWell(
+                                onTap: () => setState(() => selected = index),
+                                hoverColor: const Color(0x0FFFFFFF),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(9),
+                                    border: Border.all(color: active ? LColors.lime.withValues(alpha: 0.25) : LColors.line),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(active ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded, size: 17, color: active ? LColors.lime : LColors.muted2),
+                                      const SizedBox(width: 8),
+                                      Expanded(child: Text(option.label, style: TextStyle(fontSize: 12, fontWeight: active ? FontWeight.w600 : FontWeight.w400, color: active ? LColors.text : const Color(0xFFD8DAD2)))),
+                                      if (option.requiresFfmpeg) const LTag(label: '自动合并', color: LColors.mint),
+                                      if (index == 0) const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.auto_awesome_rounded, size: 14, color: LColors.lime)),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    const Text('下载完成后会自动加入媒体库并保存在「下载 / Lumareel」；不会下载播放列表的其它条目。', style: TextStyle(fontSize: 10, color: LColors.muted2, height: 1.5)),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        LButton(label: '取消', onTap: () => Navigator.of(dialogContext).pop()),
+                        const Spacer(),
+                        LButton(
+                          label: '加入下载队列',
+                          icon: Icons.download_rounded,
+                          kind: LButtonKind.primary,
+                          onTap: () => Navigator.of(dialogContext).pop(info.formats[selected]),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    },
+  );
+}
+
+String _clock(int ms) {
+  final total = ms ~/ 1000;
+  final h = total ~/ 3600;
+  final m = (total % 3600) ~/ 60;
+  final s = total % 60;
+  String two(int n) => n.toString().padLeft(2, '0');
+  return h > 0 ? '${two(h)}:${two(m)}:${two(s)}' : '${two(m)}:${two(s)}';
+}
