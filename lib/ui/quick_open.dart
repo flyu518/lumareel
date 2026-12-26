@@ -70,9 +70,9 @@ Future<void> showQuickOpenDialog(BuildContext context, LumareelController contro
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('快速打开', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                              Text('快速打开', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
                               SizedBox(height: 2),
-                              Text('粘贴视频链接，解析后直接在线播放', style: TextStyle(fontSize: 10.5, color: LColors.muted)),
+                              Text('粘贴视频链接，解析后直接在线播放', style: TextStyle(fontSize: 12, color: LColors.muted)),
                             ],
                           ),
                         ),
@@ -84,16 +84,16 @@ Future<void> showQuickOpenDialog(BuildContext context, LumareelController contro
                       controller: input,
                       autofocus: true,
                       enabled: !busy,
-                      style: const TextStyle(fontSize: 13),
+                      style: const TextStyle(fontSize: 14),
                       decoration: lInputDecoration('粘贴视频页面链接，或 HLS / MP4 直链…'),
                       onSubmitted: (_) => submit(),
                     ),
                     if (error != null) ...[
                       const SizedBox(height: 7),
-                      Text(error!, style: const TextStyle(fontSize: 11, color: LColors.danger)),
+                      Text(error!, style: const TextStyle(fontSize: 12, color: LColors.danger)),
                     ],
                     const SizedBox(height: 9),
-                    const Text('会先用本机 yt-dlp 解析；在线播放自动选择单文件直链。需要自动合并的高画质、或链接是视频列表时，请到下载页解析。', style: TextStyle(fontSize: 10, color: LColors.muted2, height: 1.5)),
+                    const Text('会先用本机 yt-dlp 解析；在线播放自动选择单文件直链。需要自动合并的高画质、或链接是视频列表时，请到下载页解析。', style: TextStyle(fontSize: 11.5, color: LColors.muted2, height: 1.5)),
                     const SizedBox(height: 12),
                     Row(
                       children: [

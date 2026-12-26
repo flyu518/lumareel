@@ -27,10 +27,16 @@ class RecordingPlan {
     final start = (startMs / 1000).toStringAsFixed(3);
     final duration = ((endMs - startMs) / 1000).toStringAsFixed(3);
     final args = <String>[
-      '-hide_banner', '-loglevel', 'error', '-y',
-      '-ss', start,
-      '-i', input,
-      '-t', duration,
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-ss',
+      start,
+      '-i',
+      input,
+      '-t',
+      duration,
     ];
     String? workingDirectory;
     String? subtitleFilter;
@@ -47,26 +53,30 @@ class RecordingPlan {
         'scale=480:-2:flags=lanczos',
         'split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse',
       ];
-      args.addAll([
-        '-an',
-        '-vf', filters.join(','),
-        '-loop', '0',
-        target,
-      ]);
+      args.addAll(['-an', '-vf', filters.join(','), '-loop', '0', target]);
     } else {
       if (subtitleFilter != null) {
         args.addAll(['-vf', subtitleFilter]);
       }
       args.addAll([
-        '-map', '0:v:0?',
-        '-map', '0:a:0?',
-        '-c:v', 'libx264',
-        '-preset', 'veryfast',
-        '-crf', '22',
-        '-pix_fmt', 'yuv420p',
-        '-c:a', 'aac',
-        '-b:a', '160k',
-        '-movflags', '+faststart',
+        '-map',
+        '0:v:0?',
+        '-map',
+        '0:a:0?',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'veryfast',
+        '-crf',
+        '22',
+        '-pix_fmt',
+        'yuv420p',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '160k',
+        '-movflags',
+        '+faststart',
         target,
       ]);
     }
@@ -80,7 +90,8 @@ String recordingOutputName(String title, DateTime at, String format) {
   if (safe.isEmpty) safe = 'clip';
   if (safe.length > 40) safe = safe.substring(0, 40).trim();
   String two(int value) => value.toString().padLeft(2, '0');
-  final stamp = '${at.year}${two(at.month)}${two(at.day)}_${two(at.hour)}${two(at.minute)}${two(at.second)}';
+  final stamp =
+      '${at.year}${two(at.month)}${two(at.day)}_${two(at.hour)}${two(at.minute)}${two(at.second)}';
   final extension = format == 'gif' ? 'gif' : 'mp4';
   return '${safe}_$stamp.$extension';
 }

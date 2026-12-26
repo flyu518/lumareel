@@ -13,9 +13,9 @@ import 'widgets.dart';
 // sage for success and soft coral for errors. Brand lime stays only on the
 // primary "开始生成字幕" action so the page no longer reads as all green.
 const Color _stCalm = Color(0xFFD8D1B8);
-const Color _stSage = Color(0xFFA2BCAA);
+const Color _stSage = Color(0xFFA8B6AF);
 const Color _stCoral = Color(0xFFDE958C);
-const Color _stGray = Color(0xFF8C958F);
+const Color _stGray = Color(0xFF8D9499);
 
 class StudioPage extends StatefulWidget {
   const StudioPage({super.key, required this.controller});
@@ -52,18 +52,18 @@ class _StudioPageState extends State<StudioPage> {
                 children: [
                   const Icon(Icons.auto_awesome_rounded, size: 17, color: _stCalm),
                   const SizedBox(width: 7),
-                  const Text('异步字幕工坊', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                  const Text('异步字幕工坊', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
                   const SizedBox(width: 8),
                   const LTag(label: '本地优先', color: LColors.muted, dot: true),
                   const Spacer(),
-                  const Text('抽音 → 识别 → 翻译 → 导出', style: TextStyle(fontSize: 10, color: LColors.muted2)),
+                  const Text('抽音 → 识别 → 翻译 → 导出', style: TextStyle(fontSize: 11.5, color: LColors.muted2)),
                 ],
               ),
               const SizedBox(height: 11),
               if (library.isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 8),
-                  child: Text('媒体库还是空的。先打开或下载一个视频，再来生成字幕。', style: TextStyle(fontSize: 12, color: LColors.muted)),
+                  child: Text('媒体库还是空的。先打开或下载一个视频，再来生成字幕。', style: TextStyle(fontSize: 13, color: LColors.muted)),
                 )
               else
                 Row(
@@ -73,7 +73,7 @@ class _StudioPageState extends State<StudioPage> {
                       child: _Selector(
                         label: '选择视频',
                         value: selected?.path,
-                        items: [for (final item in library) DropdownMenuItem(value: item.path, child: Text(item.title, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)))],
+                        items: [for (final item in library) DropdownMenuItem(value: item.path, child: Text(item.title, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)))],
                         onChanged: (value) => setState(() => _selectedPath = value),
                       ),
                     ),
@@ -84,12 +84,12 @@ class _StudioPageState extends State<StudioPage> {
                         label: '目标语言',
                         value: _targetLanguage,
                         items: const [
-                          DropdownMenuItem(value: '仅识别原文', child: Text('仅识别原文（不翻译）', style: TextStyle(fontSize: 12))),
-                          DropdownMenuItem(value: '简体中文', child: Text('简体中文', style: TextStyle(fontSize: 12))),
-                          DropdownMenuItem(value: '繁體中文', child: Text('繁體中文', style: TextStyle(fontSize: 12))),
-                          DropdownMenuItem(value: 'English', child: Text('English', style: TextStyle(fontSize: 12))),
-                          DropdownMenuItem(value: '日本語', child: Text('日本語', style: TextStyle(fontSize: 12))),
-                          DropdownMenuItem(value: '한국어', child: Text('한국어', style: TextStyle(fontSize: 12))),
+                          DropdownMenuItem(value: '仅识别原文', child: Text('仅识别原文（不翻译）', style: TextStyle(fontSize: 13))),
+                          DropdownMenuItem(value: '简体中文', child: Text('简体中文', style: TextStyle(fontSize: 13))),
+                          DropdownMenuItem(value: '繁體中文', child: Text('繁體中文', style: TextStyle(fontSize: 13))),
+                          DropdownMenuItem(value: 'English', child: Text('English', style: TextStyle(fontSize: 13))),
+                          DropdownMenuItem(value: '日本語', child: Text('日本語', style: TextStyle(fontSize: 13))),
+                          DropdownMenuItem(value: '한국어', child: Text('한국어', style: TextStyle(fontSize: 13))),
                         ],
                         onChanged: (value) => setState(() => _targetLanguage = value ?? '简体中文'),
                       ),
@@ -122,7 +122,7 @@ class _StudioPageState extends State<StudioPage> {
                     children: [
                       LTag(label: '语音识别：本地 Whisper ${ready ? '已就绪' : '未检测到'}', color: ready ? _stSage : LColors.amber, dot: true),
                       LTag(label: '翻译：${cloudReady ? '云端 API 已配置' : '未配置云端 API'}', color: cloudReady ? _stSage : LColors.amber, dot: true),
-                      const Text('本地识别需要 tools/whisper-cli.exe 与 ggml-*.bin；云端翻译读取 LUMAREEL_OPENAI_* 环境变量。', style: TextStyle(fontSize: 9.5, color: LColors.muted2)),
+                      const Text('本地识别需要 tools/whisper-cli.exe 与 ggml-*.bin；云端翻译读取 LUMAREEL_OPENAI_* 环境变量。', style: TextStyle(fontSize: 11, color: LColors.muted2)),
                     ],
                   );
                 },
@@ -141,11 +141,11 @@ class _StudioPageState extends State<StudioPage> {
                   children: [
                     const Icon(Icons.queue_music_rounded, size: 17, color: _stCalm),
                     const SizedBox(width: 7),
-                    const Text('字幕任务队列', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                    const Text('字幕任务队列', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
                     const SizedBox(width: 8),
                     LTag(label: c.subtitleTasks.isEmpty ? '暂无任务' : '${c.subtitleTasks.length} 个任务', color: c.subtitleTasks.isEmpty ? LColors.muted : _stSage, dot: c.subtitleTasks.isNotEmpty),
                     const Spacer(),
-                    const Text('任务写入 SQLite · 重启可恢复', style: TextStyle(fontSize: 10, color: LColors.muted2)),
+                    const Text('任务写入 SQLite · 重启可恢复', style: TextStyle(fontSize: 11.5, color: LColors.muted2)),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -157,9 +157,9 @@ class _StudioPageState extends State<StudioPage> {
                             children: [
                               Icon(Icons.subtitles_off_outlined, size: 34, color: LColors.muted2),
                               SizedBox(height: 9),
-                              Text('还没有字幕任务', style: TextStyle(fontSize: 13, color: LColors.muted)),
+                              Text('还没有字幕任务', style: TextStyle(fontSize: 14, color: LColors.muted)),
                               SizedBox(height: 4),
-                              Text('选择视频与目标语言，点「开始生成字幕」；任务会在后台异步完成。', style: TextStyle(fontSize: 11, color: LColors.muted2)),
+                              Text('选择视频与目标语言，点「开始生成字幕」；任务会在后台异步完成。', style: TextStyle(fontSize: 12, color: LColors.muted2)),
                             ],
                           ),
                         )
@@ -192,10 +192,10 @@ class _Selector extends StatelessWidget {
     return Container(
       height: 41,
       padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: BoxDecoration(color: const Color(0xFF0A100E), borderRadius: BorderRadius.circular(10), border: Border.all(color: LColors.line)),
+      decoration: BoxDecoration(color: const Color(0xFF121417), borderRadius: BorderRadius.circular(10), border: Border.all(color: LColors.line)),
       child: Row(
         children: [
-          Text(label, style: const TextStyle(fontSize: 10, color: LColors.muted2)),
+          Text(label, style: const TextStyle(fontSize: 11.5, color: LColors.muted2)),
           const SizedBox(width: 7),
           Expanded(
             child: DropdownButtonHideUnderline(
@@ -204,7 +204,7 @@ class _Selector extends StatelessWidget {
                 isExpanded: true,
                 dropdownColor: LColors.panel,
                 icon: const Icon(Icons.expand_more_rounded, size: 16, color: LColors.muted),
-                style: const TextStyle(fontSize: 12, color: LColors.text),
+                style: const TextStyle(fontSize: 13, color: LColors.text),
                 items: items,
                 onChanged: onChanged,
               ),
@@ -277,13 +277,13 @@ class _TaskCard extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        Flexible(child: Text(task.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600))),
+                        Flexible(child: Text(task.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600))),
                         const SizedBox(width: 7),
                         LTag(label: statusLabel, color: color, dot: task.stage == SubtitleStage.queued || task.isRunning),
                       ],
                     ),
                     const SizedBox(height: 3),
-                    Text('目标：${task.targetLanguage}${task.useTranslation ? '' : ' · 不翻译'} · 输出原文 / 译文 / 双语 SRT', style: const TextStyle(fontSize: 10, color: LColors.muted2)),
+                    Text('目标：${task.targetLanguage}${task.useTranslation ? '' : ' · 不翻译'} · 输出原文 / 译文 / 双语 SRT', style: const TextStyle(fontSize: 11.5, color: LColors.muted2)),
                   ],
                 ),
               ),
@@ -303,11 +303,11 @@ class _TaskCard extends StatelessWidget {
               for (var i = 0; i < steps.length; i++) ...[
                 Icon(i < currentStep ? Icons.check_circle_rounded : i == currentStep && task.isRunning ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded, size: 13, color: i < currentStep || task.isCompleted ? _stSage : i == currentStep ? color : LColors.muted2),
                 const SizedBox(width: 4),
-                Text(steps[i], style: TextStyle(fontSize: 10, color: i <= currentStep || task.isCompleted ? LColors.muted : LColors.muted2)),
+                Text(steps[i], style: TextStyle(fontSize: 11.5, color: i <= currentStep || task.isCompleted ? LColors.muted : LColors.muted2)),
                 if (i < steps.length - 1) const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Icon(Icons.chevron_right_rounded, size: 12, color: LColors.muted2)),
               ],
               const Spacer(),
-              Text('${(task.progress.clamp(0.0, 1.0) * 100).round()}%', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: color)),
+              Text('${(task.progress.clamp(0.0, 1.0) * 100).round()}%', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: color)),
             ],
           ),
           const SizedBox(height: 5),
@@ -322,11 +322,11 @@ class _TaskCard extends StatelessWidget {
           ),
           if (task.isFailed && task.error != null) ...[
             const SizedBox(height: 6),
-            SelectableText(task.error!, style: const TextStyle(fontSize: 10, color: _stCoral, height: 1.45)),
+            SelectableText(task.error!, style: const TextStyle(fontSize: 11.5, color: _stCoral, height: 1.45)),
           ],
           if (task.isCompleted && task.originalPath != null) ...[
             const SizedBox(height: 5),
-            Text('已导出：${task.dualPath ?? task.originalPath}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 9.5, color: LColors.muted2)),
+            Text('已导出：${task.dualPath ?? task.originalPath}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: LColors.muted2)),
           ],
         ],
       ),

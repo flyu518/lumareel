@@ -25,24 +25,11 @@ class PlayerPage extends StatefulWidget {
 }
 
 class _PlayerPageState extends State<PlayerPage> {
-  double? _dragValue;
-
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
     if (widget.minimal) {
-      return SizedBox.expand(
-        child: _Stage(
-          controller: c,
-          minimal: true,
-          dragValue: _dragValue,
-          onDragChanged: (value) => setState(() => _dragValue = value),
-          onDragEnd: (value) {
-            setState(() => _dragValue = null);
-            c.seekToFraction(value);
-          },
-        ),
-      );
+      return SizedBox.expand(child: _Stage(controller: c, minimal: true));
     }
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -51,16 +38,7 @@ class _PlayerPageState extends State<PlayerPage> {
           children: [
             SizedBox(
               height: stageHeight,
-              child: _Stage(
-                controller: c,
-                minimal: false,
-                dragValue: _dragValue,
-                onDragChanged: (value) => setState(() => _dragValue = value),
-                onDragEnd: (value) {
-                  setState(() => _dragValue = null);
-                  c.seekToFraction(value);
-                },
-              ),
+              child: _Stage(controller: c, minimal: false),
             ),
             const SizedBox(height: 14),
             Expanded(
@@ -81,19 +59,10 @@ class _PlayerPageState extends State<PlayerPage> {
 }
 
 class _Stage extends StatelessWidget {
-  const _Stage({
-    required this.controller,
-    required this.minimal,
-    required this.dragValue,
-    required this.onDragChanged,
-    required this.onDragEnd,
-  });
+  const _Stage({required this.controller, required this.minimal});
 
   final LumareelController controller;
   final bool minimal;
-  final double? dragValue;
-  final ValueChanged<double> onDragChanged;
-  final ValueChanged<double> onDragEnd;
 
   @override
   Widget build(BuildContext context) {
@@ -112,12 +81,7 @@ class _Stage extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           if (media != null)
-            Video(
-              controller: c.videoController,
-              controls: NoVideoControls,
-              fit: BoxFit.contain,
-              fill: Colors.black,
-            )
+            _VideoHost(controller: c)
           else
             const LumareelPoster(variant: 0),
 
@@ -142,32 +106,34 @@ class _Stage extends StatelessWidget {
 
           // top status chips
           if (!minimal)
-          Positioned(
-            top: 16,
-            left: 18,
-            right: 18,
-            child: Row(
-              children: [
-                _GlassChip(label: media == null ? '本地优先' : '本地文件', dot: true),
-                const SizedBox(width: 7),
-                if (media == null)
-                  const _GlassChip(label: 'Windows 预览版')
-                else
-                  _GlassChip(
-                    label: c.hasSubtitles ? '字幕 · ${c.subtitleName ?? '已加载'}' : '未加载字幕',
-                    dot: c.hasSubtitles,
-                    accent: c.hasSubtitles ? LColors.mint : null,
-                  ),
-                const Spacer(),
-                if (media != null)
-                  _GlassChip(
-                    label: c.playing ? '播放中' : '已暂停',
-                    accent: c.playing ? LColors.lime : null,
-                    dot: c.playing,
-                  ),
-              ],
+            Positioned(
+              top: 16,
+              left: 18,
+              right: 18,
+              child: Row(
+                children: [
+                  _GlassChip(label: media == null ? '本地优先' : '本地文件', dot: true),
+                  const SizedBox(width: 7),
+                  if (media == null)
+                    const _GlassChip(label: 'Windows 预览版')
+                  else
+                    _GlassChip(
+                      label: c.hasSubtitles
+                          ? '字幕 · ${c.subtitleName ?? '已加载'}'
+                          : '未加载字幕',
+                      dot: c.hasSubtitles,
+                      accent: c.hasSubtitles ? LColors.mint : null,
+                    ),
+                  const Spacer(),
+                  if (media != null)
+                    _GlassChip(
+                      label: c.playing ? '播放中' : '已暂停',
+                      accent: c.playing ? LColors.lime : null,
+                      dot: c.playing,
+                    ),
+                ],
+              ),
             ),
-          ),
 
           if (media == null) _EmptyStage(controller: c),
 
@@ -175,7 +141,7 @@ class _Stage extends StatelessWidget {
             Positioned(
               left: 36,
               right: 36,
-              bottom: 100,
+              bottom: 190,
               child: IgnorePointer(child: _SubtitleOverlay(cue: cue)),
             ),
 
@@ -213,7 +179,10 @@ class _Stage extends StatelessWidget {
                   child: SizedBox(
                     width: 26,
                     height: 26,
-                    child: CircularProgressIndicator(strokeWidth: 2.2, color: LColors.lime),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.2,
+                      color: LColors.lime,
+                    ),
                   ),
                 ),
               ),
@@ -224,17 +193,35 @@ class _Stage extends StatelessWidget {
               left: 0,
               right: 0,
               bottom: 0,
-              child: _PlayerControls(
-                controller: c,
-                dragValue: dragValue,
-                onDragChanged: onDragChanged,
-                onDragEnd: onDragEnd,
-              ),
+              child: _PlayerControls(controller: c),
             ),
         ],
       ),
     );
   }
+}
+
+/// Caches the Video widget instance so playhead ticks and local control state
+/// changes do not rebuild the video surface.
+class _VideoHost extends StatefulWidget {
+  const _VideoHost({required this.controller});
+
+  final LumareelController controller;
+
+  @override
+  State<_VideoHost> createState() => _VideoHostState();
+}
+
+class _VideoHostState extends State<_VideoHost> {
+  late final Widget _video = Video(
+    controller: widget.controller.videoController,
+    controls: NoVideoControls,
+    fit: BoxFit.contain,
+    fill: Colors.black,
+  );
+
+  @override
+  Widget build(BuildContext context) => _video;
 }
 
 class _EmptyStage extends StatelessWidget {
@@ -260,7 +247,7 @@ class _EmptyStage extends StatelessWidget {
                 'LUMAREEL 原创',
                 style: TextStyle(
                   color: LColors.lime.withValues(alpha: 0.9),
-                  fontSize: 10,
+                  fontSize: 11.5,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 2.2,
                 ),
@@ -270,13 +257,26 @@ class _EmptyStage extends StatelessWidget {
                 '把喜欢的片，\n收进一卷光里。',
                 style: TextStyle(
                   fontFamily: kDisplayFont,
-                  fontSize: 44,
+                  fontFamilyFallback: [
+                    'Songti SC',
+                    'STSong',
+                    'SimSun',
+                    'Georgia',
+                    'serif',
+                  ],
+                  fontSize: 48,
                   height: 1.12,
                   fontStyle: FontStyle.italic,
                   fontWeight: FontWeight.w500,
                   color: LColors.text,
                   letterSpacing: -0.8,
-                  shadows: [Shadow(blurRadius: 24, color: Colors.black54, offset: Offset(0, 4))],
+                  shadows: [
+                    Shadow(
+                      blurRadius: 24,
+                      color: Colors.black54,
+                      offset: Offset(0, 4),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: 14),
@@ -284,7 +284,11 @@ class _EmptyStage extends StatelessWidget {
                 constraints: const BoxConstraints(maxWidth: 420),
                 child: const Text(
                   '本地优先的视频播放器：打开本地视频，自动加载同目录字幕，离开后也能从上次的位置继续。',
-                  style: TextStyle(fontSize: 12.5, height: 1.7, color: Color(0xCCF5F1E6)),
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.7,
+                    color: Color(0xCCF5F1E6),
+                  ),
                 ),
               ),
               const SizedBox(height: 22),
@@ -313,8 +317,14 @@ class _EmptyStage extends StatelessWidget {
                 spacing: 16,
                 runSpacing: 6,
                 children: [
-                  _FeatureHint(icon: Icons.play_circle_outline_rounded, label: 'MP4 · MKV · WebM · MOV'),
-                  _FeatureHint(icon: Icons.closed_caption_rounded, label: 'SRT 自动挂载'),
+                  _FeatureHint(
+                    icon: Icons.play_circle_outline_rounded,
+                    label: 'MP4 · MKV · WebM · MOV',
+                  ),
+                  _FeatureHint(
+                    icon: Icons.closed_caption_rounded,
+                    label: 'SRT 自动挂载',
+                  ),
                   _FeatureHint(icon: Icons.history_rounded, label: '进度自动续播'),
                 ],
               ),
@@ -339,7 +349,7 @@ class _FeatureHint extends StatelessWidget {
       children: [
         Icon(icon, size: 14, color: LColors.muted),
         const SizedBox(width: 5),
-        Text(label, style: const TextStyle(fontSize: 10.5, color: LColors.muted)),
+        Text(label, style: const TextStyle(fontSize: 12, color: LColors.muted)),
       ],
     );
   }
@@ -377,8 +387,16 @@ class _SubtitleOverlay extends StatelessWidget {
                     height: 1.35,
                     letterSpacing: 0.2,
                     shadows: const [
-                      Shadow(blurRadius: 14, color: Colors.black, offset: Offset(0, 2)),
-                      Shadow(blurRadius: 4, color: Colors.black, offset: Offset(0, 1)),
+                      Shadow(
+                        blurRadius: 14,
+                        color: Colors.black,
+                        offset: Offset(0, 2),
+                      ),
+                      Shadow(
+                        blurRadius: 4,
+                        color: Colors.black,
+                        offset: Offset(0, 1),
+                      ),
                     ],
                   ),
                 ),
@@ -403,7 +421,7 @@ class _GlassChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
       decoration: BoxDecoration(
-        color: const Color(0x73060A0B),
+        color: const Color(0x730A0C10),
         borderRadius: BorderRadius.circular(99),
         border: Border.all(color: const Color(0x22FFFFFF)),
       ),
@@ -411,10 +429,25 @@ class _GlassChip extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (dot) ...[
-            Container(width: 5, height: 5, decoration: BoxDecoration(color: accent ?? LColors.lime, shape: BoxShape.circle)),
+            Container(
+              width: 5,
+              height: 5,
+              decoration: BoxDecoration(
+                color: accent ?? LColors.lime,
+                shape: BoxShape.circle,
+              ),
+            ),
             const SizedBox(width: 5),
           ],
-          Text(label, style: TextStyle(color: color.withValues(alpha: 0.92), fontSize: 9.5, fontWeight: FontWeight.w600, letterSpacing: 0.25)),
+          Text(
+            label,
+            style: TextStyle(
+              color: color.withValues(alpha: 0.92),
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.25,
+            ),
+          ),
         ],
       ),
     );
@@ -439,12 +472,21 @@ class _MessageBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 11, vertical: compact ? 7 : 8),
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 10 : 11,
+        vertical: compact ? 7 : 8,
+      ),
       decoration: BoxDecoration(
-        color: const Color(0xE6111715),
+        color: const Color(0xE616181B),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: color.withValues(alpha: 0.28)),
-        boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 18, offset: Offset(0, 6))],
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x66000000),
+            blurRadius: 18,
+            offset: Offset(0, 6),
+          ),
+        ],
       ),
       child: Row(
         mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
@@ -452,12 +494,32 @@ class _MessageBanner extends StatelessWidget {
           Icon(icon, size: 15, color: color),
           const SizedBox(width: 7),
           if (compact)
-            Flexible(child: Text(message, style: const TextStyle(fontSize: 11, color: LColors.text), overflow: TextOverflow.ellipsis))
+            Flexible(
+              child: Text(
+                message,
+                style: const TextStyle(fontSize: 12, color: LColors.text),
+                overflow: TextOverflow.ellipsis,
+              ),
+            )
           else
-            Expanded(child: Text(message, style: const TextStyle(fontSize: 11, color: LColors.text, height: 1.4))),
+            Expanded(
+              child: Text(
+                message,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: LColors.text,
+                  height: 1.4,
+                ),
+              ),
+            ),
           if (onClose != null) ...[
             const SizedBox(width: 6),
-            MiniIconButton(icon: Icons.close_rounded, onTap: onClose, size: 22, iconSize: 14),
+            MiniIconButton(
+              icon: Icons.close_rounded,
+              onTap: onClose,
+              size: 22,
+              iconSize: 14,
+            ),
           ],
         ],
       ),
@@ -465,25 +527,24 @@ class _MessageBanner extends StatelessWidget {
   }
 }
 
-class _PlayerControls extends StatelessWidget {
-  const _PlayerControls({
-    required this.controller,
-    required this.dragValue,
-    required this.onDragChanged,
-    required this.onDragEnd,
-  });
+class _PlayerControls extends StatefulWidget {
+  const _PlayerControls({required this.controller});
 
   final LumareelController controller;
-  final double? dragValue;
-  final ValueChanged<double> onDragChanged;
-  final ValueChanged<double> onDragEnd;
+
+  @override
+  State<_PlayerControls> createState() => _PlayerControlsState();
+}
+
+class _PlayerControlsState extends State<_PlayerControls> {
+  double? _dragValue;
 
   @override
   Widget build(BuildContext context) {
-    final c = controller;
+    final c = widget.controller;
     final totalMs = c.duration.inMilliseconds;
-    final shownPosition = dragValue != null && totalMs > 0
-        ? Duration(milliseconds: (totalMs * dragValue!).round())
+    final shownPosition = _dragValue != null && totalMs > 0
+        ? Duration(milliseconds: (totalMs * _dragValue!).round())
         : c.position;
 
     return Container(
@@ -492,7 +553,7 @@ class _PlayerControls extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Colors.transparent, Color(0x99040708), Color(0xF2040708)],
+          colors: [Colors.transparent, Color(0x99090B0F), Color(0xF2090B0F)],
           stops: [0, 0.48, 1],
         ),
       ),
@@ -502,23 +563,37 @@ class _PlayerControls extends StatelessWidget {
           Row(
             children: [
               SizedBox(
-                width: 42,
-                child: Text(formatClock(shownPosition), style: const TextStyle(fontSize: 10.5, color: Color(0xD9FFFFFF), fontFeatures: [FontFeature.tabularFigures()])),
+                width: 56,
+                child: Text(
+                  formatClock(shownPosition),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Color(0xD9FFFFFF),
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
               ),
               Expanded(
                 child: _TimelineScrubber(
                   controller: c,
-                  dragValue: dragValue,
-                  onChanged: onDragChanged,
-                  onChangeEnd: onDragEnd,
+                  dragValue: _dragValue,
+                  onChanged: (value) => setState(() => _dragValue = value),
+                  onChangeEnd: (value) {
+                    setState(() => _dragValue = null);
+                    widget.controller.seekToFraction(value);
+                  },
                 ),
               ),
               SizedBox(
-                width: 42,
+                width: 56,
                 child: Text(
                   formatClock(c.duration),
                   textAlign: TextAlign.right,
-                  style: const TextStyle(fontSize: 10.5, color: Color(0x99FFFFFF), fontFeatures: [FontFeature.tabularFigures()]),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Color(0x99FFFFFF),
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
             ],
@@ -526,14 +601,24 @@ class _PlayerControls extends StatelessWidget {
           const SizedBox(height: 3),
           Row(
             children: [
-              _TransportButton(icon: Icons.replay_10_rounded, tooltip: '后退 10 秒', onTap: () => c.seekBy(-10)),
+              _TransportButton(
+                icon: Icons.replay_10_rounded,
+                tooltip: '后退 10 秒',
+                onTap: () => c.seekBy(-10),
+              ),
               const SizedBox(width: 4),
               _PlayButton(controller: c),
               const SizedBox(width: 4),
-              _TransportButton(icon: Icons.forward_10_rounded, tooltip: '前进 10 秒', onTap: () => c.seekBy(10)),
+              _TransportButton(
+                icon: Icons.forward_10_rounded,
+                tooltip: '前进 10 秒',
+                onTap: () => c.seekBy(10),
+              ),
               const SizedBox(width: 8),
               MiniIconButton(
-                icon: c.volume <= 0.001 ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                icon: c.volume <= 0.001
+                    ? Icons.volume_off_rounded
+                    : Icons.volume_up_rounded,
                 tooltip: '静音 / 恢复音量',
                 size: 32,
                 iconSize: 18,
@@ -547,11 +632,22 @@ class _PlayerControls extends StatelessWidget {
                     trackHeight: 2.5,
                     activeTrackColor: const Color(0xBFFFFFFF),
                     inactiveTrackColor: const Color(0x38FFFFFF),
-                    thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 4, elevation: 0, pressedElevation: 0),
-                    overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
+                    thumbShape: const RoundSliderThumbShape(
+                      enabledThumbRadius: 4,
+                      elevation: 0,
+                      pressedElevation: 0,
+                    ),
+                    overlayShape: const RoundSliderOverlayShape(
+                      overlayRadius: 10,
+                    ),
                     overlayColor: Colors.white24,
                   ),
-                  child: Slider(value: c.volume.clamp(0.0, 1.0), min: 0, max: 1, onChanged: c.setVolume),
+                  child: Slider(
+                    value: c.volume.clamp(0.0, 1.0),
+                    min: 0,
+                    max: 1,
+                    onChanged: c.setVolume,
+                  ),
                 ),
               ),
               const Spacer(),
@@ -565,14 +661,16 @@ class _PlayerControls extends StatelessWidget {
               if (c.currentSeries != null) ...[
                 _TextControl(
                   icon: Icons.video_library_outlined,
-                  label: '剧集 ${c.currentEpisodeIndex + 1}/${c.currentSeries!.episodeCount}',
+                  label:
+                      '剧集 ${c.currentEpisodeIndex + 1}/${c.currentSeries!.episodeCount}',
                   tooltip: '打开当前剧集列表',
                   onTap: () => showSeriesDrawer(context, c),
                 ),
                 const SizedBox(width: 2),
               ],
               if (c.duration.inMilliseconds > 0 &&
-                  c.position.inMilliseconds >= c.duration.inMilliseconds - 500 &&
+                  c.position.inMilliseconds >=
+                      c.duration.inMilliseconds - 500 &&
                   c.queuedNextItem != null) ...[
                 LButton(
                   label: '下一集',
@@ -585,13 +683,19 @@ class _PlayerControls extends StatelessWidget {
               ],
               _TextControl(
                 icon: Icons.closed_caption_rounded,
-                label: c.subtitlesEnabled ? (c.hasSubtitles ? '双语' : '字幕') : '字幕关',
+                label: c.subtitlesEnabled
+                    ? (c.hasSubtitles ? '双语' : '字幕')
+                    : '字幕关',
                 active: c.subtitlesEnabled,
                 tooltip: '显示 / 隐藏字幕',
                 onTap: c.toggleSubtitles,
               ),
               const SizedBox(width: 2),
-              _TextControl(label: '${c.speed}x', tooltip: '播放速度', onTap: c.cycleSpeed),
+              _TextControl(
+                label: '${c.speed}x',
+                tooltip: '播放速度',
+                onTap: c.cycleSpeed,
+              ),
               const SizedBox(width: 2),
               MiniIconButton(
                 icon: Icons.open_in_full_rounded,
@@ -627,7 +731,9 @@ class _PlayButton extends StatelessWidget {
             width: 44,
             height: 44,
             child: Icon(
-              controller.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+              controller.playing
+                  ? Icons.pause_rounded
+                  : Icons.play_arrow_rounded,
               size: 25,
               color: const Color(0xFF11170B),
             ),
@@ -639,7 +745,11 @@ class _PlayButton extends StatelessWidget {
 }
 
 class _TransportButton extends StatelessWidget {
-  const _TransportButton({required this.icon, required this.tooltip, required this.onTap});
+  const _TransportButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
 
   final IconData icon;
   final String tooltip;
@@ -647,12 +757,25 @@ class _TransportButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MiniIconButton(icon: icon, tooltip: tooltip, onTap: onTap, size: 32, iconSize: 19, color: const Color(0xE6FFFFFF));
+    return MiniIconButton(
+      icon: icon,
+      tooltip: tooltip,
+      onTap: onTap,
+      size: 32,
+      iconSize: 19,
+      color: const Color(0xE6FFFFFF),
+    );
   }
 }
 
 class _TextControl extends StatelessWidget {
-  const _TextControl({required this.label, this.icon, this.active = false, this.tooltip, this.onTap});
+  const _TextControl({
+    required this.label,
+    this.icon,
+    this.active = false,
+    this.tooltip,
+    this.onTap,
+  });
 
   final String label;
   final IconData? icon;
@@ -679,13 +802,22 @@ class _TextControl extends StatelessWidget {
                 Icon(icon, size: 16, color: color),
                 const SizedBox(width: 5),
               ],
-              Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: color)),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: color,
+                ),
+              ),
             ],
           ),
         ),
       ),
     );
-    return tooltip == null ? content : Tooltip(message: tooltip!, child: content);
+    return tooltip == null
+        ? content
+        : Tooltip(message: tooltip!, child: content);
   }
 }
 
@@ -711,8 +843,17 @@ class _SubtitleCardState extends State<_SubtitleCard> {
     if (index != _lastActive) {
       _lastActive = index;
       if (index >= 0 && _scrollController.hasClients) {
-        final target = (index * 44.0).clamp(0.0, math.max(0.0, _scrollController.position.maxScrollExtent)).toDouble();
-        _scrollController.animateTo(target, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
+        final target = (index * 44.0)
+            .clamp(
+              0.0,
+              math.max(0.0, _scrollController.position.maxScrollExtent),
+            )
+            .toDouble();
+        _scrollController.animateTo(
+          target,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+        );
       }
     }
   }
@@ -736,13 +877,22 @@ class _SubtitleCardState extends State<_SubtitleCard> {
         children: [
           Row(
             children: [
-              const Icon(Icons.closed_caption_rounded, size: 16, color: LColors.lime),
+              const Icon(
+                Icons.closed_caption_rounded,
+                size: 16,
+                color: LColors.lime,
+              ),
               const SizedBox(width: 7),
-              const Text('字幕轨道', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              const Text(
+                '字幕轨道',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              ),
               const SizedBox(width: 8),
               Flexible(
                 child: LTag(
-                  label: c.hasSubtitles ? '已加载 ${c.subtitleName ?? 'SRT'}' : '未加载字幕',
+                  label: c.hasSubtitles
+                      ? '已加载 ${c.subtitleName ?? 'SRT'}'
+                      : '未加载字幕',
                   color: c.hasSubtitles ? LColors.mint : LColors.muted,
                   dot: true,
                 ),
@@ -750,7 +900,9 @@ class _SubtitleCardState extends State<_SubtitleCard> {
               const Spacer(),
               if (c.hasSubtitles)
                 MiniIconButton(
-                  icon: c.subtitlesEnabled ? Icons.visibility_rounded : Icons.visibility_off_rounded,
+                  icon: c.subtitlesEnabled
+                      ? Icons.visibility_rounded
+                      : Icons.visibility_off_rounded,
                   tooltip: c.subtitlesEnabled ? '隐藏字幕' : '显示字幕',
                   onTap: c.toggleSubtitles,
                 ),
@@ -770,33 +922,44 @@ class _SubtitleCardState extends State<_SubtitleCard> {
                     body: '命名规则：视频名.srt、视频名.zh.srt、视频名.dual.srt',
                   )
                 : cues.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Text('这个视频还没有字幕', style: TextStyle(fontSize: 12, color: LColors.muted)),
-                            const SizedBox(height: 4),
-                            const Text('可以把 SRT 放在视频旁边，或手动导入', style: TextStyle(fontSize: 10.5, color: LColors.muted2)),
-                            const SizedBox(height: 10),
-                            LButton(label: '导入 SRT 字幕', icon: Icons.file_upload_outlined, height: 32, onTap: c.importSubtitle),
-                          ],
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          '这个视频还没有字幕',
+                          style: TextStyle(fontSize: 13, color: LColors.muted),
                         ),
-                      )
-                    : ListView.builder(
-                        controller: _scrollController,
-                        padding: EdgeInsets.zero,
-                        itemExtent: 40,
-                        itemCount: cues.length,
-                        itemBuilder: (context, index) {
-                          final cue = cues[index];
-                          final isActive = active == cue;
-                          return _CueRow(
-                            cue: cue,
-                            active: isActive,
-                            onTap: () => c.seekToCue(cue),
-                          );
-                        },
-                      ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          '可以把 SRT 放在视频旁边，或手动导入',
+                          style: TextStyle(fontSize: 12, color: LColors.muted2),
+                        ),
+                        const SizedBox(height: 10),
+                        LButton(
+                          label: '导入 SRT 字幕',
+                          icon: Icons.file_upload_outlined,
+                          height: 32,
+                          onTap: c.importSubtitle,
+                        ),
+                      ],
+                    ),
+                  )
+                : ListView.builder(
+                    controller: _scrollController,
+                    padding: EdgeInsets.zero,
+                    itemExtent: 40,
+                    itemCount: cues.length,
+                    itemBuilder: (context, index) {
+                      final cue = cues[index];
+                      final isActive = active == cue;
+                      return _CueRow(
+                        cue: cue,
+                        active: isActive,
+                        onTap: () => c.seekToCue(cue),
+                      );
+                    },
+                  ),
           ),
         ],
       ),
@@ -816,7 +979,9 @@ class _CueRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
       child: Material(
-        color: active ? LColors.lime.withValues(alpha: 0.09) : Colors.transparent,
+        color: active
+            ? LColors.lime.withValues(alpha: 0.09)
+            : Colors.transparent,
         borderRadius: BorderRadius.circular(9),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -831,7 +996,7 @@ class _CueRow extends StatelessWidget {
                   child: Text(
                     formatClock(Duration(milliseconds: cue.startMs)),
                     style: TextStyle(
-                      fontSize: 9.5,
+                      fontSize: 11,
                       color: active ? LColors.lime : LColors.muted2,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
@@ -843,7 +1008,7 @@ class _CueRow extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: 12.5,
                       color: active ? LColors.text : const Color(0xCCD8DAD2),
                       fontWeight: active ? FontWeight.w500 : FontWeight.w400,
                     ),
@@ -854,7 +1019,10 @@ class _CueRow extends StatelessWidget {
                     width: 5,
                     height: 5,
                     margin: const EdgeInsets.only(left: 6),
-                    decoration: const BoxDecoration(color: LColors.lime, shape: BoxShape.circle),
+                    decoration: const BoxDecoration(
+                      color: LColors.lime,
+                      shape: BoxShape.circle,
+                    ),
                   ),
               ],
             ),
@@ -866,7 +1034,11 @@ class _CueRow extends StatelessWidget {
 }
 
 class _EmptyHint extends StatelessWidget {
-  const _EmptyHint({required this.icon, required this.title, required this.body});
+  const _EmptyHint({
+    required this.icon,
+    required this.title,
+    required this.body,
+  });
 
   final IconData icon;
   final String title;
@@ -880,9 +1052,16 @@ class _EmptyHint extends StatelessWidget {
         children: [
           Icon(icon, size: 24, color: LColors.muted2),
           const SizedBox(height: 6),
-          Text(title, style: const TextStyle(fontSize: 11.5, color: LColors.muted)),
+          Text(
+            title,
+            style: const TextStyle(fontSize: 12.5, color: LColors.muted),
+          ),
           const SizedBox(height: 3),
-          Text(body, textAlign: TextAlign.center, style: const TextStyle(fontSize: 9.5, color: LColors.muted2)),
+          Text(
+            body,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 11, color: LColors.muted2),
+          ),
         ],
       ),
     );
@@ -900,7 +1079,10 @@ class _FileCard extends StatelessWidget {
     final media = c.current;
     final listNames = media == null
         ? ''
-        : c.videoLists.where((list) => list.paths.contains(media.path)).map((list) => list.title).join('、');
+        : c.videoLists
+              .where((list) => list.paths.contains(media.path))
+              .map((list) => list.title)
+              .join('、');
     return LPanel(
       padding: const EdgeInsets.fromLTRB(16, 13, 16, 12),
       child: Column(
@@ -908,9 +1090,16 @@ class _FileCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.insert_drive_file_outlined, size: 16, color: LColors.muted),
+              const Icon(
+                Icons.insert_drive_file_outlined,
+                size: 16,
+                color: LColors.muted,
+              ),
               const SizedBox(width: 7),
-              const Text('当前文件', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              const Text(
+                '当前文件',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              ),
               const Spacer(),
               if (media != null)
                 MiniIconButton(
@@ -934,26 +1123,59 @@ class _FileCard extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('尚未打开视频', style: TextStyle(fontSize: 12, color: LColors.muted)),
+                    Text(
+                      '尚未打开视频',
+                      style: TextStyle(fontSize: 13, color: LColors.muted),
+                    ),
                     SizedBox(height: 4),
-                    Text('打开本地视频后，这里会显示文件信息与续播位置', textAlign: TextAlign.center, style: TextStyle(fontSize: 9.5, color: LColors.muted2)),
+                    Text(
+                      '打开本地视频后，这里会显示文件信息与续播位置',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 11, color: LColors.muted2),
+                    ),
                   ],
                 ),
               ),
             )
           else ...[
-            Text(media.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+            Text(
+              media.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+            ),
             const SizedBox(height: 2),
-            Text(media.isRemote ? '在线播放 · 网络流' : media.fileName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 9.5, color: LColors.muted2)),
+            Text(
+              media.isRemote ? '在线播放 · 网络流' : media.fileName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, color: LColors.muted2),
+            ),
             const SizedBox(height: 9),
             Expanded(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
-                  _MetaRow(label: '时长', value: c.duration.inMilliseconds > 0 ? formatClock(c.duration) : '读取中…'),
-                  _MetaRow(label: '上次位置', value: formatClock(Duration(milliseconds: media.lastPositionMs))),
-                  _MetaRow(label: '字幕', value: c.hasSubtitles ? (c.subtitleName ?? '已加载') : '未加载'),
-                  _MetaRow(label: '视频列表', value: listNames.isEmpty ? '未加入' : listNames),
+                  _MetaRow(
+                    label: '时长',
+                    value: c.duration.inMilliseconds > 0
+                        ? formatClock(c.duration)
+                        : '读取中…',
+                  ),
+                  _MetaRow(
+                    label: '上次位置',
+                    value: formatClock(
+                      Duration(milliseconds: media.lastPositionMs),
+                    ),
+                  ),
+                  _MetaRow(
+                    label: '字幕',
+                    value: c.hasSubtitles ? (c.subtitleName ?? '已加载') : '未加载',
+                  ),
+                  _MetaRow(
+                    label: '视频列表',
+                    value: listNames.isEmpty ? '未加入' : listNames,
+                  ),
                 ],
               ),
             ),
@@ -974,7 +1196,10 @@ class _MetaRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Text(label, style: const TextStyle(fontSize: 10, color: LColors.muted2)),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 11.5, color: LColors.muted2),
+        ),
         const SizedBox(width: 10),
         Expanded(
           child: Text(
@@ -982,7 +1207,7 @@ class _MetaRow extends StatelessWidget {
             textAlign: TextAlign.right,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 10, color: LColors.muted),
+            style: const TextStyle(fontSize: 11.5, color: LColors.muted),
           ),
         ),
       ],
@@ -1027,11 +1252,15 @@ class _TimelineScrubberState extends State<_TimelineScrubber> {
   }
 
   void _onHover(double dx, double width) {
+    if (_dragRatio != null) return;
     if (width <= 0) return;
     final total = widget.controller.duration.inMilliseconds;
     if (total <= 0) return;
     final ratio = (dx / width).clamp(0.0, 1.0);
-    final seconds = (ratio * total / 1000).floor().clamp(0, widget.controller.duration.inSeconds);
+    final seconds = (ratio * total / 1000).floor().clamp(
+      0,
+      widget.controller.duration.inSeconds,
+    );
     if (_hoverSeconds == seconds && _hoverRatio != null) {
       setState(() => _hoverRatio = ratio);
       return;
@@ -1046,7 +1275,7 @@ class _TimelineScrubberState extends State<_TimelineScrubber> {
       _loading = cached == null;
     });
     if (cached != null) return;
-    _debounce = Timer(const Duration(milliseconds: 90), () async {
+    _debounce = Timer(const Duration(milliseconds: 160), () async {
       final path = await widget.controller.previewFrameAt(seconds);
       if (!mounted || token != _token) return;
       if (path != null) _cache[seconds] = path;
@@ -1073,37 +1302,70 @@ class _TimelineScrubberState extends State<_TimelineScrubber> {
   Widget build(BuildContext context) {
     final c = widget.controller;
     final total = c.duration.inMilliseconds;
-    final ratio = (widget.dragValue ?? (total > 0 ? c.progress : 0.0)).clamp(0.0, 1.0);
+    final ratio = (widget.dragValue ?? (total > 0 ? c.progress : 0.0)).clamp(
+      0.0,
+      1.0,
+    );
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
         final x = ratio * width;
-        final previewLeft = (((_hoverRatio ?? 0.0) * width) - 88).clamp(0.0, math.max(0.0, width - 176)).toDouble();
+        final previewLeft = (((_hoverRatio ?? 0.0) * width) - 88)
+            .clamp(0.0, math.max(0.0, width - 176))
+            .toDouble();
         return MouseRegion(
-          cursor: total > 0 ? SystemMouseCursors.click : SystemMouseCursors.basic,
+          cursor: total > 0
+              ? SystemMouseCursors.click
+              : SystemMouseCursors.basic,
           onHover: (event) => _onHover(event.localPosition.dx, width),
           onExit: (_) => _clearHover(),
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTapDown: total > 0 ? (details) => widget.onChangeEnd((details.localPosition.dx / width).clamp(0.0, 1.0)) : null,
+            onTapUp: total > 0
+                ? (details) => widget.onChangeEnd(
+                    (details.localPosition.dx / width).clamp(0.0, 1.0),
+                  )
+                : null,
             onHorizontalDragStart: total > 0
                 ? (details) {
-                    final r = (details.localPosition.dx / width).clamp(0.0, 1.0);
-                    _dragRatio = r;
+                    final r = (details.localPosition.dx / width).clamp(
+                      0.0,
+                      1.0,
+                    );
+                    _debounce?.cancel();
+                    _token++;
+                    setState(() {
+                      _dragRatio = r;
+                      _hoverRatio = null;
+                      _hoverSeconds = null;
+                      _previewPath = null;
+                      _loading = false;
+                    });
                     widget.onChanged(r);
                   }
                 : null,
             onHorizontalDragUpdate: total > 0
                 ? (details) {
-                    final r = (details.localPosition.dx / width).clamp(0.0, 1.0);
+                    final r = (details.localPosition.dx / width).clamp(
+                      0.0,
+                      1.0,
+                    );
                     _dragRatio = r;
                     widget.onChanged(r);
                   }
                 : null,
             onHorizontalDragEnd: total > 0
                 ? (_) {
-                    widget.onChangeEnd(_dragRatio ?? ratio);
+                    final r = _dragRatio ?? ratio;
                     _dragRatio = null;
+                    widget.onChangeEnd(r);
+                  }
+                : null,
+            onHorizontalDragCancel: total > 0
+                ? () {
+                    final r = _dragRatio;
+                    _dragRatio = null;
+                    if (r != null) widget.onChangeEnd(r);
                   }
                 : null,
             child: SizedBox(
@@ -1117,7 +1379,10 @@ class _TimelineScrubberState extends State<_TimelineScrubber> {
                     top: 9,
                     height: 4,
                     child: DecoratedBox(
-                      decoration: BoxDecoration(color: const Color(0x3DFFFFFF), borderRadius: BorderRadius.circular(99)),
+                      decoration: BoxDecoration(
+                        color: const Color(0x3DFFFFFF),
+                        borderRadius: BorderRadius.circular(99),
+                      ),
                     ),
                   ),
                   Positioned(
@@ -1129,7 +1394,9 @@ class _TimelineScrubberState extends State<_TimelineScrubber> {
                       decoration: BoxDecoration(
                         color: LColors.lime,
                         borderRadius: BorderRadius.circular(99),
-                        boxShadow: const [BoxShadow(color: Color(0x66D4FF6A), blurRadius: 10)],
+                        boxShadow: const [
+                          BoxShadow(color: Color(0x66D4FF6A), blurRadius: 10),
+                        ],
                       ),
                     ),
                   ),
@@ -1143,7 +1410,9 @@ class _TimelineScrubberState extends State<_TimelineScrubber> {
                         color: LColors.lime,
                         shape: BoxShape.circle,
                         border: Border.all(color: const Color(0x33000000)),
-                        boxShadow: const [BoxShadow(color: Color(0x44D4FF6A), blurRadius: 8)],
+                        boxShadow: const [
+                          BoxShadow(color: Color(0x44D4FF6A), blurRadius: 8),
+                        ],
                       ),
                     ),
                   ),
@@ -1168,7 +1437,11 @@ class _TimelineScrubberState extends State<_TimelineScrubber> {
 }
 
 class _HoverFramePreview extends StatelessWidget {
-  const _HoverFramePreview({required this.time, required this.path, required this.loading});
+  const _HoverFramePreview({
+    required this.time,
+    required this.path,
+    required this.loading,
+  });
 
   final int time;
   final String? path;
@@ -1182,10 +1455,16 @@ class _HoverFramePreview extends StatelessWidget {
       width: 176,
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: const Color(0xF0101614),
+        color: const Color(0xF016181B),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: LColors.lineStrong),
-        boxShadow: const [BoxShadow(color: Color(0x99000000), blurRadius: 22, offset: Offset(0, 8))],
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x99000000),
+            blurRadius: 22,
+            offset: Offset(0, 8),
+          ),
+        ],
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1201,16 +1480,33 @@ class _HoverFramePreview extends StatelessWidget {
                       fit: BoxFit.cover,
                       gaplessPlayback: true,
                       errorBuilder: (_, _, _) => const ColoredBox(
-                        color: Color(0xFF101816),
-                        child: Center(child: Icon(Icons.hide_image_outlined, size: 22, color: LColors.muted2)),
+                        color: Color(0xFF16181B),
+                        child: Center(
+                          child: Icon(
+                            Icons.hide_image_outlined,
+                            size: 22,
+                            color: LColors.muted2,
+                          ),
+                        ),
                       ),
                     )
                   : ColoredBox(
-                      color: const Color(0xFF101816),
+                      color: const Color(0xFF16181B),
                       child: Center(
                         child: loading
-                            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFD8D1B8)))
-                            : const Icon(Icons.hide_image_outlined, size: 22, color: LColors.muted2),
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Color(0xFFD8D1B8),
+                                ),
+                              )
+                            : const Icon(
+                                Icons.hide_image_outlined,
+                                size: 22,
+                                color: LColors.muted2,
+                              ),
                       ),
                     ),
             ),
@@ -1220,9 +1516,24 @@ class _HoverFramePreview extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 2),
             child: Row(
               children: [
-                Text('$m:$s', style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w600, color: Color(0xFFE8E2D0), fontFeatures: [FontFeature.tabularFigures()])),
+                Text(
+                  '$m:$s',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFFE8E2D0),
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
                 const Spacer(),
-                Text(path != null ? '帧预览' : loading ? '加载中…' : '暂无预览', style: const TextStyle(fontSize: 8, color: LColors.muted2)),
+                Text(
+                  path != null
+                      ? '帧预览'
+                      : loading
+                      ? '加载中…'
+                      : '暂无预览',
+                  style: const TextStyle(fontSize: 10.5, color: LColors.muted2),
+                ),
               ],
             ),
           ),

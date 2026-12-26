@@ -4,43 +4,55 @@ import 'package:flutter/material.dart';
 
 /// Lumareel design tokens shared by the Flutter UI and the HTML prototype.
 abstract final class LColors {
-  static const bg = Color(0xFF080B0A);
-  static const window = Color(0xFF0B100E);
-  static const sidebar = Color(0xFF0C110F);
-  static const panel = Color(0xFF111715);
-  static const panelAlt = Color(0xFF151C19);
-  static const panelSoft = Color(0xFF0E1412);
+  // Neutral charcoal surfaces: close to black/grey streaming apps instead of
+  // the earlier green-tinted dark theme.
+  static const bg = Color(0xFF090A0C);
+  static const window = Color(0xFF0D0E11);
+  static const sidebar = Color(0xFF0F1013);
+  static const panel = Color(0xFF16181B);
+  static const panelAlt = Color(0xFF1D2024);
+  static const panelSoft = Color(0xFF121417);
   static const line = Color(0x14FFFFFF);
-  static const lineStrong = Color(0x26FFFFFF);
-  static const text = Color(0xFFF4F1E8);
-  static const muted = Color(0xFF9AA39D);
-  static const muted2 = Color(0xFF69746F);
+  static const lineStrong = Color(0x29FFFFFF);
+  static const text = Color(0xFFF3F4F2);
+  static const muted = Color(0xFFA9AFB6);
+  static const muted2 = Color(0xFF7E858D);
   static const lime = Color(0xFFD4FF6A);
-  static const limeSoft = Color(0x1AD4FF6A);
-  static const mint = Color(0xFF7FE3C0);
-  static const mintSoft = Color(0x147FE3C0);
-  static const amber = Color(0xFFF0C279);
-  static const amberSoft = Color(0x1AF0C279);
-  static const danger = Color(0xFFFF8B80);
-  static const blue = Color(0xFF8DC5FF);
+  static const limeSoft = Color(0x16D4FF6A);
+  static const mint = Color(0xFF9FBEB2);
+  static const mintSoft = Color(0x149FBEB2);
+  static const amber = Color(0xFFE6BF87);
+  static const amberSoft = Color(0x1AE6BF87);
+  static const danger = Color(0xFFFF8F84);
+  static const blue = Color(0xFF91C0F2);
 }
 
-const String kDisplayFont = 'Georgia';
+const String kUiFont = 'NotoSansSC';
+const List<String> kUiFontFallback = [
+  'Segoe UI Variable',
+  'Segoe UI',
+  'Microsoft YaHei UI',
+  'PingFang SC',
+  'sans-serif',
+];
+const String kDisplayFont = 'Noto Serif SC';
 
 ThemeData lumareelTheme() {
   final base = ThemeData(
     brightness: Brightness.dark,
     useMaterial3: true,
+    fontFamily: kUiFont,
+    fontFamilyFallback: kUiFontFallback,
     scaffoldBackgroundColor: LColors.bg,
     colorScheme: const ColorScheme.dark(
       primary: LColors.lime,
-      onPrimary: Color(0xFF11170B),
+      onPrimary: Color(0xFF111316),
       secondary: LColors.mint,
-      onSecondary: Color(0xFF07130F),
+      onSecondary: Color(0xFF111316),
       surface: LColors.panel,
       onSurface: LColors.text,
       error: LColors.danger,
-      onError: Color(0xFF270B08),
+      onError: Color(0xFF26100D),
       outline: LColors.lineStrong,
     ),
     splashFactory: NoSplash.splashFactory,
@@ -52,10 +64,26 @@ ThemeData lumareelTheme() {
   final textTheme = base.textTheme
       .apply(bodyColor: LColors.text, displayColor: LColors.text)
       .copyWith(
-        bodyLarge: const TextStyle(fontSize: 14, height: 1.45, color: LColors.text),
-        bodyMedium: const TextStyle(fontSize: 13, height: 1.45, color: LColors.text),
-        bodySmall: const TextStyle(fontSize: 11.5, height: 1.45, color: LColors.muted),
-        labelSmall: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: LColors.muted),
+        bodyLarge: const TextStyle(
+          fontSize: 15,
+          height: 1.45,
+          color: LColors.text,
+        ),
+        bodyMedium: const TextStyle(
+          fontSize: 14,
+          height: 1.45,
+          color: LColors.text,
+        ),
+        bodySmall: const TextStyle(
+          fontSize: 12.5,
+          height: 1.45,
+          color: LColors.muted,
+        ),
+        labelSmall: const TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w600,
+          color: LColors.muted,
+        ),
       );
 
   return base.copyWith(
@@ -67,7 +95,11 @@ ThemeData lumareelTheme() {
       secondaryActiveTrackColor: const Color(0x24FFFFFF),
       thumbColor: LColors.lime,
       overlayColor: LColors.lime.withValues(alpha: 0.12),
-      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6, elevation: 0, pressedElevation: 0),
+      thumbShape: const RoundSliderThumbShape(
+        enabledThumbRadius: 6,
+        elevation: 0,
+        pressedElevation: 0,
+      ),
       overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
       trackShape: const RoundedRectSliderTrackShape(),
       showValueIndicator: ShowValueIndicator.never,
@@ -81,11 +113,11 @@ ThemeData lumareelTheme() {
     tooltipTheme: TooltipThemeData(
       waitDuration: const Duration(milliseconds: 550),
       decoration: BoxDecoration(
-        color: const Color(0xFF1A2320),
+        color: const Color(0xFF1F2226),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: LColors.lineStrong),
       ),
-      textStyle: const TextStyle(fontSize: 11, color: LColors.text),
+      textStyle: const TextStyle(fontSize: 12, color: LColors.text),
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
     ),
   );

@@ -105,12 +105,12 @@ Future<void> showPlayerToolsDialog(BuildContext context, LumareelController cont
               padding: const EdgeInsets.only(bottom: 7),
               child: Row(
                 children: [
-                  SizedBox(width: 36, child: Text(label, style: const TextStyle(fontSize: 11, color: LColors.muted))),
+                  SizedBox(width: 36, child: Text(label, style: const TextStyle(fontSize: 12, color: LColors.muted))),
                   _TimeField(controller: start, onPickCurrent: () => fillCurrent(start)),
-                  const Padding(padding: EdgeInsets.symmetric(horizontal: 4), child: Text('→', style: TextStyle(fontSize: 10, color: LColors.muted2))),
+                  const Padding(padding: EdgeInsets.symmetric(horizontal: 4), child: Text('→', style: TextStyle(fontSize: 11.5, color: LColors.muted2))),
                   _TimeField(controller: end, onPickCurrent: () => fillCurrent(end)),
                   const Spacer(),
-                  const Text('mm:ss', style: TextStyle(fontSize: 9.5, color: LColors.muted2)),
+                  const Text('mm:ss', style: TextStyle(fontSize: 11, color: LColors.muted2)),
                 ],
               ),
             );
@@ -133,13 +133,13 @@ Future<void> showPlayerToolsDialog(BuildContext context, LumareelController cont
                         children: [
                           const Icon(Icons.tune_rounded, size: 18, color: LColors.lime),
                           const SizedBox(width: 7),
-                          const Text('播放工具', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                          const Text('播放工具', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
                           const Spacer(),
                           MiniIconButton(icon: Icons.close_rounded, tooltip: '关闭', onTap: () => Navigator.of(dialogContext).pop(), size: 28, iconSize: 17),
                         ],
                       ),
                       const SizedBox(height: 4),
-                      Text(media.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: LColors.muted)),
+                      Text(media.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: LColors.muted)),
                       const SizedBox(height: 12),
                       Row(
                         children: [
@@ -154,13 +154,13 @@ Future<void> showPlayerToolsDialog(BuildContext context, LumareelController cont
                             },
                           ),
                           const SizedBox(width: 8),
-                          const Expanded(child: Text('保存为 PNG 到「文档 / Lumareel / Screenshots」；当前帧位置与画面同步。', style: TextStyle(fontSize: 9.5, color: LColors.muted2, height: 1.45))),
+                          const Expanded(child: Text('保存为 PNG 到「文档 / Lumareel / Screenshots」；当前帧位置与画面同步。', style: TextStyle(fontSize: 11, color: LColors.muted2, height: 1.45))),
                         ],
                       ),
                       const SizedBox(height: 12),
                       Row(
                         children: [
-                          const Text('录制片段', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                          const Text('录制片段', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
                           const SizedBox(width: 7),
                           LTag(
                             label: controller.recording ? '录制中' : controller.recordingBusy ? '保存中' : '当前视频流',
@@ -208,7 +208,7 @@ Future<void> showPlayerToolsDialog(BuildContext context, LumareelController cont
                               controller.recording
                                   ? '正在录制，停止后保存到「文档 / Lumareel / Recordings」。'
                                   : '从当前播放位置录到停止位置，保持播放即可；停止后自动保存。',
-                              style: const TextStyle(fontSize: 9.5, color: LColors.muted2, height: 1.45),
+                              style: const TextStyle(fontSize: 11, color: LColors.muted2, height: 1.45),
                             ),
                           ),
                         ],
@@ -234,22 +234,22 @@ Future<void> showPlayerToolsDialog(BuildContext context, LumareelController cont
                           ),
                           const SizedBox(width: 5),
                           const Expanded(
-                            child: Text('MP4 保留音频；GIF 无音频。录制前请保持播放。', style: TextStyle(fontSize: 9.5, color: LColors.muted2, height: 1.45)),
+                            child: Text('MP4 保留音频；GIF 无音频。录制前请保持播放。', style: TextStyle(fontSize: 11, color: LColors.muted2, height: 1.45)),
                           ),
                         ],
                       ),
                       if (controller.recordingError != null) ...[
                         const SizedBox(height: 7),
-                        Text(controller.recordingError!, style: const TextStyle(fontSize: 10.5, color: _recCoral)),
+                        Text(controller.recordingError!, style: const TextStyle(fontSize: 12, color: _recCoral)),
                       ],
                       const Divider(height: 22, color: LColors.line),
                       Row(
                         children: [
-                          const Text('片头与片尾', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                          const Text('片头与片尾', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
                           const SizedBox(width: 7),
                           const LTag(label: '按媒体记住', color: LColors.mint),
                           const Spacer(),
-                          Text(media.isRemote ? '在线播放不持久化' : '自动跳过', style: const TextStyle(fontSize: 10, color: LColors.muted2)),
+                          Text(media.isRemote ? '在线播放不持久化' : '自动跳过', style: const TextStyle(fontSize: 11.5, color: LColors.muted2)),
                         ],
                       ),
                       const SizedBox(height: 9),
@@ -264,7 +264,7 @@ Future<void> showPlayerToolsDialog(BuildContext context, LumareelController cont
                       ),
                       if (error != null) ...[
                         const SizedBox(height: 7),
-                        Text(error!, style: const TextStyle(fontSize: 10.5, color: LColors.danger)),
+                        Text(error!, style: const TextStyle(fontSize: 12, color: LColors.danger)),
                       ],
                       const SizedBox(height: 9),
                       Row(
@@ -286,11 +286,11 @@ Future<void> showPlayerToolsDialog(BuildContext context, LumareelController cont
                       const Divider(height: 22, color: LColors.line),
                       Row(
                         children: [
-                          const Text('A-B 循环', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                          const Text('A-B 循环', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
                           const SizedBox(width: 8),
                           Text(
                             controller.loopAms == null ? '未设置' : (controller.loopBms == null ? 'A ${_fmtMs(controller.loopAms!)} · 待设 B 点' : '${_fmtMs(controller.loopAms!)} → ${_fmtMs(controller.loopBms!)}'),
-                            style: const TextStyle(fontSize: 11, color: LColors.muted),
+                            style: const TextStyle(fontSize: 12, color: LColors.muted),
                           ),
                           const Spacer(),
                           LButton(
@@ -323,7 +323,7 @@ Future<void> showPlayerToolsDialog(BuildContext context, LumareelController cont
                         ],
                       ),
                       const SizedBox(height: 5),
-                      const Text('A-B 循环优先于片头片尾自动跳过：播放到 B 点会回到 A 点，直到你点「清除」。', style: TextStyle(fontSize: 9.5, color: LColors.muted2, height: 1.45)),
+                      const Text('A-B 循环优先于片头片尾自动跳过：播放到 B 点会回到 A 点，直到你点「清除」。', style: TextStyle(fontSize: 11, color: LColors.muted2, height: 1.45)),
                     ],
                   ),
                 ),
@@ -358,10 +358,10 @@ class _TimeField extends StatelessWidget {
           child: TextField(
             controller: controller,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
+            style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
             decoration: InputDecoration(
               filled: true,
-              fillColor: const Color(0xFF0A100E),
+              fillColor: const Color(0xFF121417),
               contentPadding: const EdgeInsets.symmetric(horizontal: 5, vertical: 8),
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(7), borderSide: const BorderSide(color: LColors.line)),
               enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(7), borderSide: const BorderSide(color: LColors.line)),
@@ -402,7 +402,7 @@ class _ToggleChip extends StatelessWidget {
             children: [
               Icon(value ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, size: 13, color: value ? LColors.lime : LColors.muted2),
               const SizedBox(width: 5),
-              Text(label, style: TextStyle(fontSize: 10.5, color: value ? LColors.lime : LColors.muted)),
+              Text(label, style: TextStyle(fontSize: 12, color: value ? LColors.lime : LColors.muted)),
             ],
           ),
         ),
@@ -439,7 +439,7 @@ class _FormatChip extends StatelessWidget {
           ),
           child: Text(
             label,
-            style: TextStyle(fontSize: 10, fontWeight: selected ? FontWeight.w600 : FontWeight.w400, color: selected ? LColors.lime : LColors.muted),
+            style: TextStyle(fontSize: 11.5, fontWeight: selected ? FontWeight.w600 : FontWeight.w400, color: selected ? LColors.lime : LColors.muted),
           ),
         ),
       ),
@@ -479,7 +479,7 @@ class _RecordActionButton extends StatelessWidget {
               const SizedBox(width: 6),
               Text(
                 busy ? '正在保存…' : (recording ? '停止并保存' : '开始录制'),
-                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: recording ? const Color(0xFFF6DAD5) : _recCoral),
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: recording ? const Color(0xFFF6DAD5) : _recCoral),
               ),
             ],
           ),

@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart' hide SubtitleTrack;
+import 'package:media_kit/media_kit.dart' as mk show SubtitleTrack;
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:pasteboard/pasteboard.dart';
 import 'package:path/path.dart' as p;
@@ -32,7 +33,8 @@ enum AppSection { player, library, lists, downloads, studio, settings }
 
 /// Application state, playback controller, library and collection manager.
 class LumareelController extends ChangeNotifier {
-  LumareelController({LumareelDatabase? database}) : _db = database ?? LumareelDatabase();
+  LumareelController({LumareelDatabase? database})
+    : _db = database ?? LumareelDatabase();
 
   final LumareelDatabase _db;
 
@@ -55,6 +57,9 @@ class LumareelController extends ChangeNotifier {
   bool loading = false;
   bool subtitlesEnabled = true;
   bool autoNext = true;
+  bool autoLoadSubtitles = true;
+  bool resumePlayback = true;
+  bool screenshotWithSubtitles = false;
   double volume = 1.0;
   double speed = 1.0;
   String? subtitleName;
@@ -73,6 +78,10 @@ class LumareelController extends ChangeNotifier {
   bool _resumed = false;
   int _pendingResumeMs = 0;
   DateTime _lastSavedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastPlayheadTick = DateTime.fromMillisecondsSinceEpoch(0);
+  final ValueNotifier<int> playheadTick = ValueNotifier<int>(0);
+  bool _windowDragging = false;
+  Timer? _windowDragTimer;
   Timer? _noticeTimer;
 
   Process? _downloadProcess;
@@ -171,7 +180,9 @@ class LumareelController extends ChangeNotifier {
   int get currentEpisodeIndex {
     final series = currentSeries;
     if (series == null) return -1;
-    return series.episodes.indexWhere((episode) => episode.path == current?.path);
+    return series.episodes.indexWhere(
+      (episode) => episode.path == current?.path,
+    );
   }
 
   /// The next item in the active playback queue (series or video list), if any.
@@ -185,7 +196,8 @@ class LumareelController extends ChangeNotifier {
     return null;
   }
 
-  List<MediaItem> get currentSeriesEpisodes => episodesForSeries(current?.seriesId);
+  List<MediaItem> get currentSeriesEpisodes =>
+      episodesForSeries(current?.seriesId);
 
   // ---------------------------------------------------------------------------
   // Init / streams
@@ -203,7 +215,12 @@ class LumareelController extends ChangeNotifier {
     subtitlesEnabled = settings['subtitles'] as bool? ?? true;
     autoNext = settings['autoNext'] as bool? ?? true;
     clipboardMonitoring = settings['clipboard'] as bool? ?? true;
-    recordingFormat = (settings['recordFormat'] as String? ?? 'mp4') == 'gif' ? 'gif' : 'mp4';
+    autoLoadSubtitles = settings['autoLoadSubtitles'] as bool? ?? true;
+    resumePlayback = settings['resume'] as bool? ?? true;
+    screenshotWithSubtitles = settings['screenshotSubtitles'] as bool? ?? false;
+    recordingFormat = (settings['recordFormat'] as String? ?? 'mp4') == 'gif'
+        ? 'gif'
+        : 'mp4';
     recordSubtitles = settings['recordSubtitles'] as bool? ?? false;
 
     _bindStreams();
@@ -239,8 +256,9 @@ class LumareelController extends ChangeNotifier {
       }
     }
 
-    final existing = _library.where((item) => File(item.path).existsSync()).toList()
-      ..sort((a, b) => b.lastPlayedAt.compareTo(a.lastPlayedAt));
+    final existing =
+        _library.where((item) => File(item.path).existsSync()).toList()
+          ..sort((a, b) => b.lastPlayedAt.compareTo(a.lastPlayedAt));
     if (existing.isNotEmpty) {
       _setQueueForSeries(existing.first);
       await _openMedia(existing.first, autoplay: false, switchSection: false);
@@ -265,14 +283,19 @@ class LumareelController extends ChangeNotifier {
     final existing = _db.loadSeries(_library);
     Series? match;
     for (final series in existing) {
-      if (series.title.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim() == guess.key) {
+      if (series.title.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim() ==
+          guess.key) {
         match = series;
         break;
       }
     }
     final id = match?.id ?? 'series-${DateTime.now().microsecondsSinceEpoch}';
     if (match == null) {
-      _db.upsertSeries(id: id, title: guess.title, coverVariant: _library.length % 4);
+      _db.upsertSeries(
+        id: id,
+        title: guess.title,
+        coverVariant: _library.length % 4,
+      );
     }
     item.seriesId = id;
     item.seasonNumber = guess.season;
@@ -304,16 +327,28 @@ class LumareelController extends ChangeNotifier {
       _applyPlayerTools();
       final media = current;
       if (media != null) {
-        final total = duration.inMilliseconds > 0 ? duration.inMilliseconds : media.durationMs;
-        if (value.inMilliseconds > 0 && (total == 0 || value.inMilliseconds < total - 400)) {
+        final total = duration.inMilliseconds > 0
+            ? duration.inMilliseconds
+            : media.durationMs;
+        if (value.inMilliseconds > 0 &&
+            (total == 0 || value.inMilliseconds < total - 400)) {
           media.lastPositionMs = value.inMilliseconds;
         }
-        if (DateTime.now().difference(_lastSavedAt) > const Duration(seconds: 3)) {
+        if (DateTime.now().difference(_lastSavedAt) >
+            const Duration(seconds: 3)) {
           _lastSavedAt = DateTime.now();
           _persistMedia(media);
         }
       }
-      _notify();
+      // Only widgets that display the playhead listen to playheadTick, so the
+      // shell chrome and the video surface are not rebuilt while playing or
+      // moving the window. 10 Hz keeps clocks and subtitles smooth.
+      if (_windowDragging) return;
+      final now = DateTime.now();
+      if (now.difference(_lastPlayheadTick).inMilliseconds >= 100) {
+        _lastPlayheadTick = now;
+        playheadTick.value++;
+      }
     });
 
     _durationSub = player.stream.duration.listen((value) {
@@ -326,8 +361,13 @@ class LumareelController extends ChangeNotifier {
         }
         if (!_resumed && _pendingResumeMs > 0) {
           _resumed = true;
-          final target = math.min(_pendingResumeMs, math.max(0, value.inMilliseconds - 1200));
-          if (target > 1000) unawaited(player.seek(Duration(milliseconds: target)));
+          final target = math.min(
+            _pendingResumeMs,
+            math.max(0, value.inMilliseconds - 1200),
+          );
+          if (target > 1000) {
+            unawaited(player.seek(Duration(milliseconds: target)));
+          }
         }
       }
       _notify();
@@ -378,17 +418,27 @@ class LumareelController extends ChangeNotifier {
   // Opening media
   // ---------------------------------------------------------------------------
 
-  Future<void> _openPathInternal(String path, {required bool autoplay, bool setQueueFromSeries = true}) async {
+  Future<void> _openPathInternal(
+    String path, {
+    required bool autoplay,
+    bool setQueueFromSeries = true,
+  }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     var item = mediaAtPath(path);
     if (item == null) {
-      item = MediaItem(path: path, title: MediaItem.titleFromPath(path), lastPlayedAt: now);
+      item = MediaItem(
+        path: path,
+        title: MediaItem.titleFromPath(path),
+        lastPlayedAt: now,
+      );
       _library.insert(0, item);
       _db.upsertMedia(item);
     }
     item.lastPlayedAt = now;
     var collectionsChanged = false;
-    if (item.seriesId == null && _tryAssignSeries(item)) collectionsChanged = true;
+    if (item.seriesId == null && _tryAssignSeries(item)) {
+      collectionsChanged = true;
+    }
     _db.upsertMedia(item);
     if (collectionsChanged) _reloadCollections();
     if (setQueueFromSeries) _setQueueForSeries(item);
@@ -402,7 +452,20 @@ class LumareelController extends ChangeNotifier {
   Future<void> openFilePicker() async {
     final file = await openFile(
       acceptedTypeGroups: const [
-        XTypeGroup(label: '视频文件', extensions: ['mp4', 'mkv', 'webm', 'mov', 'm4v', 'avi', 'ts', 'flv', 'wmv']),
+        XTypeGroup(
+          label: '视频文件',
+          extensions: [
+            'mp4',
+            'mkv',
+            'webm',
+            'mov',
+            'm4v',
+            'avi',
+            'ts',
+            'flv',
+            'wmv',
+          ],
+        ),
       ],
       confirmButtonText: '打开视频',
     );
@@ -412,7 +475,10 @@ class LumareelController extends ChangeNotifier {
 
   /// Resolves [webpageUrl] to a single stream URL and starts playing it as a
   /// transient remote item. Remote items are not added to the media library.
-  Future<void> playRemoteUrl({required String title, required String webpageUrl}) async {
+  Future<void> playRemoteUrl({
+    required String title,
+    required String webpageUrl,
+  }) async {
     _setNotice('正在解析在线播放地址…');
     final direct = await YtDlpService.directUrl(webpageUrl);
     _playQueue = null;
@@ -426,7 +492,11 @@ class LumareelController extends ChangeNotifier {
     if (error == null) _setNotice('在线播放：${item.title}');
   }
 
-  Future<void> _openMedia(MediaItem item, {required bool autoplay, bool switchSection = true}) async {
+  Future<void> _openMedia(
+    MediaItem item, {
+    required bool autoplay,
+    bool switchSection = true,
+  }) async {
     if (recording) unawaited(stopRecording());
     if (current != null && current!.path != item.path) {
       _syncCurrentPosition();
@@ -446,7 +516,9 @@ class LumareelController extends ChangeNotifier {
     _cues.clear();
     subtitleName = null;
     subtitlePath = null;
-    _pendingResumeMs = item.lastPositionMs > 0 ? item.lastPositionMs : 0;
+    _pendingResumeMs = resumePlayback && item.lastPositionMs > 0
+        ? item.lastPositionMs
+        : 0;
     _resumed = _pendingResumeMs <= 0;
     if (switchSection) section = AppSection.player;
     _notify();
@@ -460,6 +532,9 @@ class LumareelController extends ChangeNotifier {
 
     try {
       await player.open(Media(item.path), play: autoplay);
+      // Subtitles are parsed and rendered by the Flutter overlay; disable
+      // mpv's automatic sidecar rendering so the same SRT is not drawn twice.
+      await player.setSubtitleTrack(mk.SubtitleTrack.no());
       if (!item.isRemote) await _loadSubtitleFor(item);
       _lastSavedAt = DateTime.now();
       _persistMedia(item);
@@ -477,7 +552,9 @@ class LumareelController extends ChangeNotifier {
     if (item.subtitlePath != null && await File(item.subtitlePath!).exists()) {
       track = await loadSubtitleFile(item.subtitlePath!);
     }
-    track ??= await findSidecarSubtitle(item.path);
+    if (track == null && autoLoadSubtitles) {
+      track = await findSidecarSubtitle(item.path);
+    }
     if (track != null) {
       _cues
         ..clear()
@@ -536,7 +613,8 @@ class LumareelController extends ChangeNotifier {
     if (playing) {
       await player.pause();
     } else {
-      if (duration.inMilliseconds > 0 && position.inMilliseconds >= duration.inMilliseconds - 300) {
+      if (duration.inMilliseconds > 0 &&
+          position.inMilliseconds >= duration.inMilliseconds - 300) {
         await player.seek(Duration.zero);
         position = Duration.zero;
       }
@@ -551,9 +629,12 @@ class LumareelController extends ChangeNotifier {
   Future<void> seekTo(Duration target) async {
     if (current == null) return;
     final maxMs = duration.inMilliseconds;
-    final ms = target.inMilliseconds.clamp(0, maxMs > 0 ? maxMs : target.inMilliseconds).toInt();
+    final ms = target.inMilliseconds
+        .clamp(0, maxMs > 0 ? maxMs : target.inMilliseconds)
+        .toInt();
     final safe = Duration(milliseconds: math.max(0, ms));
     position = safe;
+    playheadTick.value++;
     await player.seek(safe);
     _notify();
   }
@@ -561,14 +642,19 @@ class LumareelController extends ChangeNotifier {
   Future<void> seekToFraction(double fraction) async {
     final total = duration.inMilliseconds;
     if (total <= 0) return;
-    await seekTo(Duration(milliseconds: (total * fraction.clamp(0.0, 1.0)).round()));
+    await seekTo(
+      Duration(milliseconds: (total * fraction.clamp(0.0, 1.0)).round()),
+    );
   }
 
-  Future<void> seekBy(int seconds) async => seekTo(position + Duration(seconds: seconds));
+  Future<void> seekBy(int seconds) async =>
+      seekTo(position + Duration(seconds: seconds));
 
-  Future<void> seekToCue(SubtitleCue cue) async => seekTo(Duration(milliseconds: cue.startMs + 50));
+  Future<void> seekToCue(SubtitleCue cue) async =>
+      seekTo(Duration(milliseconds: cue.startMs + 50));
 
-  Future<void> toggleMute() async => volume > 0.001 ? setVolume(0) : setVolume(1);
+  Future<void> toggleMute() async =>
+      volume > 0.001 ? setVolume(0) : setVolume(1);
 
   Future<void> setVolume(double value) async {
     volume = value.clamp(0.0, 1.0);
@@ -598,6 +684,31 @@ class LumareelController extends ChangeNotifier {
     _setNotice(value ? '已开启自动连播' : '已切换为手动选集');
   }
 
+  Future<void> setAutoLoadSubtitles(bool value) async {
+    if (autoLoadSubtitles == value) return;
+    autoLoadSubtitles = value;
+    await _saveSettings();
+    final media = current;
+    if (value && media != null && !media.isRemote && _cues.isEmpty) {
+      await _loadSubtitleFor(media);
+    }
+    _setNotice(value ? '已开启同目录字幕自动加载' : '已关闭同目录字幕自动加载');
+  }
+
+  Future<void> setResumePlayback(bool value) async {
+    if (resumePlayback == value) return;
+    resumePlayback = value;
+    await _saveSettings();
+    _setNotice(value ? '已开启继续上次播放位置' : '已关闭继续上次播放位置');
+  }
+
+  Future<void> setScreenshotWithSubtitles(bool value) async {
+    if (screenshotWithSubtitles == value) return;
+    screenshotWithSubtitles = value;
+    await _saveSettings();
+    _setNotice(value ? '截图将包含字幕' : '截图将不包含字幕');
+  }
+
   // ---------------------------------------------------------------------------
   // Player tools: screenshot, intro/outro skip, A-B loop
   // ---------------------------------------------------------------------------
@@ -608,19 +719,37 @@ class LumareelController extends ChangeNotifier {
     if (loopAms != null && loopBms != null) {
       if (ms >= loopBms!) {
         _applyingSkip = true;
-        unawaited(player.seek(Duration(milliseconds: loopAms!)).whenComplete(() => _applyingSkip = false));
+        unawaited(
+          player
+              .seek(Duration(milliseconds: loopAms!))
+              .whenComplete(() => _applyingSkip = false),
+        );
       }
       return;
     }
-    if (segments.skipIntro && segments.hasIntro && ms >= segments.introStartMs && ms < segments.introEndMs) {
+    if (segments.skipIntro &&
+        segments.hasIntro &&
+        ms >= segments.introStartMs &&
+        ms < segments.introEndMs) {
       _applyingSkip = true;
-      unawaited(player.seek(Duration(milliseconds: segments.introEndMs)).whenComplete(() => _applyingSkip = false));
+      unawaited(
+        player
+            .seek(Duration(milliseconds: segments.introEndMs))
+            .whenComplete(() => _applyingSkip = false),
+      );
       _setNotice('已跳过片头');
       return;
     }
-    if (segments.skipOutro && segments.hasOutro && ms >= segments.outroStartMs && ms < segments.outroEndMs) {
+    if (segments.skipOutro &&
+        segments.hasOutro &&
+        ms >= segments.outroStartMs &&
+        ms < segments.outroEndMs) {
       _applyingSkip = true;
-      unawaited(player.seek(Duration(milliseconds: segments.outroEndMs)).whenComplete(() => _applyingSkip = false));
+      unawaited(
+        player
+            .seek(Duration(milliseconds: segments.outroEndMs))
+            .whenComplete(() => _applyingSkip = false),
+      );
       _setNotice('已跳过片尾');
     }
   }
@@ -691,17 +820,43 @@ class LumareelController extends ChangeNotifier {
       final safeTitle = media.title.replaceAll(RegExp(r'[\\/:*?"<>|]+'), '_');
       final now = DateTime.now();
       String two(int value) => value.toString().padLeft(2, '0');
-      final stamp = '${now.year}${two(now.month)}${two(now.day)}_${two(now.hour)}${two(now.minute)}${two(now.second)}';
-      final target = p.join(dir.path, '${safeTitle.isEmpty ? 'frame' : safeTitle}_$stamp.png');
+      final stamp =
+          '${now.year}${two(now.month)}${two(now.day)}_${two(now.hour)}${two(now.minute)}${two(now.second)}';
+      final target = p.join(
+        dir.path,
+        '${safeTitle.isEmpty ? 'frame' : safeTitle}_$stamp.png',
+      );
+      String? workingDirectory;
+      String? subtitleFilter;
+      final sub = screenshotWithSubtitles ? subtitlePath : null;
+      if (sub != null && await File(sub).exists()) {
+        workingDirectory = p.dirname(sub);
+        final basename = p.basename(sub).replaceAll("'", r"\'");
+        subtitleFilter = "subtitles=filename='$basename'";
+      }
       final args = <String>[
-        '-hide_banner', '-loglevel', 'error', '-y',
-        if (position.inMilliseconds > 0) ...['-ss', (position.inMilliseconds / 1000).toStringAsFixed(3)],
-        '-i', media.path,
-        '-frames:v', '1',
-        '-q:v', '2',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        if (position.inMilliseconds > 0) ...[
+          '-ss',
+          (position.inMilliseconds / 1000).toStringAsFixed(3),
+        ],
+        '-i',
+        media.path,
+        if (subtitleFilter != null) ...['-vf', subtitleFilter],
+        '-frames:v',
+        '1',
+        '-q:v',
+        '2',
         target,
       ];
-      final result = await Process.run(ffmpeg, args).timeout(const Duration(seconds: 60));
+      final result = await Process.run(
+        ffmpeg,
+        args,
+        workingDirectory: workingDirectory,
+      ).timeout(const Duration(seconds: 60));
       if (result.exitCode == 0 && await File(target).exists()) {
         _setNotice('截图已保存：$target');
       } else {
@@ -749,7 +904,9 @@ class LumareelController extends ChangeNotifier {
     recordingError = null;
     recording = true;
     _notify();
-    _setNotice('开始录制：${_clockMs(_recordStartMs)} 起 · ${recordingFormat.toUpperCase()}');
+    _setNotice(
+      '开始录制：${_clockMs(_recordStartMs)} 起 · ${recordingFormat.toUpperCase()}',
+    );
   }
 
   /// Stops the active recording and saves the span from its start position to
@@ -768,7 +925,11 @@ class LumareelController extends ChangeNotifier {
       _notify();
       return;
     }
-    final save = exportClip(media: media, startMs: startMs, endMs: endMs).then((_) {});
+    final save = exportClip(
+      media: media,
+      startMs: startMs,
+      endMs: endMs,
+    ).then((_) {});
     _recordingSave = save;
     await save;
     if (identical(_recordingSave, save)) _recordingSave = null;
@@ -813,7 +974,10 @@ class LumareelController extends ChangeNotifier {
       final docs = await getApplicationDocumentsDirectory();
       final dir = Directory(p.join(docs.path, 'Lumareel', 'Recordings'));
       if (!await dir.exists()) await dir.create(recursive: true);
-      final target = p.join(dir.path, recordingOutputName(media.title, DateTime.now(), fmt));
+      final target = p.join(
+        dir.path,
+        recordingOutputName(media.title, DateTime.now(), fmt),
+      );
       final plan = RecordingPlan.build(
         input: media.path,
         target: target,
@@ -822,14 +986,22 @@ class LumareelController extends ChangeNotifier {
         format: fmt,
         subtitlePath: subtitle,
       );
-      final result = await Process.run(ffmpeg, plan.args, workingDirectory: plan.workingDirectory).timeout(const Duration(minutes: 10));
-      if (result.exitCode == 0 && await File(target).exists() && await File(target).length() > 0) {
+      final result = await Process.run(
+        ffmpeg,
+        plan.args,
+        workingDirectory: plan.workingDirectory,
+      ).timeout(const Duration(minutes: 10));
+      if (result.exitCode == 0 &&
+          await File(target).exists() &&
+          await File(target).length() > 0) {
         recordingOutputPath = target;
         _setNotice('录制已保存：$target');
         return target;
       }
       final stderr = (result.stderr as String).trim();
-      recordingError = stderr.isEmpty ? 'ffmpeg 退出码 ${result.exitCode}' : stderr;
+      recordingError = stderr.isEmpty
+          ? 'ffmpeg 退出码 ${result.exitCode}'
+          : stderr;
       _setNotice('录制失败：$recordingError');
       return null;
     } catch (exception) {
@@ -845,17 +1017,41 @@ class LumareelController extends ChangeNotifier {
   Future<void> openRecordingsFolder() async {
     try {
       final docs = await getApplicationDocumentsDirectory();
-      final dir = Directory(p.join(docs.path, 'Lumareel', 'Recordings'));
-      if (!await dir.exists()) await dir.create(recursive: true);
-      if (Platform.isWindows) {
-        await Process.start('explorer.exe', [dir.path]);
-      } else if (Platform.isMacOS) {
-        await Process.start('open', [dir.path]);
-      } else {
-        await Process.start('xdg-open', [dir.path]);
-      }
+      await _openDirectory(
+        Directory(p.join(docs.path, 'Lumareel', 'Recordings')),
+      );
     } catch (exception) {
       _setNotice('无法打开录制文件夹：$exception');
+    }
+  }
+
+  Future<void> openScreenshotsFolder() async {
+    try {
+      final docs = await getApplicationDocumentsDirectory();
+      await _openDirectory(
+        Directory(p.join(docs.path, 'Lumareel', 'Screenshots')),
+      );
+    } catch (exception) {
+      _setNotice('无法打开截图文件夹：$exception');
+    }
+  }
+
+  Future<void> openToolsFolder() async {
+    try {
+      await _openDirectory(await YtDlpService.appToolsDirectory());
+    } catch (exception) {
+      _setNotice('无法打开工具文件夹：$exception');
+    }
+  }
+
+  Future<void> _openDirectory(Directory dir) async {
+    if (!await dir.exists()) await dir.create(recursive: true);
+    if (Platform.isWindows) {
+      await Process.start('explorer.exe', [dir.path]);
+    } else if (Platform.isMacOS) {
+      await Process.start('open', [dir.path]);
+    } else {
+      await Process.start('xdg-open', [dir.path]);
     }
   }
 
@@ -879,7 +1075,9 @@ class LumareelController extends ChangeNotifier {
     final maxSec = math.max(0, duration.inSeconds);
     final sec = seconds.clamp(0, maxSec);
     final support = await getApplicationSupportDirectory();
-    final dir = Directory(p.join(support.path, 'previews', media.path.hashCode.abs().toString()));
+    final dir = Directory(
+      p.join(support.path, 'previews', media.path.hashCode.abs().toString()),
+    );
     if (!await dir.exists()) await dir.create(recursive: true);
     final target = p.join(dir.path, 'frame_$sec.jpg');
     if (await File(target).exists()) return target;
@@ -888,12 +1086,20 @@ class LumareelController extends ChangeNotifier {
     _previewInFlight.add(key);
     try {
       final result = await Process.run(ffmpeg, [
-        '-hide_banner', '-loglevel', 'error', '-y',
-        '-ss', '$sec',
-        '-i', media.path,
-        '-frames:v', '1',
-        '-vf', 'scale=240:-2',
-        '-q:v', '5',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-ss',
+        '$sec',
+        '-i',
+        media.path,
+        '-frames:v',
+        '1',
+        '-vf',
+        'scale=240:-2',
+        '-q:v',
+        '5',
         target,
       ]).timeout(const Duration(seconds: 25));
       if (result.exitCode == 0 && await File(target).exists()) return target;
@@ -922,7 +1128,11 @@ class LumareelController extends ChangeNotifier {
         }
         position = Duration.zero;
         _queueIndex = i;
-        await _openPathInternal(path, autoplay: true, setQueueFromSeries: false);
+        await _openPathInternal(
+          path,
+          autoplay: true,
+          setQueueFromSeries: false,
+        );
         return true;
       }
     }
@@ -964,7 +1174,10 @@ class LumareelController extends ChangeNotifier {
   // Video lists
   // ---------------------------------------------------------------------------
 
-  Future<VideoList> createVideoList(String title, {String description = ''}) async {
+  Future<VideoList> createVideoList(
+    String title, {
+    String description = '',
+  }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final list = VideoList(
       id: 'list-$now',
@@ -1000,7 +1213,11 @@ class LumareelController extends ChangeNotifier {
 
   /// Updates all list memberships of [path]; optionally creates a new list
   /// first. Used by the "加入视频列表" picker.
-  Future<void> setMediaLists(String path, Set<String> listIds, {String? newListTitle}) async {
+  Future<void> setMediaLists(
+    String path,
+    Set<String> listIds, {
+    String? newListTitle,
+  }) async {
     var ids = Set<String>.of(listIds);
     if (newListTitle != null && newListTitle.trim().isNotEmpty) {
       final created = await createVideoList(newListTitle.trim());
@@ -1021,7 +1238,11 @@ class LumareelController extends ChangeNotifier {
     final safeIndex = startIndex.clamp(0, paths.length - 1);
     _playQueue = paths;
     _queueIndex = safeIndex;
-    await _openPathInternal(paths[safeIndex], autoplay: true, setQueueFromSeries: false);
+    await _openPathInternal(
+      paths[safeIndex],
+      autoplay: true,
+      setQueueFromSeries: false,
+    );
   }
 
   Future<void> playSeriesEpisode(MediaItem episode) async {
@@ -1030,7 +1251,11 @@ class LumareelController extends ChangeNotifier {
     final index = episodes.indexWhere((item) => item.path == episode.path);
     _playQueue = episodes.map((item) => item.path).toList();
     _queueIndex = index < 0 ? 0 : index;
-    await _openPathInternal(episode.path, autoplay: true, setQueueFromSeries: false);
+    await _openPathInternal(
+      episode.path,
+      autoplay: true,
+      setQueueFromSeries: false,
+    );
   }
 
   Future<void> importVideoList() async {
@@ -1044,7 +1269,9 @@ class LumareelController extends ChangeNotifier {
     try {
       final raw = await File(file.path).readAsString();
       final ext = p.extension(file.path).toLowerCase();
-      final entries = ext == '.json' ? _parseJsonLists(raw, file.path) : _parseM3uList(raw, file.path);
+      final entries = ext == '.json'
+          ? _parseJsonLists(raw, file.path)
+          : _parseM3uList(raw, file.path);
       var created = 0;
       var skipped = 0;
       for (final entry in entries) {
@@ -1059,18 +1286,24 @@ class LumareelController extends ChangeNotifier {
         }
         if (paths.isEmpty) continue;
         final now = DateTime.now().millisecondsSinceEpoch;
-        _db.createVideoList(VideoList(
-          id: 'list-$now-$created',
-          title: entry.title,
-          description: entry.description,
-          createdAt: now,
-          updatedAt: now,
-          paths: paths,
-        ));
+        _db.createVideoList(
+          VideoList(
+            id: 'list-$now-$created',
+            title: entry.title,
+            description: entry.description,
+            createdAt: now,
+            updatedAt: now,
+            paths: paths,
+          ),
+        );
         created++;
       }
       _reloadCollections();
-      _setNotice(created > 0 ? '已导入 $created 个列表${skipped > 0 ? ' · 跳过 $skipped 个不存在的文件' : ''}' : '没有找到可导入的本地视频');
+      _setNotice(
+        created > 0
+            ? '已导入 $created 个列表${skipped > 0 ? ' · 跳过 $skipped 个不存在的文件' : ''}'
+            : '没有找到可导入的本地视频',
+      );
     } catch (exception) {
       _setNotice('导入失败：$exception');
     }
@@ -1093,10 +1326,18 @@ class LumareelController extends ChangeNotifier {
       final line = rawLine.trim();
       if (line.isEmpty || line.startsWith('#')) continue;
       if (line.startsWith('http://') || line.startsWith('https://')) continue;
-      final resolved = p.isAbsolute(line) ? p.normalize(line) : p.normalize(p.join(baseDir, line));
+      final resolved = p.isAbsolute(line)
+          ? p.normalize(line)
+          : p.normalize(p.join(baseDir, line));
       if (!paths.contains(resolved)) paths.add(resolved);
     }
-    return [_ImportedList(title: p.basenameWithoutExtension(filePath), description: '从 M3U 导入', paths: paths)];
+    return [
+      _ImportedList(
+        title: p.basenameWithoutExtension(filePath),
+        description: '从 M3U 导入',
+        paths: paths,
+      ),
+    ];
   }
 
   List<_ImportedList> _parseJsonLists(String raw, String filePath) {
@@ -1105,16 +1346,26 @@ class LumareelController extends ChangeNotifier {
     final result = <_ImportedList>[];
     final defaultTitle = p.basenameWithoutExtension(filePath);
 
-    String resolvePath(String value) => p.isAbsolute(value) ? p.normalize(value) : p.normalize(p.join(baseDir, value));
+    String resolvePath(String value) => p.isAbsolute(value)
+        ? p.normalize(value)
+        : p.normalize(p.join(baseDir, value));
 
     void addEntry(dynamic entry, int index) {
       if (entry is String) {
-        result.add(_ImportedList(title: defaultTitle, description: '从 JSON 导入', paths: [resolvePath(entry)]));
+        result.add(
+          _ImportedList(
+            title: defaultTitle,
+            description: '从 JSON 导入',
+            paths: [resolvePath(entry)],
+          ),
+        );
         return;
       }
       if (entry is Map) {
         final map = Map<String, dynamic>.from(entry);
-        final title = (map['title'] ?? map['name'] ?? '$defaultTitle ${index + 1}').toString();
+        final title =
+            (map['title'] ?? map['name'] ?? '$defaultTitle ${index + 1}')
+                .toString();
         final description = (map['description'] ?? '').toString();
         final rawPaths = map['paths'] ?? map['items'] ?? map['videos'] ?? [];
         final paths = <String>[];
@@ -1127,7 +1378,11 @@ class LumareelController extends ChangeNotifier {
             }
           }
         }
-        if (paths.isNotEmpty) result.add(_ImportedList(title: title, description: description, paths: paths));
+        if (paths.isNotEmpty) {
+          result.add(
+            _ImportedList(title: title, description: description, paths: paths),
+          );
+        }
       }
     }
 
@@ -1241,7 +1496,8 @@ class LumareelController extends ChangeNotifier {
         environment: {
           ...Platform.environment,
           if (ffmpeg != null)
-            'PATH': '${p.dirname(ffmpeg)}${Platform.isWindows ? ';' : ':'}${Platform.environment['PATH'] ?? ''}',
+            'PATH':
+                '${p.dirname(ffmpeg)}${Platform.isWindows ? ';' : ':'}${Platform.environment['PATH'] ?? ''}',
         },
       );
     } catch (exception) {
@@ -1258,54 +1514,68 @@ class LumareelController extends ChangeNotifier {
     _activeDownloadId = task.id;
     bool isCurrent() => identical(_downloadProcess, process);
 
-    process.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
-      if (!isCurrent()) return;
-      final trimmed = line.trim();
-      if (trimmed.startsWith('__LUMAREEL_FILE__:')) {
-        outputPath = trimmed.substring('__LUMAREEL_FILE__:'.length).trim();
-        return;
-      }
-      final progress = YtDlpService.parseProgressLine(trimmed);
-      if (progress == null) return;
-      task.downloadedBytes = progress['downloaded'] as int;
-      task.totalBytes = progress['total'] as int;
-      task.speedBytes = progress['speed'] as double;
-      task.etaSeconds = progress['eta'] as int?;
-      task.progress = (progress['progress'] as double).clamp(0.0, 1.0);
-      task.updatedAt = DateTime.now().millisecondsSinceEpoch;
-      final now = DateTime.now();
-      if (now.difference(_lastDownloadPersist).inMilliseconds > 550) {
-        _lastDownloadPersist = now;
-        _db.upsertDownloadTask(task);
-      }
-      _notify();
-    }, onDone: () {
-      if (!stdoutDone.isCompleted) stdoutDone.complete();
-    }, onError: (_) {
-      if (!stdoutDone.isCompleted) stdoutDone.complete();
-    });
+    process.stdout
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen(
+          (line) {
+            if (!isCurrent()) return;
+            final trimmed = line.trim();
+            if (trimmed.startsWith('__LUMAREEL_FILE__:')) {
+              outputPath = trimmed
+                  .substring('__LUMAREEL_FILE__:'.length)
+                  .trim();
+              return;
+            }
+            final progress = YtDlpService.parseProgressLine(trimmed);
+            if (progress == null) return;
+            task.downloadedBytes = progress['downloaded'] as int;
+            task.totalBytes = progress['total'] as int;
+            task.speedBytes = progress['speed'] as double;
+            task.etaSeconds = progress['eta'] as int?;
+            task.progress = (progress['progress'] as double).clamp(0.0, 1.0);
+            task.updatedAt = DateTime.now().millisecondsSinceEpoch;
+            final now = DateTime.now();
+            if (now.difference(_lastDownloadPersist).inMilliseconds > 550) {
+              _lastDownloadPersist = now;
+              _db.upsertDownloadTask(task);
+            }
+            _notify();
+          },
+          onDone: () {
+            if (!stdoutDone.isCompleted) stdoutDone.complete();
+          },
+          onError: (_) {
+            if (!stdoutDone.isCompleted) stdoutDone.complete();
+          },
+        );
 
-    process.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
-      if (!isCurrent()) return;
-      stderrTail.write('$line\n');
-      if (stderrTail.length > 1200) {
-        final text = stderrTail.toString();
-        stderrTail
-          ..clear()
-          ..write(text.substring(text.length - 1200));
-      }
-    }, onDone: () {
-      if (!stderrDone.isCompleted) stderrDone.complete();
-    }, onError: (_) {
-      if (!stderrDone.isCompleted) stderrDone.complete();
-    });
+    process.stderr
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen(
+          (line) {
+            if (!isCurrent()) return;
+            stderrTail.write('$line\n');
+            if (stderrTail.length > 1200) {
+              final text = stderrTail.toString();
+              stderrTail
+                ..clear()
+                ..write(text.substring(text.length - 1200));
+            }
+          },
+          onDone: () {
+            if (!stderrDone.isCompleted) stderrDone.complete();
+          },
+          onError: (_) {
+            if (!stderrDone.isCompleted) stderrDone.complete();
+          },
+        );
 
     unawaited(() async {
       final exitCode = await process.exitCode;
-      await Future.wait([
-        stdoutDone.future,
-        stderrDone.future,
-      ]).timeout(const Duration(seconds: 2), onTimeout: () => const []);
+      await Future.wait([stdoutDone.future, stderrDone.future])
+          .timeout(const Duration(seconds: 2), onTimeout: () => const []);
       if (!isCurrent()) return;
       _downloadProcess = null;
       _activeDownloadId = null;
@@ -1321,7 +1591,8 @@ class LumareelController extends ChangeNotifier {
         unawaited(_scheduleDownloads());
         return;
       }
-      if (task.status == DownloadStatus.paused || task.status == DownloadStatus.queued) {
+      if (task.status == DownloadStatus.paused ||
+          task.status == DownloadStatus.queued) {
         _db.upsertDownloadTask(task);
         _notify();
         unawaited(_scheduleDownloads());
@@ -1331,12 +1602,17 @@ class LumareelController extends ChangeNotifier {
         task.progress = 1;
         task.status = DownloadStatus.completed;
         task.error = null;
-        task.outputPath = outputPath ?? _newestDownloadedFile(outDir, task.createdAt);
+        task.outputPath =
+            outputPath ?? _newestDownloadedFile(outDir, task.createdAt);
         _db.upsertDownloadTask(task);
         final path = task.outputPath;
         if (path != null && await File(path).exists()) {
           if (mediaAtPath(path) == null) {
-            final media = MediaItem(path: path, title: task.title, addedAt: task.createdAt);
+            final media = MediaItem(
+              path: path,
+              title: task.title,
+              addedAt: task.createdAt,
+            );
             _library.insert(0, media);
             _tryAssignSeries(media);
             _db.upsertMedia(media);
@@ -1352,7 +1628,9 @@ class LumareelController extends ChangeNotifier {
       } else {
         task.status = DownloadStatus.failed;
         final detail = stderrTail.toString().trim();
-        task.error = detail.isEmpty ? 'yt-dlp 退出码 $exitCode' : _tailText(detail);
+        task.error = detail.isEmpty
+            ? 'yt-dlp 退出码 $exitCode'
+            : _tailText(detail);
         _db.upsertDownloadTask(task);
         _setNotice('下载失败：${task.title}');
       }
@@ -1363,12 +1641,15 @@ class LumareelController extends ChangeNotifier {
 
   String? _newestDownloadedFile(Directory dir, int sinceMs) {
     try {
-      final files = dir.listSync().whereType<File>().where((file) {
-        final name = p.basename(file.path).toLowerCase();
-        if (name.endsWith('.part') || name.endsWith('.ytdl')) return false;
-        return file.statSync().modified.millisecondsSinceEpoch >= sinceMs - 5000;
-      }).toList()
-        ..sort((a, b) => b.statSync().modified.compareTo(a.statSync().modified));
+      final files =
+          dir.listSync().whereType<File>().where((file) {
+            final name = p.basename(file.path).toLowerCase();
+            if (name.endsWith('.part') || name.endsWith('.ytdl')) return false;
+            return file.statSync().modified.millisecondsSinceEpoch >=
+                sinceMs - 5000;
+          }).toList()..sort(
+            (a, b) => b.statSync().modified.compareTo(a.statSync().modified),
+          );
       return files.isEmpty ? null : files.first.path;
     } catch (_) {
       return null;
@@ -1406,7 +1687,10 @@ class LumareelController extends ChangeNotifier {
   Future<void> resumeDownload(String id) async {
     final task = _taskById(id);
     if (task == null) return;
-    if (task.status != DownloadStatus.paused && task.status != DownloadStatus.failed) return;
+    if (task.status != DownloadStatus.paused &&
+        task.status != DownloadStatus.failed) {
+      return;
+    }
     task.status = DownloadStatus.queued;
     task.error = null;
     task.speedBytes = 0;
@@ -1436,7 +1720,9 @@ class LumareelController extends ChangeNotifier {
 
   Future<void> clearCompletedDownloads() async {
     final before = downloadTasks.length;
-    downloadTasks.removeWhere((task) => task.status == DownloadStatus.completed);
+    downloadTasks.removeWhere(
+      (task) => task.status == DownloadStatus.completed,
+    );
     _db.clearCompletedDownloads();
     _notify();
     _setNotice(before == downloadTasks.length ? '没有已完成的下载' : '已清空已完成记录（文件仍保留）');
@@ -1491,7 +1777,10 @@ class LumareelController extends ChangeNotifier {
   // Subtitle studio (async pipeline)
   // ---------------------------------------------------------------------------
 
-  Future<void> startSubtitleJob({required MediaItem media, required String targetLanguage}) async {
+  Future<void> startSubtitleJob({
+    required MediaItem media,
+    required String targetLanguage,
+  }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final task = SubtitleTask(
       id: 'st-$now',
@@ -1525,17 +1814,23 @@ class LumareelController extends ChangeNotifier {
     try {
       final ffmpeg = await YtDlpService.ffmpegPath();
       if (ffmpeg == null) {
-        throw const FormatException('未找到 ffmpeg。请运行 tool/fetch_tools.ps1 或把 ffmpeg.exe 放到应用 tools 目录。');
+        throw const FormatException(
+          '未找到 ffmpeg。请运行 tool/fetch_tools.ps1 或把 ffmpeg.exe 放到应用 tools 目录。',
+        );
       }
       final whisper = await WhisperCppAsrProvider.discover();
       if (whisper == null) {
-        throw const FormatException('未检测到 whisper.cpp 或模型。请把 whisper-cli.exe 与 ggml-*.bin 放到应用数据目录的 tools 文件夹。');
+        throw const FormatException(
+          '未检测到 whisper.cpp 或模型。请把 whisper-cli.exe 与 ggml-*.bin 放到应用数据目录的 tools 文件夹。',
+        );
       }
       final translator = task.useTranslation
           ? OpenAiCompatibleTranslationProvider.fromEnvironment()
           : NoTranslationProvider();
       if (task.useTranslation && !translator.isAvailable) {
-        throw const FormatException('未配置云端翻译 API 密钥。设置 LUMAREEL_OPENAI_API_KEY 后重试，或选择「仅识别原文」。');
+        throw const FormatException(
+          '未配置云端翻译 API 密钥。设置 LUMAREEL_OPENAI_API_KEY 后重试，或选择「仅识别原文」。',
+        );
       }
 
       final pipeline = SubtitlePipeline(
@@ -1545,13 +1840,16 @@ class LumareelController extends ChangeNotifier {
         targetLanguage: task.targetLanguage,
         useTranslation: task.useTranslation,
       );
-      final result = await pipeline.run(task.mediaPath, onStage: (stage, progress) {
-        task.stage = stage;
-        task.progress = progress;
-        task.updatedAt = DateTime.now().millisecondsSinceEpoch;
-        _db.upsertSubtitleTask(task);
-        _notify();
-      });
+      final result = await pipeline.run(
+        task.mediaPath,
+        onStage: (stage, progress) {
+          task.stage = stage;
+          task.progress = progress;
+          task.updatedAt = DateTime.now().millisecondsSinceEpoch;
+          _db.upsertSubtitleTask(task);
+          _notify();
+        },
+      );
 
       task.stage = SubtitleStage.completed;
       task.progress = 1;
@@ -1626,7 +1924,9 @@ class LumareelController extends ChangeNotifier {
       _lastClipboardText = null;
     }
     _clipboardTimer?.cancel();
-    _clipboardTimer = Timer.periodic(const Duration(milliseconds: 850), (_) async {
+    _clipboardTimer = Timer.periodic(const Duration(milliseconds: 850), (
+      _,
+    ) async {
       if (_disposed || !clipboardMonitoring || _clipboardPolling) return;
       _clipboardPolling = true;
       try {
@@ -1634,10 +1934,16 @@ class LumareelController extends ChangeNotifier {
         if (text != null && text.isNotEmpty && text != _lastClipboardText) {
           _lastClipboardText = text;
           final url = extractFirstUrl(text);
-          if (url != null && url != _dismissedClipboardUrl && url != current?.path && url != clipboardUrl) {
+          if (url != null &&
+              url != _dismissedClipboardUrl &&
+              url != current?.path &&
+              url != clipboardUrl) {
             clipboardUrl = url;
             _clipboardHideTimer?.cancel();
-            _clipboardHideTimer = Timer(const Duration(seconds: 12), dismissClipboardSuggestion);
+            _clipboardHideTimer = Timer(
+              const Duration(seconds: 12),
+              dismissClipboardSuggestion,
+            );
             _notify();
           }
         }
@@ -1670,6 +1976,32 @@ class LumareelController extends ChangeNotifier {
     try {
       await wm.windowManager.setFullScreen(value);
     } catch (_) {}
+  }
+
+  /// Suppresses UI notifications while the native window move loop is active,
+  /// so dragging the frameless window does not rebuild the whole interface
+  /// underneath the moving window.
+  void beginWindowDrag() {
+    _windowDragging = true;
+    _windowDragTimer?.cancel();
+    _windowDragTimer = Timer(const Duration(milliseconds: 1400), endWindowDrag);
+  }
+
+  /// Called from window move events: keeps the suppression alive while the
+  /// window is still moving and ends it shortly after movement stops.
+  void noteWindowMove() {
+    if (!_windowDragging) return;
+    _windowDragTimer?.cancel();
+    _windowDragTimer = Timer(const Duration(milliseconds: 350), endWindowDrag);
+  }
+
+  void endWindowDrag() {
+    _windowDragTimer?.cancel();
+    _windowDragTimer = null;
+    if (!_windowDragging) return;
+    _windowDragging = false;
+    playheadTick.value++;
+    _notify();
   }
 
   void dismissClipboardSuggestion() {
@@ -1706,7 +2038,9 @@ class LumareelController extends ChangeNotifier {
       }
       await playRemoteUrl(title: info.title, webpageUrl: url);
     } catch (exception) {
-      _setNotice('解析失败：${exception.toString().replaceFirst('YtDlpException: ', '')}');
+      _setNotice(
+        '解析失败：${exception.toString().replaceFirst('YtDlpException: ', '')}',
+      );
     }
   }
 
@@ -1727,8 +2061,11 @@ class LumareelController extends ChangeNotifier {
   void _syncCurrentPosition() {
     final media = current;
     if (media == null || media.isRemote) return;
-    final total = duration.inMilliseconds > 0 ? duration.inMilliseconds : media.durationMs;
-    if (position.inMilliseconds > 0 && (total == 0 || position.inMilliseconds < total - 400)) {
+    final total = duration.inMilliseconds > 0
+        ? duration.inMilliseconds
+        : media.durationMs;
+    if (position.inMilliseconds > 0 &&
+        (total == 0 || position.inMilliseconds < total - 400)) {
       media.lastPositionMs = position.inMilliseconds;
     }
   }
@@ -1750,6 +2087,9 @@ class LumareelController extends ChangeNotifier {
         'subtitles': subtitlesEnabled,
         'autoNext': autoNext,
         'clipboard': clipboardMonitoring,
+        'autoLoadSubtitles': autoLoadSubtitles,
+        'resume': resumePlayback,
+        'screenshotSubtitles': screenshotWithSubtitles,
         'recordFormat': recordingFormat,
         'recordSubtitles': recordSubtitles,
       });
@@ -1764,13 +2104,15 @@ class LumareelController extends ChangeNotifier {
   }
 
   void _notify() {
-    if (!_disposed) notifyListeners();
+    if (!_disposed && !_windowDragging) notifyListeners();
   }
 
   @override
   void dispose() {
     _disposed = true;
     _noticeTimer?.cancel();
+    _windowDragTimer?.cancel();
+    playheadTick.dispose();
     _clipboardTimer?.cancel();
     _clipboardHideTimer?.cancel();
     _positionSub?.cancel();
@@ -1787,7 +2129,11 @@ class LumareelController extends ChangeNotifier {
 }
 
 class _ImportedList {
-  const _ImportedList({required this.title, required this.description, required this.paths});
+  const _ImportedList({
+    required this.title,
+    required this.description,
+    required this.paths,
+  });
   final String title;
   final String description;
   final List<String> paths;

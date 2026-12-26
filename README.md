@@ -2,7 +2,15 @@
 
 > **本地优先的桌面视频播放器** — 中文界面，Windows 优先，macOS 同步兼容。
 
+<img src="docs/screenshots/icon.png" width="72" alt="Lumareel 图标" />
+
 Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与字幕留在你的电脑上；字幕识别、翻译、下载与云端能力都作为可选的「能力提供方 / 组件包」接入，由你决定安装与使用。
+
+## 界面预览
+
+![设置页：中性炭黑配色、Noto Sans SC 字体与工具就绪状态](docs/screenshots/settings.png)
+
+![字幕工坊：低饱和状态色，仅主操作保留青柠](docs/screenshots/studio.png)
 
 ## 当前进度
 
@@ -68,9 +76,17 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
   - 保存到「文档 / Lumareel / Recordings」；工具面板可打开录制文件夹
   - 快捷键：`R` 开始/停止录制，`S` 截图，`B` 极简全屏，`L` 剧集（播放页及极简模式生效）
   - 命令行验收：`lumareel.exe --record-clip <video> <startSec> <endSec> [--gif] [--burn]`
+- [x] **第十二阶段（界面重构、设置页与打包）**
+  - 配色改为中性炭黑 / 深灰，去掉墨绿底；侧栏选中态改为中性底 + 细青柠指示条，青柠只保留在主操作与少量强调
+  - 引入内置 Noto Sans SC 三档字重（OFL），整体上调 201 处字号并提高次级文字对比度
+  - 设置页重做：真实开关（字幕叠加 / 自动加载同目录字幕 / 继续上次位置 / 自动连播 / 剪贴板监听）、截图包含字幕、录制默认格式与字幕烧录、工具就绪状态、快捷键总览与关于信息
+  - 播放与窗口拖动优化：播放头改用 `playheadTick` 局部刷新、视频控件缓存、标题栏/极简模式/播放页只在需要处监听；拖动窗口期间暂停界面通知，拖动结束恢复；时间轴拖动状态收进控制条并抑制拖动抽帧
+  - 修复播放页重复字幕：关闭 mpv 原生字幕渲染，只保留可控的 Flutter 字幕层并上移到控制条上方
+  - 新 Lumareel 应用图标（Windows 多尺寸 ICO + macOS 图标集），更新 Windows 文件描述与版权信息（保留旧 CompanyName/ProductName 以兼容已有数据与工具目录）
+  - 新增 `tool/package_windows.ps1`、`tool/install_windows.ps1`、`THIRD_PARTY_NOTICES.md` 与便携版说明，产出一个 Windows x64 便携 ZIP
 - [ ] 能力提供方 / 可选组件包、云端 ASR 与模型管理器
 - [ ] 书签与系统托盘
-- [ ] 安装包 / 便携版打包、图标与许可证确认
+- [ ] 正式安装器 / 代码签名与最终许可证确认
 - [ ] macOS 实机验证与打包
 
 ## 快速开始
@@ -95,10 +111,29 @@ Release 产物在 `build\windows\x64\runner\Release\lumareel.exe`。也可以把
 .\build\windows\x64\runner\Release\lumareel.exe "D:\videos\demo.mp4"
 ```
 
+### 打包 Windows 便携版
+
+```powershell
+# 构建 Release + 暂存目录 + 便携 ZIP；工具下载脚本与安装脚本会一并放入
+pwsh -File tool\package_windows.ps1
+# 复用已有 Release 构建
+pwsh -File tool\package_windows.ps1 -SkipBuild
+```
+
+输出：
+
+- 暂存目录：`build\package\Lumareel-0.9.0-windows-x64\`
+- 便携压缩包：`dist\Lumareel-0.9.0-windows-x64-portable.zip`
+
+便携包默认不包含 ffmpeg / yt-dlp / whisper.cpp / 模型（见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。压缩包内提供 `tool\fetch_tools.ps1` 用于下载可选工具，以及 `Install-Lumareel.ps1` 用于复制到 `%LOCALAPPDATA%\Programs\Lumareel` 并创建快捷方式。个人便携备份可用 `-IncludeTools` 把本机 `tools\` 一起打进包。
+
 ### 当前本机数据位置
 
 ```text
 %APPDATA%\com.lumareel\lumareel\lumareel.sqlite  # 媒体、视频列表、剧集、设置
+%APPDATA%\com.lumareel\lumareel\tools\           # ffmpeg / yt-dlp / whisper.cpp / 模型
+文档\Lumareel\Screenshots\                       # 截图
+文档\Lumareel\Recordings\                        # 录制片段
 ```
 
 第一阶段的 JSON 存储已迁移到 SQLite；数据库访问集中在 `LumareelDatabase`。
@@ -117,11 +152,11 @@ flutter test
 - URL 视频列表目前是「勾选后加入下载队列」，自动创建剧集 / 视频列表将在后续阶段接入；能力提供方组件包仍是后续阶段。
 - 解析/下载需要本机 `yt-dlp.exe`；高画质自动合并需要 `ffmpeg.exe`。可通过 `tool\fetch_tools.ps1` 安装到应用数据目录的 `tools\`，或加入 PATH。
 - 本地识别需要把 `whisper-cli.exe`（whisper.cpp，连同 whisper.dll / ggml*.dll）与 `ggml-*.bin` 放到 `%APPDATA%\com.lumareel\lumareel\tools\`；`tool\fetch_tools.ps1` 会自动下载模型，whisper-cli.exe 需从源码构建或手动放置。云端翻译需设置 `LUMAREEL_OPENAI_API_KEY` / `LUMAREEL_OPENAI_BASE_URL` / `LUMAREEL_OPENAI_MODEL`；云端 ASR 与模型包管理器尚未接入。
-- 播放工具（截图/片头片尾/A-B）、悬停帧预览与录制片段的代码均已接入；录制是「当前视频流片段」而非桌面录屏，CUA 授权未通过，尚未做界面点击级验收。已用真实 `--record-clip` 导出验证 3 秒 H.264/AAC + 烧录字幕的 MP4。下一步：书签、设置页收口与打包。
+- 播放工具（截图/片头片尾/A-B）、悬停帧预览与录制片段的代码均已接入；录制是「当前视频流片段」而非桌面录屏，CUA 授权未通过，尚未做界面点击级验收。已用真实 `--record-clip` 导出验证 3 秒 H.264/AAC + 烧录字幕的 MP4；设置页、字幕工坊、播放页已用系统截屏做实际视觉检查。
 - 剪贴板监听与快速打开已接入应用内；目前是应用运行时轮询（非独立系统弹窗）、快捷键为应用内 `Ctrl+Shift+Space`，尚未接系统级全局热键；极简模式尚未做 CUA 点击验收（窗口全屏 + 纯播放页布局已接）。
-- 无边框窗口的边缘缩放、系统托盘、全局快捷键与桌面录屏尚未实现。
+- 无边框窗口的边缘缩放、系统托盘、全局快捷键与桌面录屏尚未实现；拖动窗口的通知抑制依赖 window_manager 的移动事件与 1.4 秒兜底定时器。
 - macOS 运行器已生成，但尚未在 Mac 上构建验证。
-- 许可证待定；正式打包前需确认 ffmpeg / libmpv / 模型的再分发要求。
+- 便携包未做代码签名，首次运行可能触发 SmartScreen；应用自身许可证待定，第三方组件与再分发注意点见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 目录
 
@@ -132,7 +167,11 @@ lib/
   theme.dart                颜色、字体与主题 token
   models/                   MediaItem、SubtitleCue
   services/                 SRT 解析、剧集识别、SQLite、yt-dlp 解析与下载辅助
-  ui/                       应用壳、播放页、媒体库、视频列表/剧集、下载页、弹框、路线图与设置
+  ui/                       应用壳、播放页、媒体库、视频列表/剧集、下载页、字幕工坊、设置页与弹框
+assets/fonts/               内置 Noto Sans SC 与 OFL 许可证
+assets/icon/                Lumareel 图标源文件（1024px PNG）
+tool/                       工具下载、图标生成、Windows 打包与安装脚本
+packaging/                  便携版说明模板
 windows/ · macos/           Flutter 运行器
 test/                       单元与控件测试
 design/prototype/           HTML 原型与截图
@@ -147,4 +186,4 @@ docs/                       产品方案、架构与自查
 
 ## License
 
-待定。仓库目前暂未添加开源协议；在确认 libmpv / ffmpeg 的打包方式以及模型许可证前，不建议直接复用 MIT。
+应用自身许可证待定，仓库目前暂未添加开源协议。随包与可选第三方组件的许可证说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，内置字体许可证见 [assets/fonts/OFL.txt](assets/fonts/OFL.txt)。

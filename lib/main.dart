@@ -107,6 +107,22 @@ Future<void> main(List<String> args) async {
     }
   }
 
+  // `lumareel.exe --section studio|settings|library|lists|downloads|player`
+  // selects the initial page; handy for screenshots and UI smoke checks.
+  final sectionIndex = args.indexOf('--section');
+  if (sectionIndex >= 0 && sectionIndex + 1 < args.length) {
+    const sections = <String, AppSection>{
+      'player': AppSection.player,
+      'library': AppSection.library,
+      'lists': AppSection.lists,
+      'downloads': AppSection.downloads,
+      'studio': AppSection.studio,
+      'settings': AppSection.settings,
+    };
+    final target = sections[args[sectionIndex + 1].toLowerCase()];
+    if (target != null) controller.setSection(target);
+  }
+
   const options = wm.WindowOptions(
     size: Size(1440, 900),
     minimumSize: Size(1180, 720),

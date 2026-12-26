@@ -12,10 +12,10 @@ InputDecoration lInputDecoration(String hint, {String? label}) {
   return InputDecoration(
     hintText: hint,
     labelText: label,
-    hintStyle: const TextStyle(fontSize: 12, color: LColors.muted2),
-    labelStyle: const TextStyle(fontSize: 11, color: LColors.muted),
+    hintStyle: const TextStyle(fontSize: 13, color: LColors.muted2),
+    labelStyle: const TextStyle(fontSize: 12, color: LColors.muted),
     filled: true,
-    fillColor: const Color(0xFF0A100E),
+    fillColor: const Color(0xFF121417),
     contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
     border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: LColors.line)),
     enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: LColors.line)),
@@ -46,10 +46,10 @@ Widget _dialogTitle(BuildContext context, String title, {String? subtitle}) {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, letterSpacing: -0.2)),
+            Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, letterSpacing: -0.2)),
             if (subtitle != null) ...[
               const SizedBox(height: 5),
-              Text(subtitle, style: const TextStyle(fontSize: 11.5, color: LColors.muted, height: 1.55)),
+              Text(subtitle, style: const TextStyle(fontSize: 12.5, color: LColors.muted, height: 1.55)),
             ],
           ],
         ),
@@ -110,20 +110,20 @@ Future<VideoList?> showCreateVideoListDialog(BuildContext context, LumareelContr
                 TextField(
                   controller: titleController,
                   autofocus: true,
-                  style: const TextStyle(fontSize: 13),
+                  style: const TextStyle(fontSize: 14),
                   decoration: lInputDecoration('例如：周末片单、收藏、学习片段', label: '列表名称'),
                   onSubmitted: (_) => submit(),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: descriptionController,
-                  style: const TextStyle(fontSize: 12),
+                  style: const TextStyle(fontSize: 13),
                   decoration: lInputDecoration('可选，一句话说明这个列表', label: '简介'),
                   onSubmitted: (_) => submit(),
                 ),
                 if (error != null) ...[
                   const SizedBox(height: 8),
-                  Text(error!, style: const TextStyle(fontSize: 11, color: LColors.danger)),
+                  Text(error!, style: const TextStyle(fontSize: 12, color: LColors.danger)),
                 ],
                 const SizedBox(height: 16),
                 Row(
@@ -212,7 +212,7 @@ Future<void> showAddToListDialog(BuildContext context, LumareelController contro
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(color: LColors.line),
                     ),
-                    child: const Text('还没有视频列表，可以在下面新建一个。', style: TextStyle(fontSize: 11.5, color: LColors.muted)),
+                    child: const Text('还没有视频列表，可以在下面新建一个。', style: TextStyle(fontSize: 12.5, color: LColors.muted)),
                   )
                 else
                   ConstrainedBox(
@@ -258,8 +258,8 @@ Future<void> showAddToListDialog(BuildContext context, LumareelController contro
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        Text(list.title, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
-                                        Text('${list.count} 个视频${list.description.isEmpty ? '' : ' · ${list.description}'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: LColors.muted2)),
+                                        Text(list.title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500)),
+                                        Text('${list.count} 个视频${list.description.isEmpty ? '' : ' · ${list.description}'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: LColors.muted2)),
                                       ],
                                     ),
                                   ),
@@ -275,13 +275,13 @@ Future<void> showAddToListDialog(BuildContext context, LumareelController contro
                 const SizedBox(height: 12),
                 TextField(
                   controller: newTitleController,
-                  style: const TextStyle(fontSize: 12.5),
+                  style: const TextStyle(fontSize: 13.5),
                   decoration: lInputDecoration('也可以新建一个列表并加入（可选）', label: '新建视频列表'),
                   onSubmitted: (_) => save(),
                 ),
                 if (error != null) ...[
                   const SizedBox(height: 8),
-                  Text(error!, style: const TextStyle(fontSize: 11, color: LColors.danger)),
+                  Text(error!, style: const TextStyle(fontSize: 12, color: LColors.danger)),
                 ],
                 const SizedBox(height: 14),
                 Row(
@@ -346,13 +346,13 @@ Future<void> showSeriesDrawer(BuildContext context, LumareelController controlle
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text('剧集列表', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, letterSpacing: 1.4, color: LColors.lime)),
+                                const Text('剧集列表', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1.4, color: LColors.lime)),
                                 const SizedBox(height: 5),
-                                Text(series.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600, letterSpacing: -0.3)),
+                                Text(series.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: -0.3)),
                                 const SizedBox(height: 4),
                                 Text(
                                   currentIndex >= 0 ? '第 ${currentIndex + 1} 集 / 共 ${series.episodeCount} 集 · 已看 ${series.watchedCount} 集' : '共 ${series.episodeCount} 集',
-                                  style: const TextStyle(fontSize: 11, color: LColors.muted),
+                                  style: const TextStyle(fontSize: 12, color: LColors.muted),
                                 ),
                               ],
                             ),
@@ -374,9 +374,9 @@ Future<void> showSeriesDrawer(BuildContext context, LumareelController controlle
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text('自动连播', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
+                                  Text('自动连播', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
                                   SizedBox(height: 2),
-                                  Text('本集结束后自动播放下一集；关闭后需手动选集', style: TextStyle(fontSize: 10, color: LColors.muted2)),
+                                  Text('本集结束后自动播放下一集；关闭后需手动选集', style: TextStyle(fontSize: 11.5, color: LColors.muted2)),
                                 ],
                               ),
                             ),
@@ -422,7 +422,7 @@ Future<void> showSeriesDrawer(BuildContext context, LumareelController controlle
                                         child: Text(
                                           '${(episode.episodeNumber ?? index + 1).toString().padLeft(2, '0')}',
                                           style: TextStyle(
-                                            fontSize: 10.5,
+                                            fontSize: 12,
                                             fontWeight: FontWeight.w600,
                                             color: isCurrent ? LColors.lime : LColors.muted2,
                                             fontFeatures: const [FontFeature.tabularFigures()],
@@ -433,11 +433,11 @@ Future<void> showSeriesDrawer(BuildContext context, LumareelController controlle
                                         child: Column(
                                           crossAxisAlignment: CrossAxisAlignment.start,
                                           children: [
-                                            Text(episode.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: isCurrent ? FontWeight.w600 : FontWeight.w500, color: isCurrent ? LColors.text : const Color(0xFFE3E5DE))),
+                                            Text(episode.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: isCurrent ? FontWeight.w600 : FontWeight.w500, color: isCurrent ? LColors.text : const Color(0xFFE3E5DE))),
                                             const SizedBox(height: 2),
                                             Text(
                                               episode.durationMs > 0 ? _clock(episode.durationMs) : '时长读取中',
-                                              style: const TextStyle(fontSize: 9.5, color: LColors.muted2),
+                                              style: const TextStyle(fontSize: 11, color: LColors.muted2),
                                             ),
                                           ],
                                         ),
@@ -455,7 +455,7 @@ Future<void> showSeriesDrawer(BuildContext context, LumareelController controlle
                         ),
                       ),
                       const SizedBox(height: 6),
-                      const Text('提示：把同一部剧的文件命名为“剧名 S01E01.mp4 / 剧名 第1集.mp4 / 剧名 EP01.mp4”，打开后会自动归入同一个剧集列表。', style: TextStyle(fontSize: 10, color: LColors.muted2, height: 1.55)),
+                      const Text('提示：把同一部剧的文件命名为“剧名 S01E01.mp4 / 剧名 第1集.mp4 / 剧名 EP01.mp4”，打开后会自动归入同一个剧集列表。', style: TextStyle(fontSize: 11.5, color: LColors.muted2, height: 1.55)),
                     ],
                   ),
                 );
@@ -492,7 +492,7 @@ Future<void> showVideoListDetailDialog(BuildContext context, LumareelController 
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('这个视频列表已经不存在', style: TextStyle(fontSize: 13)),
+                  const Text('这个视频列表已经不存在', style: TextStyle(fontSize: 14)),
                   const SizedBox(height: 12),
                   LButton(label: '关闭', onTap: () => Navigator.of(dialogContext).pop()),
                 ],
@@ -516,7 +516,7 @@ Future<void> showVideoListDetailDialog(BuildContext context, LumareelController 
                 if (items.isEmpty)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 22),
-                    child: Center(child: Text('这个列表还是空的。', style: TextStyle(fontSize: 12, color: LColors.muted))),
+                    child: Center(child: Text('这个列表还是空的。', style: TextStyle(fontSize: 13, color: LColors.muted))),
                   )
                 else
                   ConstrainedBox(
@@ -537,15 +537,15 @@ Future<void> showVideoListDetailDialog(BuildContext context, LumareelController 
                           ),
                           child: Row(
                             children: [
-                              SizedBox(width: 22, child: Text('${index + 1}', style: const TextStyle(fontSize: 10, color: LColors.muted2))),
+                              SizedBox(width: 22, child: Text('${index + 1}', style: const TextStyle(fontSize: 11.5, color: LColors.muted2))),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+                                    Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500)),
                                     Text(
                                       item.lastPositionMs > 1000 ? '上次看到 ${_clock(item.lastPositionMs)}${isCurrent ? ' · 正在播放' : ''}' : (isCurrent ? '正在播放' : '未开始'),
-                                      style: const TextStyle(fontSize: 10, color: LColors.muted2),
+                                      style: const TextStyle(fontSize: 11.5, color: LColors.muted2),
                                     ),
                                   ],
                                 ),
@@ -590,8 +590,8 @@ Future<void> showVideoListDetailDialog(BuildContext context, LumareelController 
                                 builder: (ctx) => AlertDialog(
                                   backgroundColor: LColors.panel,
                                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: LColors.line)),
-                                  title: const Text('删除视频列表？', style: TextStyle(fontSize: 16)),
-                                  content: Text('只会删除列表「${currentList.title}」，不会删除媒体文件。', style: const TextStyle(fontSize: 12, color: LColors.muted)),
+                                  title: const Text('删除视频列表？', style: TextStyle(fontSize: 17)),
+                                  content: Text('只会删除列表「${currentList.title}」，不会删除媒体文件。', style: const TextStyle(fontSize: 13, color: LColors.muted)),
                                   actions: [
                                     LButton(label: '取消', onTap: () => Navigator.of(ctx).pop(false)),
                                     LButton(label: '删除', kind: LButtonKind.primary, onTap: () => Navigator.of(ctx).pop(true)),

@@ -109,9 +109,9 @@ class _DownloadsPageState extends State<DownloadsPage> {
                 children: [
                   const Icon(Icons.link_rounded, size: 17, color: LColors.lime),
                   const SizedBox(width: 7),
-                  const Text('粘贴在线视频链接', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                  const Text('粘贴在线视频链接', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
                   const Spacer(),
-                  const Text('由本机 yt-dlp 解析 · 不绕过 DRM', style: TextStyle(fontSize: 10, color: LColors.muted2)),
+                  const Text('由本机 yt-dlp 解析 · 不绕过 DRM', style: TextStyle(fontSize: 11.5, color: LColors.muted2)),
                 ],
               ),
               const SizedBox(height: 10),
@@ -122,7 +122,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
                     child: TextField(
                       controller: _urlController,
                       enabled: !_resolving,
-                      style: const TextStyle(fontSize: 12.5),
+                      style: const TextStyle(fontSize: 13.5),
                       decoration: lInputDecoration('粘贴视频页面链接，或 HLS / MP4 直链…'),
                       onSubmitted: (_) => _parse(),
                     ),
@@ -161,7 +161,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
                     children: [
                       const Icon(Icons.error_outline_rounded, size: 15, color: LColors.danger),
                       const SizedBox(width: 7),
-                      Expanded(child: SelectableText(_error!, style: const TextStyle(fontSize: 10.5, color: LColors.danger, height: 1.45))),
+                      Expanded(child: SelectableText(_error!, style: const TextStyle(fontSize: 12, color: LColors.danger, height: 1.45))),
                       MiniIconButton(icon: Icons.close_rounded, tooltip: '关闭', size: 22, iconSize: 14, onTap: () => setState(() => _error = null)),
                     ],
                   ),
@@ -189,7 +189,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
                   children: [
                     const Icon(Icons.download_rounded, size: 17, color: LColors.lime),
                     const SizedBox(width: 7),
-                    const Text('下载队列', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                    const Text('下载队列', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
                     const SizedBox(width: 8),
                     LTag(label: tasks.isEmpty ? '暂无任务' : '${tasks.length} 个任务${completed > 0 ? ' · $completed 个已完成' : ''}', color: completed > 0 ? LColors.mint : LColors.muted, dot: tasks.isNotEmpty),
                     const Spacer(),
@@ -206,9 +206,9 @@ class _DownloadsPageState extends State<DownloadsPage> {
                             children: [
                               Icon(Icons.download_for_offline_outlined, size: 34, color: LColors.muted2),
                               SizedBox(height: 9),
-                              Text('下载队列是空的', style: TextStyle(fontSize: 13, color: LColors.muted)),
+                              Text('下载队列是空的', style: TextStyle(fontSize: 14, color: LColors.muted)),
                               SizedBox(height: 4),
-                              Text('粘贴一个视频链接，解析格式后加入队列。', style: TextStyle(fontSize: 11, color: LColors.muted2)),
+                              Text('粘贴一个视频链接，解析格式后加入队列。', style: TextStyle(fontSize: 12, color: LColors.muted2)),
                             ],
                           ),
                         )
@@ -298,13 +298,13 @@ class _DownloadTaskCard extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        Expanded(child: Text(task.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600))),
+                        Expanded(child: Text(task.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600))),
                         const SizedBox(width: 7),
                         LTag(label: statusLabel, color: color, dot: task.status == DownloadStatus.downloading),
                       ],
                     ),
                     const SizedBox(height: 3),
-                    Text(task.formatLabel.isEmpty ? task.formatSelector : task.formatLabel, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: LColors.muted2)),
+                    Text(task.formatLabel.isEmpty ? task.formatSelector : task.formatLabel, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: LColors.muted2)),
                   ],
                 ),
               ),
@@ -328,7 +328,7 @@ class _DownloadTaskCard extends StatelessWidget {
                   task.status == DownloadStatus.failed || task.status == DownloadStatus.paused ? stats : '$stats · $percent%',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 9.5, color: task.status == DownloadStatus.failed ? LColors.danger : LColors.muted, height: 1.4),
+                  style: TextStyle(fontSize: 11, color: task.status == DownloadStatus.failed ? LColors.danger : LColors.muted, height: 1.4),
                 ),
               ),
               const SizedBox(width: 8),
@@ -390,13 +390,13 @@ Future<_DownloadChoice?> _showDownloadFormatDialog(BuildContext context, Resolve
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('选择下载格式', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, letterSpacing: 1.4, color: LColors.lime)),
+                              const Text('选择下载格式', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1.4, color: LColors.lime)),
                               const SizedBox(height: 5),
-                              Text(info.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, letterSpacing: -0.2)),
+                              Text(info.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, letterSpacing: -0.2)),
                               const SizedBox(height: 4),
                               Text(
                                 '${info.uploader.isEmpty ? '' : '${info.uploader} · '}${duration != null && duration > 0 ? _clock(duration.round()) : '时长未知'} · ${info.formats.length} 个可选格式',
-                                style: const TextStyle(fontSize: 11, color: LColors.muted),
+                                style: const TextStyle(fontSize: 12, color: LColors.muted),
                               ),
                             ],
                           ),
@@ -432,7 +432,7 @@ Future<_DownloadChoice?> _showDownloadFormatDialog(BuildContext context, Resolve
                                     children: [
                                       Icon(active ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded, size: 17, color: active ? LColors.lime : LColors.muted2),
                                       const SizedBox(width: 8),
-                                      Expanded(child: Text(option.label, style: TextStyle(fontSize: 12, fontWeight: active ? FontWeight.w600 : FontWeight.w400, color: active ? LColors.text : const Color(0xFFD8DAD2)))),
+                                      Expanded(child: Text(option.label, style: TextStyle(fontSize: 13, fontWeight: active ? FontWeight.w600 : FontWeight.w400, color: active ? LColors.text : const Color(0xFFD8DAD2)))),
                                       if (option.requiresFfmpeg) const LTag(label: '自动合并', color: LColors.mint),
                                       if (index == 0) const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.auto_awesome_rounded, size: 14, color: LColors.lime)),
                                     ],
@@ -445,7 +445,7 @@ Future<_DownloadChoice?> _showDownloadFormatDialog(BuildContext context, Resolve
                       ),
                     ),
                     const SizedBox(height: 10),
-                    const Text('「在线播放」会自动选择单文件直链；需要合并音视频的最佳画质请加入下载队列。下载完成后自动加入媒体库并保存到「下载 / Lumareel」。', style: TextStyle(fontSize: 10, color: LColors.muted2, height: 1.5)),
+                    const Text('「在线播放」会自动选择单文件直链；需要合并音视频的最佳画质请加入下载队列。下载完成后自动加入媒体库并保存到「下载 / Lumareel」。', style: TextStyle(fontSize: 11.5, color: LColors.muted2, height: 1.5)),
                     const SizedBox(height: 12),
                     Row(
                       children: [
@@ -502,11 +502,11 @@ Future<List<PlaylistEntry>?> showPlaylistDownloadDialog(BuildContext context, Re
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('检测到视频列表', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, letterSpacing: 1.4, color: LColors.lime)),
+                              const Text('检测到视频列表', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1.4, color: LColors.lime)),
                               const SizedBox(height: 5),
-                              Text(info.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, letterSpacing: -0.2)),
+                              Text(info.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, letterSpacing: -0.2)),
                               const SizedBox(height: 4),
-                              Text('共 ${info.entries.length} 个视频 · 勾选要下载的条目，确认后才会加入队列。', style: const TextStyle(fontSize: 11, color: LColors.muted)),
+                              Text('共 ${info.entries.length} 个视频 · 勾选要下载的条目，确认后才会加入队列。', style: const TextStyle(fontSize: 12, color: LColors.muted)),
                             ],
                           ),
                         ),
@@ -516,7 +516,7 @@ Future<List<PlaylistEntry>?> showPlaylistDownloadDialog(BuildContext context, Re
                     const SizedBox(height: 12),
                     Row(
                       children: [
-                        const Text('选择视频', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500)),
+                        const Text('选择视频', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
                         const Spacer(),
                         LButton(
                           label: selected.length == info.entries.length ? '取消全选' : '全选',
@@ -573,10 +573,10 @@ Future<List<PlaylistEntry>?> showPlaylistDownloadDialog(BuildContext context, Re
                                         }
                                       }),
                                     ),
-                                    SizedBox(width: 26, child: Text('${index + 1}', style: const TextStyle(fontSize: 10, color: LColors.muted2))),
-                                    Expanded(child: Text(entry.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5))),
+                                    SizedBox(width: 26, child: Text('${index + 1}', style: const TextStyle(fontSize: 11.5, color: LColors.muted2))),
+                                    Expanded(child: Text(entry.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5))),
                                     if (entry.durationMs != null)
-                                      Text(_clock(entry.durationMs!.round()), style: const TextStyle(fontSize: 10, color: LColors.muted2)),
+                                      Text(_clock(entry.durationMs!.round()), style: const TextStyle(fontSize: 11.5, color: LColors.muted2)),
                                   ],
                                 ),
                               ),
@@ -586,7 +586,7 @@ Future<List<PlaylistEntry>?> showPlaylistDownloadDialog(BuildContext context, Re
                       ),
                     ),
                     const SizedBox(height: 10),
-                    const Text('当前会将所选条目逐个加入下载队列（顺序执行），完成后自动进入媒体库；自动创建剧集/视频列表将在后续阶段接入。', style: TextStyle(fontSize: 10, color: LColors.muted2, height: 1.5)),
+                    const Text('当前会将所选条目逐个加入下载队列（顺序执行），完成后自动进入媒体库；自动创建剧集/视频列表将在后续阶段接入。', style: TextStyle(fontSize: 11.5, color: LColors.muted2, height: 1.5)),
                     const SizedBox(height: 12),
                     Row(
                       children: [

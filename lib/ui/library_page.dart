@@ -22,9 +22,9 @@ class LibraryPage extends StatelessWidget {
       children: [
         Row(
           children: [
-            const Text('全部作品', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+            const Text('全部作品', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
             const SizedBox(width: 8),
-            Text('${items.length} 部 · 最近播放优先', style: const TextStyle(fontSize: 11, color: LColors.muted)),
+            Text('${items.length} 部 · 最近播放优先', style: const TextStyle(fontSize: 12, color: LColors.muted)),
             const Spacer(),
             const LTag(label: '进度与字幕自动保存', color: LColors.mint, dot: true),
           ],
@@ -106,7 +106,7 @@ class _LibraryCard extends StatelessWidget {
                       child: Tooltip(
                         message: '从媒体库移除（不删除本地文件）',
                         child: Material(
-                          color: const Color(0x8A060A0B),
+                          color: const Color(0x8A0A0C10),
                           shape: const CircleBorder(),
                           clipBehavior: Clip.antiAlias,
                           child: InkWell(
@@ -127,7 +127,7 @@ class _LibraryCard extends StatelessWidget {
                           const Spacer(),
                           Text(
                             item.lastPositionMs > 1000 ? '已看 ${(progress * 100).round()}%' : '未开始',
-                            style: const TextStyle(fontSize: 9.5, color: Color(0xE6FFFFFF), fontWeight: FontWeight.w500),
+                            style: const TextStyle(fontSize: 11, color: Color(0xE6FFFFFF), fontWeight: FontWeight.w500),
                           ),
                         ],
                       ),
@@ -141,9 +141,9 @@ class _LibraryCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                      Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
                       const SizedBox(height: 3),
-                      Text(item.fileName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: LColors.muted2)),
+                      Text(item.fileName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: LColors.muted2)),
                       const Spacer(),
                       Row(
                         children: [
@@ -151,11 +151,11 @@ class _LibraryCard extends StatelessWidget {
                           const SizedBox(width: 5),
                           Text(
                             item.durationMs > 0 ? _formatDuration(item.durationMs) : '时长读取中',
-                            style: const TextStyle(fontSize: 10, color: LColors.muted),
+                            style: const TextStyle(fontSize: 11.5, color: LColors.muted),
                           ),
                           const Spacer(),
                           if (item.lastPositionMs > 1000)
-                            Text('续播 ${_formatDuration(item.lastPositionMs)}', style: const TextStyle(fontSize: 10, color: LColors.mint)),
+                            Text('续播 ${_formatDuration(item.lastPositionMs)}', style: const TextStyle(fontSize: 11.5, color: LColors.mint)),
                         ],
                       ),
                       const SizedBox(height: 7),
@@ -203,7 +203,7 @@ class _PosterBadge extends StatelessWidget {
       constraints: BoxConstraints(minWidth: minWidth),
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
       decoration: BoxDecoration(
-        color: const Color(0xA3060A0B),
+        color: const Color(0xA30A0C10),
         borderRadius: BorderRadius.circular(6),
         border: Border.all(color: color.withValues(alpha: 0.25)),
       ),
@@ -214,7 +214,7 @@ class _PosterBadge extends StatelessWidget {
             Container(width: 4, height: 4, decoration: BoxDecoration(color: accent, shape: BoxShape.circle)),
             const SizedBox(width: 4),
           ],
-          Text(label, style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w600, letterSpacing: 0.3, color: color.withValues(alpha: 0.95))),
+          Text(label, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, letterSpacing: 0.3, color: color.withValues(alpha: 0.95))),
         ],
       ),
     );
@@ -243,9 +243,9 @@ class _LibraryEmpty extends StatelessWidget {
             child: const Icon(Icons.video_library_outlined, color: LColors.lime, size: 28),
           ),
           const SizedBox(height: 16),
-          const Text('媒体库还是空的', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+          const Text('媒体库还是空的', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w600)),
           const SizedBox(height: 6),
-          const Text('打开本地视频后，会记住播放进度、字幕和列表位置。', style: TextStyle(fontSize: 12, color: LColors.muted)),
+          const Text('打开本地视频后，会记住播放进度、字幕和列表位置。', style: TextStyle(fontSize: 13, color: LColors.muted)),
           const SizedBox(height: 18),
           LButton(
             label: '打开本地视频',
@@ -255,7 +255,7 @@ class _LibraryEmpty extends StatelessWidget {
             onTap: controller.openFilePicker,
           ),
           const SizedBox(height: 10),
-          const Text('下一步：视频列表、剧集列表与下载队列', style: TextStyle(fontSize: 10.5, color: LColors.muted2)),
+          const Text('下一步：视频列表、剧集列表与下载队列', style: TextStyle(fontSize: 12, color: LColors.muted2)),
         ],
       ),
     );

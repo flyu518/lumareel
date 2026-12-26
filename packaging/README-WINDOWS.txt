@@ -1,0 +1,61 @@
+Lumareel 0.9.0 — Windows x64 便携版
+====================================
+
+Lumareel 是一个本地优先的桌面视频播放器：本地/在线播放、字幕叠加与同目录字幕、
+媒体库、视频列表与剧集、yt-dlp 下载、异步字幕工坊、截图、片段录制、悬停帧预览、
+片头片尾跳过、A-B 循环、剪贴板链接提示、极简全屏和设置中心。
+
+启动
+----
+1. 直接双击 lumareel.exe 即可使用（便携模式）。
+2. 也可以右键 Install-Lumareel.ps1，选择“使用 PowerShell 运行”，或在 PowerShell 中执行：
+   powershell -ExecutionPolicy Bypass -File .\Install-Lumareel.ps1
+   它会把应用复制到 %LOCALAPPDATA%\Programs\Lumareel 并创建开始菜单/桌面快捷方式。
+   不想创建桌面快捷方式可加 -NoDesktopShortcut；不想手动双击可加 -Launch。
+
+这个压缩包不包含 ffmpeg / yt-dlp / whisper.cpp / Whisper 模型
+---------------------------------------------------------------
+为了控制体积并遵守各组件的再分发条款，以下可选工具需要单独准备，统一放到：
+  %APPDATA%\com.lumareel\lumareel\tools\
+
+- 一键下载 ffmpeg、yt-dlp 与 Whisper tiny 模型：
+    powershell -ExecutionPolicy Bypass -File .\tool\fetch_tools.ps1
+- 本地字幕识别还需要 whisper-cli.exe（whisper.cpp），可自行从
+  https://github.com/ggml-org/whisper.cpp 构建，或把可信的预编译版本与
+  whisper.dll、ggml*.dll 一起放进上面的 tools 目录。
+- 云端字幕翻译通过环境变量配置（可选）：
+    LUMAREEL_OPENAI_API_KEY / LUMAREEL_OPENAI_BASE_URL / LUMAREEL_OPENAI_MODEL
+
+没有 ffmpeg 时：截图、悬停帧预览与片段录制不可用；没有 yt-dlp 时：链接解析与下载不可用。
+本地播放、媒体库、视频列表、SRT 字幕与片头片尾/A-B 循环不依赖这些工具。
+
+数据与输出位置
+--------------
+- 设置/媒体库/视频列表/下载与字幕任务/片头片尾：%APPDATA%\com.lumareel\lumareel\lumareel.sqlite
+- 截图：文档\Lumareel\Screenshots
+- 录制片段：文档\Lumareel\Recordings（MP4 保留音频，GIF 无音频；可烧录当前字幕）
+- 下载文件：下载\Lumareel
+
+说明：录制功能是“当前播放视频流的片段录制”（从当前播放位置录到停止位置），不是桌面录屏。
+
+快捷键（播放页与极简模式）
+--------------------------
+  R              开始 / 停止录制
+  S              截图当前帧
+  B              进入 / 退出极简全屏
+  L              打开剧集列表
+  Ctrl+Shift+Space  快速打开链接
+  Esc            退出极简全屏 / 关闭弹层
+
+界面与字体
+----------
+- 中性炭黑/深灰配色，品牌青柠只用于主操作与少量强调。
+- 内置 Noto Sans SC 字体（SIL Open Font License 1.1，见 OFL-NotoSansSC.txt）。
+- 版本信息：0.9.0+9。
+
+许可证与安全提示
+----------------
+- 第三方组件说明见 THIRD_PARTY_NOTICES.md。
+- 应用尚未进行代码签名，首次运行可能出现 Windows SmartScreen 提示；请只从可信来源获取本压缩包。
+- 仅用于下载/录制你有权保存的内容；不绕过 DRM 或访问控制。
+- macOS 运行器已保留，但尚未在 Mac 实机上构建与验证。

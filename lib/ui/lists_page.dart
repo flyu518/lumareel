@@ -33,7 +33,7 @@ class _ListsPageState extends State<ListsPage> {
             const SizedBox(width: 6),
             _TabButton(label: '剧集', count: c.allSeries.length, active: _tab == 1, onTap: () => setState(() => _tab = 1)),
             const Spacer(),
-            const Text('一个视频可以属于多个视频列表；剧集按文件名自动识别', style: TextStyle(fontSize: 10.5, color: LColors.muted2)),
+            const Text('一个视频可以属于多个视频列表；剧集按文件名自动识别', style: TextStyle(fontSize: 12, color: LColors.muted2)),
           ],
         ),
         const SizedBox(height: 13),
@@ -69,12 +69,12 @@ class _TabButton extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(label, style: TextStyle(fontSize: 12, fontWeight: active ? FontWeight.w600 : FontWeight.w500, color: active ? LColors.lime : LColors.muted)),
+              Text(label, style: TextStyle(fontSize: 13, fontWeight: active ? FontWeight.w600 : FontWeight.w500, color: active ? LColors.lime : LColors.muted)),
               const SizedBox(width: 6),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                 decoration: BoxDecoration(color: const Color(0x14FFFFFF), borderRadius: BorderRadius.circular(99)),
-                child: Text('$count', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w600, color: active ? LColors.lime : LColors.muted)),
+                child: Text('$count', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: active ? LColors.lime : LColors.muted)),
               ),
             ],
           ),
@@ -108,11 +108,11 @@ class _VideoListsTab extends StatelessWidget {
               child: const Icon(Icons.playlist_add_rounded, color: LColors.lime, size: 26),
             ),
             const SizedBox(height: 13),
-            const Text('还没有视频列表', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+            const Text('还没有视频列表', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
             const SizedBox(height: 5),
-            const Text('点右上角「新建视频列表」，或在播放页把当前视频加入列表。', style: TextStyle(fontSize: 11.5, color: LColors.muted)),
+            const Text('点右上角「新建视频列表」，或在播放页把当前视频加入列表。', style: TextStyle(fontSize: 12.5, color: LColors.muted)),
             const SizedBox(height: 5),
-            const Text('也可以点「导入列表」导入本地 M3U / JSON 列表。', style: TextStyle(fontSize: 10.5, color: LColors.muted2)),
+            const Text('也可以点「导入列表」导入本地 M3U / JSON 列表。', style: TextStyle(fontSize: 12, color: LColors.muted2)),
           ],
         ),
       );
@@ -166,7 +166,7 @@ class _VideoListCard extends StatelessWidget {
                   fit: StackFit.expand,
                   children: [
                     if (items.isEmpty)
-                      const ColoredBox(color: Color(0xFF0D1513), child: Icon(Icons.video_library_outlined, color: LColors.muted2, size: 28))
+                      const ColoredBox(color: Color(0xFF121417), child: Icon(Icons.video_library_outlined, color: LColors.muted2, size: 28))
                     else
                       Row(
                         children: [
@@ -176,7 +176,7 @@ class _VideoListCard extends StatelessWidget {
                                 padding: EdgeInsets.only(right: i == 2 ? 0 : 3),
                                 child: i < items.length
                                     ? LumareelPoster(variant: _variantOf(items[i], i))
-                                    : Container(color: const Color(0xFF0D1513)),
+                                    : Container(color: const Color(0xFF121417)),
                               ),
                             ),
                         ],
@@ -205,13 +205,13 @@ class _VideoListCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(list.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                      Text(list.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
                       const SizedBox(height: 3),
                       Text(
                         list.description.isEmpty ? (items.isEmpty ? '还没有加入视频' : items.take(3).map((item) => item.title).join(' · ')) : list.description,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 10.5, color: LColors.muted),
+                        style: const TextStyle(fontSize: 12, color: LColors.muted),
                       ),
                       const Spacer(),
                       Row(
@@ -222,7 +222,7 @@ class _VideoListCard extends StatelessWidget {
                                 items.take(2).map((item) => item.title).join(' · ') + (items.length > 2 ? ' 等 ${items.length} 部' : ''),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 9.5, color: LColors.muted2),
+                                style: const TextStyle(fontSize: 11, color: LColors.muted2),
                               ),
                             )
                           else
@@ -277,11 +277,11 @@ class _SeriesTab extends StatelessWidget {
               child: const Icon(Icons.video_library_outlined, color: LColors.mint, size: 26),
             ),
             const SizedBox(height: 13),
-            const Text('还没有识别到剧集', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+            const Text('还没有识别到剧集', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
             const SizedBox(height: 5),
-            const Text('文件名带 S01E01、第1集、EP01 等集数标记时，会自动归入同一部剧。', style: TextStyle(fontSize: 11.5, color: LColors.muted)),
+            const Text('文件名带 S01E01、第1集、EP01 等集数标记时，会自动归入同一部剧。', style: TextStyle(fontSize: 12.5, color: LColors.muted)),
             const SizedBox(height: 5),
-            const Text('例如：北境公路 S01E03.mp4、北境公路 第3集.mp4、北境公路 EP03.mp4', style: TextStyle(fontSize: 10.5, color: LColors.muted2)),
+            const Text('例如：北境公路 S01E03.mp4、北境公路 第3集.mp4、北境公路 EP03.mp4', style: TextStyle(fontSize: 12, color: LColors.muted2)),
           ],
         ),
       );
@@ -347,7 +347,7 @@ class _SeriesCard extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        Flexible(child: Text(series.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600))),
+                        Flexible(child: Text(series.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600))),
                         const SizedBox(width: 8),
                         if (currentEpisode != null) const LTag(label: '正在播放', color: LColors.lime, dot: true),
                       ],
@@ -357,7 +357,7 @@ class _SeriesCard extends StatelessWidget {
                       '共 ${series.episodeCount} 集 · 已看 ${series.watchedCount} 集${display != null && display.episodeNumber != null ? ' · 下一集：第 ${display.episodeNumber} 集 ${display.title}' : ''}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11, color: LColors.muted),
+                      style: const TextStyle(fontSize: 12, color: LColors.muted),
                     ),
                     const SizedBox(height: 8),
                     ClipRRect(
@@ -403,11 +403,11 @@ class _Badge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
       decoration: BoxDecoration(
-        color: const Color(0xA3060A0B),
+        color: const Color(0xA30A0C10),
         borderRadius: BorderRadius.circular(6),
         border: Border.all(color: color.withValues(alpha: 0.25)),
       ),
-      child: Text(label, style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w600, color: color)),
+      child: Text(label, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: color)),
     );
   }
 }

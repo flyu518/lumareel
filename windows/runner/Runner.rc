@@ -89,11 +89,15 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
+            // Keep the legacy CompanyName/ProductName: path_provider derives
+            // %APPDATA%\<CompanyName>\<ProductName> from these fields, and
+            // existing installs keep their database and tools in
+            // %APPDATA%\com.lumareel\lumareel.
             VALUE "CompanyName", "com.lumareel" "\0"
-            VALUE "FileDescription", "lumareel" "\0"
+            VALUE "FileDescription", "Lumareel desktop video player" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "lumareel" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 com.lumareel. All rights reserved." "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Lumareel. All rights reserved." "\0"
             VALUE "OriginalFilename", "lumareel.exe" "\0"
             VALUE "ProductName", "lumareel" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"

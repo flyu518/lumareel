@@ -70,7 +70,7 @@ class LButton extends StatelessWidget {
                 label,
                 style: TextStyle(
                   color: foreground,
-                  fontSize: 12,
+                  fontSize: 13,
                   fontWeight: kind == LButtonKind.primary ? FontWeight.w700 : FontWeight.w500,
                   letterSpacing: 0.01,
                 ),
@@ -114,7 +114,7 @@ class LTag extends StatelessWidget {
           ],
           Text(
             label,
-            style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.w600, letterSpacing: 0.02),
+            style: TextStyle(color: color, fontSize: 11.5, fontWeight: FontWeight.w600, letterSpacing: 0.02),
           ),
         ],
       ),

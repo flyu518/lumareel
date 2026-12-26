@@ -28,8 +28,13 @@ ui/
   player_tools.dart      截图、片头片尾设置与 A-B 循环面板
   quick_open.dart        快速打开链接弹窗（剪贴板粘贴 / 在线播放）
   dialogs.dart           新建列表、加入列表、剧集抽屉、列表详情
-  roadmap_pages.dart     后续功能路线图与设置页
+  settings_page.dart     本地优先开关、截图/录制默认行为、工具就绪状态、快捷键与关于
   widgets.dart           按钮、标签、海报绘制等基础组件
+assets/
+  fonts/                 Noto Sans SC Regular/Medium/Bold 与 OFL 许可证
+  icon/                  Lumareel 1024px 图标源文件
+tool/                    工具下载、图标生成、Windows 打包与安装脚本
+packaging/               便携版说明模板
 ```
 
 ### 数据流
@@ -50,6 +55,11 @@ ui/
 - 极简模式：`LumareelController.minimalMode` 控制 AppShell 走独立分支（仅 `PlayerPage(minimal: true)`），并通过 window_manager 切换全屏；`Esc` / 退出按钮恢复。
 - 本地识别工具：`tools/` 内放置 whisper-cli.exe、whisper.dll、ggml*.dll、ggml-tiny.bin；`WhisperCppAsrProvider` 通过 `-m -f -osrt -of` 输出 SRT 并解析为分段。`--transcribe <video>` 命令行走和应用内 Studio 相同的控制器/流水线，便于真实识别验收。
 - 悬停帧预览：`LumareelController.previewFrameAt(seconds)` 用 ffmpeg 异步抽帧，输出到 `getApplicationSupportDirectory()/previews/<path hash>/frame_<秒>.jpg`，进行中的请求去重；`player_page.dart` 的 `_TimelineScrubber`（LayoutBuilder + MouseRegion + GestureDetector）负责悬停映射时间、90ms 防抖、内存缓存与预览卡片，替换了原 Slider，支持点击与拖动跳转。
+- 播放头与重建范围：位置流更新 `position` 后只递增 `playheadTick`（`ValueNotifier<int>`，约 10Hz），不再 `notifyListeners()`；只有播放页、页头、侧栏“当前播放”和 REC 指示监听 `playheadTick`，标题栏/侧栏/其他页面不随播放刷新。`_VideoHost` 缓存 `Video` widget 实例，播放头更新不会重建视频面；时间轴拖动状态保存在 `_PlayerControlsState`，拖动时不触发抽帧，松手才 seek。`AppShell` 的 `_WindowMoveListener` 在窗口移动时维持拖动抑制（1.4 秒兜底），期间不发送 UI 通知，结束后统一刷新。
+- 字幕渲染：`_openMedia` 打开媒体后调用 `setSubtitleTrack(SubtitleTrack.no())` 关闭 mpv 原生 sidecar 字幕，统一由 Flutter 的 `_SubtitleOverlay` 渲染（位于控制条上方 `bottom: 190`）；同目录字幕发现受设置 `autoLoadSubtitles` 控制。
+- 界面主题：`theme.dart` 使用中性炭黑/深灰 surfaces 与品牌青柠单点强调；`fontFamily: NotoSansSC`（`assets/fonts/` 内 Regular/Medium/Bold，`assets/fonts/OFL.txt`），`kDisplayFont = Noto Serif SC` 仅用于空舞台大标题。
+- 设置持久化：`app_settings` 增加 `autoLoadSubtitles`、`resume`、`screenshotSubtitles`；录制相关的 `recordFormat`、`recordSubtitles` 一并保存。`SettingsPage` 初始化时异步检测 ffmpeg、yt-dlp、whisper.cpp/模型与云端翻译环境变量。
+- Windows 打包：`tool/package_windows.ps1` 读取 pubspec 版本，复制 Release 目录、`THIRD_PARTY_NOTICES.md`、字体 OFL、`fetch_tools.ps1`、安装脚本与便携说明到 `build/package/Lumareel-<version>-windows-x64`，再用 `tar.exe -a` 生成 `dist/Lumareel-<version>-windows-x64-portable.zip`。`Runner.rc` 的 CompanyName/ProductName 保持 `com.lumareel`/`lumareel`，避免 path_provider 数据目录漂移；FileDescription/版权与窗口标题使用 Lumareel。
 - 录制片段：`startRecording()` 记录当前播放位置，`stopRecording()` 取当前播放位置作为终点并交给 `exportClip()`；`RecordingPlan` 生成 ffmpeg 参数（H.264/AAC MP4 或调色板 GIF，可选 libass 字幕烧录，以字幕目录为工作目录避免盘符转义）。产物写入「文档 / Lumareel / Recordings」。`recording` / `recordingBusy` 状态驱动标题栏与极简模式的全局 REC 指示；快捷键 R/S/B/L 仅在播放页（或极简模式）绑定。`--record-clip` 命令行复用同一导出器。
 - 解析/下载依赖的 `yt-dlp.exe`、`ffmpeg.exe`、`ffprobe.exe` 放在应用数据目录 `tools/`（Windows 为 `%APPDATA%\com.lumareel\lumareel\tools\`），不进入仓库；可用 `tool/fetch_tools.ps1` 重新获取。
 
