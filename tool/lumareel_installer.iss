@@ -44,7 +44,7 @@ Compression=lzma2/max
 SolidCompression=yes
 CloseApplications=yes
 RestartApplications=no
-ChangesAssociations=no
+ChangesAssociations=yes
 VersionInfoVersion={#AppVersion}.{#AppBuild}
 VersionInfoProductVersion={#AppVersion}.{#AppBuild}
 VersionInfoTextVersion={#AppVersion}
@@ -60,6 +60,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "fileassoc"; Description: "Add Lumareel to the ""Open with"" menu for common video files (.mp4, .mkv, .webm, .mov, .m4v, .avi, .ts, .flv, .wmv)"; GroupDescription: "Additional tasks:"
 
 [Files]
 Source: "{#StageDir}\*"; DestDir: "{app}"; Excludes: "Install-Lumareel.ps1"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -70,6 +71,36 @@ Name: "{autodesktop}\Lumareel"; Filename: "{app}\lumareel.exe"; WorkingDir: "{ap
 
 [Run]
 Filename: "{app}\lumareel.exe"; Description: "{cm:LaunchProgram,Lumareel}"; Flags: nowait postinstall skipifsilent
+
+[Registry]
+; Register the application and ProgID so Lumareel appears in the Windows "Open with"
+; menu without overriding the user's existing default player. All entries live under
+; HKA (HKCU for per-user installs, HKLM for all-users installs) and are removed by
+; the uninstaller.
+Root: HKA; Subkey: "Software\Classes\Applications\lumareel.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "Lumareel"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Applications\lumareel.exe\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\lumareel.exe,0"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Applications\lumareel.exe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\lumareel.exe"" ""%1"""; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Applications\lumareel.exe\SupportedTypes"; ValueType: string; ValueName: ".mp4"; ValueData: ""; Flags: uninsdeletevalue; Tasks: fileassoc
+Root: HKA; Subkey: "Software\Classes\Applications\lumareel.exe\SupportedTypes"; ValueType: string; ValueName: ".mkv"; ValueData: ""; Flags: uninsdeletevalue; Tasks: fileassoc
+Root: HKA; Subkey: "Software\Classes\Applications\lumareel.exe\SupportedTypes"; ValueType: string; ValueName: ".webm"; ValueData: ""; Flags: uninsdeletevalue; Tasks: fileassoc
+Root: HKA; Subkey: "Software\Classes\Applications\lumareel.exe\SupportedTypes"; ValueType: string; ValueName: ".mov"; ValueData: ""; Flags: uninsdeletevalue; Tasks: fileassoc
+Root: HKA; Subkey: "Software\Classes\Applications\lumareel.exe\SupportedTypes"; ValueType: string; ValueName: ".m4v"; ValueData: ""; Flags: uninsdeletevalue; Tasks: fileassoc
+Root: HKA; Subkey: "Software\Classes\Applications\lumareel.exe\SupportedTypes"; ValueType: string; ValueName: ".avi"; ValueData: ""; Flags: uninsdeletevalue; Tasks: fileassoc
+Root: HKA; Subkey: "Software\Classes\Applications\lumareel.exe\SupportedTypes"; ValueType: string; ValueName: ".ts"; ValueData: ""; Flags: uninsdeletevalue; Tasks: fileassoc
+Root: HKA; Subkey: "Software\Classes\Applications\lumareel.exe\SupportedTypes"; ValueType: string; ValueName: ".flv"; ValueData: ""; Flags: uninsdeletevalue; Tasks: fileassoc
+Root: HKA; Subkey: "Software\Classes\Applications\lumareel.exe\SupportedTypes"; ValueType: string; ValueName: ".wmv"; ValueData: ""; Flags: uninsdeletevalue; Tasks: fileassoc
+Root: HKA; Subkey: "Software\Classes\Lumareel.VideoFile"; ValueType: string; ValueName: ""; ValueData: "Lumareel Video File"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Lumareel.VideoFile\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\lumareel.exe,0"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Lumareel.VideoFile\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\lumareel.exe"" ""%1"""; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\.mp4\OpenWithProgids"; ValueType: string; ValueName: "Lumareel.VideoFile"; ValueData: ""; Flags: uninsdeletevalue; Tasks: fileassoc
+Root: HKA; Subkey: "Software\Classes\.mkv\OpenWithProgids"; ValueType: string; ValueName: "Lumareel.VideoFile"; ValueData: ""; Flags: uninsdeletevalue; Tasks: fileassoc
+Root: HKA; Subkey: "Software\Classes\.webm\OpenWithProgids"; ValueType: string; ValueName: "Lumareel.VideoFile"; ValueData: ""; Flags: uninsdeletevalue; Tasks: fileassoc
+Root: HKA; Subkey: "Software\Classes\.mov\OpenWithProgids"; ValueType: string; ValueName: "Lumareel.VideoFile"; ValueData: ""; Flags: uninsdeletevalue; Tasks: fileassoc
+Root: HKA; Subkey: "Software\Classes\.m4v\OpenWithProgids"; ValueType: string; ValueName: "Lumareel.VideoFile"; ValueData: ""; Flags: uninsdeletevalue; Tasks: fileassoc
+Root: HKA; Subkey: "Software\Classes\.avi\OpenWithProgids"; ValueType: string; ValueName: "Lumareel.VideoFile"; ValueData: ""; Flags: uninsdeletevalue; Tasks: fileassoc
+Root: HKA; Subkey: "Software\Classes\.ts\OpenWithProgids"; ValueType: string; ValueName: "Lumareel.VideoFile"; ValueData: ""; Flags: uninsdeletevalue; Tasks: fileassoc
+Root: HKA; Subkey: "Software\Classes\.flv\OpenWithProgids"; ValueType: string; ValueName: "Lumareel.VideoFile"; ValueData: ""; Flags: uninsdeletevalue; Tasks: fileassoc
+Root: HKA; Subkey: "Software\Classes\.wmv\OpenWithProgids"; ValueType: string; ValueName: "Lumareel.VideoFile"; ValueData: ""; Flags: uninsdeletevalue; Tasks: fileassoc
 
 [UninstallDelete]
 ; The uninstaller removes installed files. User data (%APPDATA%\com.lumareel\lumareel),

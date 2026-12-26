@@ -1,4 +1,4 @@
-Lumareel 0.15.0 — Windows x64 安装版 / 便携版
+Lumareel 0.16.0 — Windows x64 安装版 / 便携版
 ====================================
 
 Lumareel 是一个本地优先的桌面视频播放器：本地/在线播放、字幕叠加与同目录字幕、
@@ -7,7 +7,7 @@ Lumareel 是一个本地优先的桌面视频播放器：本地/在线播放、�
 
 启动
 ----
-1. 如果使用安装程序（Lumareel-0.15.0-windows-x64-setup.exe）：双击运行，按向导完成安装；默认按当前用户安装到 %LOCALAPPDATA%\Programs\Lumareel，并创建开始菜单快捷方式（桌面快捷方式可在安装向导中勾选）。可在 Windows「设置 → 应用」或开始菜单卸载；卸载不会删除你的媒体库、设置、截图、录制与下载文件。
+1. 如果使用安装程序（Lumareel-0.16.0-windows-x64-setup.exe）：双击运行，按向导完成安装；默认按当前用户安装到 %LOCALAPPDATA%\Programs\Lumareel，并创建开始菜单快捷方式（桌面快捷方式与“打开方式”注册可在安装向导中勾选）。可在 Windows「设置 → 应用」或开始菜单卸载；卸载不会删除你的媒体库、设置、截图、录制与下载文件。
 2. 便携版：直接双击 lumareel.exe 即可使用。
 3. 也可以右键 Install-Lumareel.ps1，选择“使用 PowerShell 运行”，或在 PowerShell 中执行：
    powershell -ExecutionPolicy Bypass -File .\Install-Lumareel.ps1
@@ -54,6 +54,12 @@ Lumareel 是一个本地优先的桌面视频播放器：本地/在线播放、�
 - 点击「测试连接」会先保存当前输入，再发送一个最小 chat 请求验证地址、密钥与模型；失败时会显示具体原因。
 - 也支持环境变量：LUMAREEL_OPENAI_API_KEY / LUMAREEL_OPENAI_BASE_URL / LUMAREEL_OPENAI_MODEL；未保存密钥时自动回退。
 
+文件“打开方式”与签名
+--------------------
+- 安装程序提供可选任务“Add Lumareel to the Open with menu for common video files”，为 .mp4 / .mkv / .webm / .mov / .m4v / .avi / .ts / .flv / .wmv 注册 Lumareel.VideoFile 与 OpenWithProgids。
+- 不会强制修改你当前默认播放器；首次使用请在视频文件上右键 →「打开方式」→ 选择 Lumareel（并可按需勾选始终使用）。卸载时会移除相关注册表项。
+- 安装包尚未代码签名；仓库提供 tool\sign_windows.ps1（需要自备 Authenticode 证书）用于签名 Release exe 与 setup.exe。
+
 说明：录制功能是“当前播放视频流的片段录制”（从当前播放位置录到停止位置），不是桌面录屏。
 
 快捷键（播放页与极简模式）
@@ -73,7 +79,7 @@ Lumareel 是一个本地优先的桌面视频播放器：本地/在线播放、�
 ----------
 - 中性炭黑/深灰配色，品牌青柠只用于主操作与少量强调。
 - 内置 Noto Sans SC 字体（SIL Open Font License 1.1，见 OFL-NotoSansSC.txt）。
-- 版本信息：0.15.0+15。
+- 版本信息：0.16.0+16。
 
 许可证与安全提示
 ----------------
