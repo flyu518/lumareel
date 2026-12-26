@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumareel/models/collections.dart';
+import 'package:lumareel/models/audio_track_option.dart';
 import 'package:lumareel/models/bookmark.dart';
 import 'package:lumareel/models/download_task.dart';
 import 'package:lumareel/models/media_item.dart';
@@ -736,6 +737,14 @@ void main() {
       expect(formatSleepRemaining(Duration.zero), '00:00');
       expect(formatSleepRemaining(const Duration(seconds: -4)), '00:00');
     });
+  });
+
+  test('audio track option formats its display name', () {
+    expect(
+      const AudioTrackOption(id: '1', label: '英语', details: 'AAC').displayName,
+      '英语 · AAC',
+    );
+    expect(const AudioTrackOption(id: '2', label: '音轨 1').displayName, '音轨 1');
   });
 
   testWidgets('poster artwork renders without assets', (tester) async {

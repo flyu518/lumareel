@@ -68,6 +68,10 @@ class AppShell extends StatelessWidget {
                   controller.takeScreenshot(),
               const SingleActivator(LogicalKeyboardKey.keyM): () =>
                   controller.addBookmark(),
+              const SingleActivator(LogicalKeyboardKey.comma): () =>
+                  controller.stepFrame(-1),
+              const SingleActivator(LogicalKeyboardKey.period): () =>
+                  controller.stepFrame(1),
             },
             child: Focus(
               autofocus: true,
@@ -120,6 +124,10 @@ class AppShell extends StatelessWidget {
                   controller.takeScreenshot(),
               const SingleActivator(LogicalKeyboardKey.keyM): () =>
                   controller.addBookmark(),
+              const SingleActivator(LogicalKeyboardKey.comma): () =>
+                  controller.stepFrame(-1),
+              const SingleActivator(LogicalKeyboardKey.period): () =>
+                  controller.stepFrame(1),
               const SingleActivator(LogicalKeyboardKey.bracketLeft): () =>
                   controller.adjustSubtitleDelay(-100),
               const SingleActivator(LogicalKeyboardKey.bracketRight): () =>
@@ -221,6 +229,10 @@ class AppShell extends StatelessWidget {
                   controller.takeScreenshot(),
               const SingleActivator(LogicalKeyboardKey.keyM): () =>
                   controller.addBookmark(),
+              const SingleActivator(LogicalKeyboardKey.comma): () =>
+                  controller.stepFrame(-1),
+              const SingleActivator(LogicalKeyboardKey.period): () =>
+                  controller.stepFrame(1),
               const SingleActivator(LogicalKeyboardKey.bracketLeft): () =>
                   controller.adjustSubtitleDelay(-100),
               const SingleActivator(LogicalKeyboardKey.bracketRight): () =>

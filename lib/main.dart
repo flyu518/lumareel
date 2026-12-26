@@ -153,6 +153,12 @@ Future<void> main(List<String> args) async {
   if (args.contains('--mini-smoke')) {
     unawaited(_runMiniSmoke(controller));
   }
+  if (args.contains('--audio-smoke')) {
+    unawaited(_runAudioSmoke(controller));
+  }
+  if (args.contains('--frame-smoke')) {
+    unawaited(_runFrameSmoke(controller));
+  }
 
   const options = wm.WindowOptions(
     size: Size(1440, 900),
@@ -265,6 +271,77 @@ Future<void> _runMiniSmoke(LumareelController controller) async {
       .join('\n');
   try {
     await File('${Directory.systemTemp.path}/lumareel_mini_smoke.txt')
+        .writeAsString('$lines\n');
+  } catch (_) {}
+  await controller.quitFromTray();
+}
+
+Future<void> _runAudioSmoke(LumareelController controller) async {
+  await Future<void>.delayed(const Duration(seconds: 3));
+  final result = <String, Object?>{};
+  try {
+    for (var i = 0; i < 20 && controller.audioTracks.length < 2; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    result['audioCount'] = controller.audioTracks.length;
+    result['tracks'] = controller.audioTracks
+        .map((track) => track.displayName)
+        .join(' | ');
+    result['selectedBefore'] = controller.selectedAudioTrackId;
+    String? otherId;
+    for (final track in controller.audioTracks) {
+      if (track.id != controller.selectedAudioTrackId) {
+        otherId = track.id;
+        break;
+      }
+    }
+    if (otherId != null) {
+      await controller.selectAudioTrack(otherId);
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+      result['selectedAfter'] = controller.selectedAudioTrackId;
+      result['notice'] = controller.notice;
+    } else {
+      result['error'] = 'no alternate audio track';
+    }
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  final lines = result.entries
+      .map((entry) => '${entry.key}=${entry.value}')
+      .join('\n');
+  try {
+    await File('${Directory.systemTemp.path}/lumareel_audio_smoke.txt')
+        .writeAsString('$lines\n');
+  } catch (_) {}
+  await controller.quitFromTray();
+}
+
+Future<void> _runFrameSmoke(LumareelController controller) async {
+  await Future<void>.delayed(const Duration(seconds: 3));
+  final result = <String, Object?>{};
+  try {
+    if (controller.current != null && !controller.playing) {
+      await controller.togglePlay();
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    result['playingBefore'] = controller.playing;
+    result['positionBefore'] = controller.position.inMilliseconds;
+    await controller.stepFrame(1);
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    result['playingAfterStep'] = controller.playing;
+    result['positionAfterForward'] = controller.position.inMilliseconds;
+    await controller.stepFrame(-1);
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    result['positionAfterBack'] = controller.position.inMilliseconds;
+    result['notice'] = controller.notice;
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  final lines = result.entries
+      .map((entry) => '${entry.key}=${entry.value}')
+      .join('\n');
+  try {
+    await File('${Directory.systemTemp.path}/lumareel_frame_smoke.txt')
         .writeAsString('$lines\n');
   } catch (_) {}
   await controller.quitFromTray();

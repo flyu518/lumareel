@@ -18,6 +18,7 @@ import 'package:tray_manager/legacy.dart';
 import 'package:window_manager/legacy.dart' as wm;
 
 import 'models/collections.dart';
+import 'models/audio_track_option.dart';
 import 'models/bookmark.dart';
 import 'models/download_task.dart';
 import 'models/media_item.dart';
@@ -75,6 +76,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
   double subtitlePosition = 20;
   bool subtitleOutline = true;
   List<Bookmark> bookmarks = [];
+  List<AudioTrackOption> audioTracks = [];
+  String? selectedAudioTrackId;
 
   StreamSubscription<Duration>? _positionSub;
   StreamSubscription<Duration>? _durationSub;
@@ -82,6 +85,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
   StreamSubscription<bool>? _completedSub;
   StreamSubscription<bool>? _bufferingSub;
   StreamSubscription<String>? _errorSub;
+  StreamSubscription<Tracks>? _tracksSub;
+  StreamSubscription<Track>? _trackSub;
 
   bool _disposed = false;
   bool _resumed = false;
@@ -443,6 +448,61 @@ class LumareelController extends ChangeNotifier with TrayListener {
       loading = false;
       _notify();
     });
+
+    _tracksSub = player.stream.tracks.listen((tracks) {
+      final options = <AudioTrackOption>[];
+      var index = 0;
+      for (final track in tracks.audio) {
+        if (track.id == 'auto' || track.id == 'no') continue;
+        index++;
+        final title = (track.title ?? '').trim();
+        final language = _audioLanguageLabel(track.language);
+        final codec = (track.codec ?? '').trim().toUpperCase();
+        final label = title.isNotEmpty
+            ? title
+            : (language.isNotEmpty ? language : '音轨 $index');
+        final details = [
+          if (title.isNotEmpty && language.isNotEmpty) language,
+          if (codec.isNotEmpty) codec,
+        ].join(' · ');
+        options.add(
+          AudioTrackOption(id: track.id, label: label, details: details),
+        );
+      }
+      audioTracks = options;
+      selectedAudioTrackId = player.state.track.audio.id;
+      _notify();
+    });
+    _trackSub = player.stream.track.listen((track) {
+      if (selectedAudioTrackId == track.audio.id) return;
+      selectedAudioTrackId = track.audio.id;
+      _notify();
+    });
+  }
+
+  String _audioLanguageLabel(String? code) {
+    final value = (code ?? '').trim().toLowerCase();
+    if (value.isEmpty) return '';
+    const labels = {
+      'eng': '英语',
+      'en': '英语',
+      'zho': '中文',
+      'chi': '中文',
+      'zh': '中文',
+      'jpn': '日语',
+      'ja': '日语',
+      'kor': '韩语',
+      'ko': '韩语',
+      'fra': '法语',
+      'fre': '法语',
+      'fr': '法语',
+      'deu': '德语',
+      'ger': '德语',
+      'de': '德语',
+      'spa': '西班牙语',
+      'es': '西班牙语',
+    };
+    return labels[value] ?? value;
   }
 
   Future<void> _handleCompleted() async {
@@ -573,6 +633,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
     subtitleName = null;
     subtitlePath = null;
     bookmarks = item.isRemote ? [] : _db.loadBookmarks(item.path);
+    audioTracks = [];
+    selectedAudioTrackId = null;
     _pendingResumeMs = resumePlayback && item.lastPositionMs > 0
         ? item.lastPositionMs
         : 0;
@@ -709,6 +771,75 @@ class LumareelController extends ChangeNotifier with TrayListener {
 
   Future<void> seekToCue(SubtitleCue cue) async =>
       seekTo(Duration(milliseconds: cue.startMs + 50));
+
+  Future<void> seekByMilliseconds(int ms) async =>
+      seekTo(position + Duration(milliseconds: ms));
+
+  Future<void> selectAudioTrack(String id) async {
+    if (current == null) return;
+    AudioTrack? target;
+    for (final track in player.state.tracks.audio) {
+      if (track.id == id) {
+        target = track;
+        break;
+      }
+    }
+    if (target == null) {
+      _setNotice('音轨不可用');
+      return;
+    }
+    try {
+      await player.setAudioTrack(target);
+      selectedAudioTrackId = id;
+      _notify();
+      String label = id;
+      for (final option in audioTracks) {
+        if (option.id == id) {
+          label = option.label;
+          break;
+        }
+      }
+      _setNotice('已切换音轨：$label');
+    } catch (exception) {
+      _setNotice('切换音轨失败：$exception');
+    }
+  }
+
+  /// Steps one frame forward (>0) or backward (<0). Pauses first, reads the
+  /// container frame rate from mpv (`container-fps`, falling back to 30 fps)
+  /// and performs an exact seek. This is more reliable than mpv's
+  /// `frame-back-step`, which can leave the reported position unchanged.
+  Future<void> stepFrame(int direction) async {
+    if (current == null) return;
+    try {
+      if (playing) {
+        try {
+          await player.pause();
+        } catch (_) {}
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+      }
+      var fps = 30.0;
+      try {
+        final dynamic native = player.platform;
+        final raw = await native.getProperty('container-fps');
+        final parsed = double.tryParse('$raw'.trim());
+        if (parsed != null && parsed >= 1 && parsed <= 240) fps = parsed;
+      } catch (_) {}
+      final frameMs = (1000 / fps).round().clamp(10, 200);
+      final baseMs = math.max(
+        position.inMilliseconds,
+        player.state.position.inMilliseconds,
+      );
+      final maxMs = duration.inMilliseconds > 0
+          ? duration.inMilliseconds
+          : baseMs + frameMs;
+      final target = (baseMs + frameMs * direction).clamp(0, maxMs).toInt();
+      await seekTo(Duration(milliseconds: target));
+      _setNotice(direction >= 0 ? '前进 1 帧' : '后退 1 帧');
+    } catch (_) {
+      await seekTo(position + Duration(milliseconds: 33 * direction));
+    }
+  }
 
   Future<void> toggleMute() async =>
       volume > 0.001 ? setVolume(0) : setVolume(1);
@@ -2542,6 +2673,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
     _completedSub?.cancel();
     _bufferingSub?.cancel();
     _errorSub?.cancel();
+    _tracksSub?.cancel();
+    _trackSub?.cancel();
     _downloadProcess?.kill();
     unawaited(player.dispose());
     _db.close();

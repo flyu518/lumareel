@@ -514,6 +514,148 @@ Future<void> showPlayerToolsDialog(
                       const Divider(height: 22, color: LColors.line),
                       Row(
                         children: [
+                          const Icon(
+                            Icons.audiotrack_rounded,
+                            size: 17,
+                            color: LColors.muted,
+                          ),
+                          const SizedBox(width: 6),
+                          const Text(
+                            '音轨',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          LTag(
+                            label: controller.audioTracks.isEmpty
+                                ? '无可用音轨'
+                                : '${controller.audioTracks.length} 条',
+                            color: controller.audioTracks.length > 1
+                                ? LColors.mint
+                                : LColors.muted,
+                            dot: controller.audioTracks.length > 1,
+                          ),
+                          const Spacer(),
+                          if (controller.audioTracks.length > 1)
+                            const Text(
+                              '切换立即生效',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: LColors.muted2,
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      if (controller.audioTracks.isEmpty)
+                        const Text(
+                          '当前媒体没有可切换的音轨；多音轨 MKV / MP4 会显示在这里。',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: LColors.muted2,
+                            height: 1.45,
+                          ),
+                        )
+                      else
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final track in controller.audioTracks)
+                              _FormatChip(
+                                label: track.displayName,
+                                selected:
+                                    controller.selectedAudioTrackId == track.id,
+                                onTap: () async {
+                                  await controller.selectAudioTrack(track.id);
+                                  if (dialogContext.mounted) setState(() {});
+                                },
+                              ),
+                          ],
+                        ),
+                      const Divider(height: 22, color: LColors.line),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.slow_motion_video_rounded,
+                            size: 17,
+                            color: LColors.muted,
+                          ),
+                          const SizedBox(width: 6),
+                          const Text(
+                            '逐帧与精确跳转',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const Spacer(),
+                          const Text(
+                            '逐帧会自动暂停',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: LColors.muted2,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          LButton(
+                            label: '-1 帧',
+                            icon: Icons.chevron_left_rounded,
+                            height: 30,
+                            onTap: () async {
+                              await controller.stepFrame(-1);
+                              if (dialogContext.mounted) setState(() {});
+                            },
+                          ),
+                          LButton(
+                            label: '+1 帧',
+                            icon: Icons.chevron_right_rounded,
+                            height: 30,
+                            onTap: () async {
+                              await controller.stepFrame(1);
+                              if (dialogContext.mounted) setState(() {});
+                            },
+                          ),
+                          LButton(
+                            label: '-0.1 秒',
+                            height: 30,
+                            kind: LButtonKind.quiet,
+                            onTap: () async {
+                              await controller.seekByMilliseconds(-100);
+                              if (dialogContext.mounted) setState(() {});
+                            },
+                          ),
+                          LButton(
+                            label: '+0.1 秒',
+                            height: 30,
+                            kind: LButtonKind.quiet,
+                            onTap: () async {
+                              await controller.seekByMilliseconds(100);
+                              if (dialogContext.mounted) setState(() {});
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 5),
+                      const Text(
+                        '快捷键 , / . 每次后退 / 前进一帧；±0.1 秒用于精确微调。',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: LColors.muted2,
+                          height: 1.45,
+                        ),
+                      ),
+                      const Divider(height: 22, color: LColors.line),
+                      Row(
+                        children: [
                           const Text(
                             '书签',
                             style: TextStyle(

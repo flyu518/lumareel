@@ -8,7 +8,7 @@
 main.dart                入口：绑定初始化、media_kit、window_manager、命令行打开文件
 app_controller.dart      唯一状态源：播放、进度、字幕、媒体库、设置、持久化
 theme.dart               设计 token 与全局主题
-  models/                  MediaItem、SubtitleCue、Bookmark、VideoList/Series、DownloadTask
+  models/                  MediaItem、SubtitleCue、Bookmark、AudioTrackOption、VideoList/Series、DownloadTask
   services/
   subtitle_parser.dart   SRT 解析、同目录字幕发现
   series_parser.dart     S01E01 / 第3集 / EP03 剧集文件名识别
@@ -70,6 +70,7 @@ packaging/               便携版说明模板
 - 系统托盘：`LumareelController` 混入 `TrayListener`，`_initTray()` 把 `assets/icon/tray_icon.png` 写入应用数据目录 `icons/` 后调用 `trayManager.setIcon / setToolTip / setContextMenu`；菜单项为 `show` / `toggle_play` / `exit`。设置键 `minimizeToTray`（默认 true）与 `closeToTray`（默认 false）：`minimizeWindow()` 按开关隐藏到托盘或调用系统最小化；`handleCloseRequest()` 在 `closeToTray` 时隐藏窗口并返回 true；`showMainWindow()` 恢复/显示/聚焦；`quitFromTray()` 走 `shutdown()` 释放托盘并关闭窗口。`--tray-smoke` 自动验证托盘就绪、最小化隐藏、恢复、关闭到托盘与退出流程。
 - 睡眠定时：`startSleepTimer()` 用每秒 `Timer.periodic` 刷新 `sleepEndsAt` 并在到点时 `_triggerSleep()` 暂停播放；`setSleepAtEnd()` 设置 `sleepAtEnd`，在 `_handleCompleted()` 自动连播前拦截并暂停；`cancelSleepTimer()` 清空；标题栏/极简/迷你窗显示 `_SleepIndicator`（点击取消），工具面板提供 15/30/60/90 分钟与“当前视频播完”按钮；`--sleep-smoke` 自动验证到点暂停。
 - 迷你置顶小窗：`setMiniMode(true)` 记录窗口大小/位置/置顶状态并保存原最小尺寸，退出全屏/最大化后设置最小尺寸 320×180、`setAlwaysOnTop(true)`、`440×280` 并将位置夹到屏幕内；退出时恢复大小/位置/置顶与最小尺寸 1180×720。`AppShell` 的 `miniMode` 分支渲染 `MiniPlayerPage` 并绑定 Esc/P/R/S/M；`--mini-smoke` 验证窗口状态往返，`--mini` 用于启动迷你界面截图。
+- 音轨与逐帧：控制器订阅 `player.stream.tracks` 把音轨映射为 `AudioTrackOption(id,label,details)`，`selectedAudioTrackId` 跟随 `player.stream.track`；`selectAudioTrack(id)` 从 `player.state.tracks.audio` 找目标并调用 `player.setAudioTrack`。`stepFrame(direction)` 先暂停并稍等位置刷新，读取 mpv `container-fps`（默认 30fps）得到帧间隔，再用 `seekTo` 精确移动 ±1 帧；`seekByMilliseconds` 提供 ±0.1 秒微调；`, / .` 快捷键与工具面板按钮触发。`--audio-smoke` / `--frame-smoke` 提供真实验证。
 - 解析/下载依赖的 `yt-dlp.exe`、`ffmpeg.exe`、`ffprobe.exe` 放在应用数据目录 `tools/`（Windows 为 `%APPDATA%\com.lumareel\lumareel\tools\`），不进入仓库；可用 `tool/fetch_tools.ps1` 重新获取。
 
 ## 2. 能力提供方（Provider）与可选组件包（Pack）

@@ -108,6 +108,11 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
   - 迷你置顶小窗：播放控制栏新增画中画图标与 `P` 快捷键；切换为 440×280 置顶小窗，使用紧凑页面（标题栏/拖拽移动、字幕、后退 10s、播放暂停、前进 10s、时间、字幕开关）
   - 退出迷你小窗恢复原窗口大小、位置、置顶状态与最小尺寸；支持 Esc / P / 双击或右上角按钮恢复；录制与睡眠状态在小窗内同样可见
   - 自动化钩子：`--mini-smoke` 验证 `1440x900 → 440x280 置顶 → 恢复 1440x900 取消置顶`；`--mini` 打开迷你界面供截图；`--sleep-smoke` 验证定时到点真实暂停
+- [x] **第十六阶段（音轨切换与逐帧步进）**
+  - 音轨：监听 media_kit `tracks/track` 流，工具面板新增「音轨」分区列出全部音轨（标题 / 语言 / 编码）；点击即时切换并高亮当前音轨；覆盖常见语言代码（英语、中文、日语、韩语等）
+  - 逐帧与精确跳转：`-1 帧` / `+1 帧`、`-0.1 秒` / `+0.1 秒` 按钮与 `,` / `.` 快捷键；逐帧前自动暂停，通过 mpv `container-fps` 获取帧率后精确 seek ±1 帧（不可用时回退 30fps / 33ms），避免 mpv `frame-back-step` 位置不回退的问题
+  - 自动化钩子：`--audio-smoke` 在双音轨样片上确认真实切换；`--frame-smoke` 验证逐帧自动暂停与位置往返 `2877 → 2909 → 2875ms`
+  - 新增多音轨测试样片 `build/demo/demo_multi_audio.mp4`（英语 / 中文两条 AAC 音轨，构建产物目录，不进入仓库）
 - [ ] 能力提供方 / 可选组件包、云端 ASR 与模型管理器
 - [ ] 书签与系统托盘
 - [ ] 正式安装器 / 代码签名与最终许可证确认
@@ -146,8 +151,8 @@ pwsh -File tool\package_windows.ps1 -SkipBuild
 
 输出：
 
-- 暂存目录：`build\package\Lumareel-0.12.0-windows-x64\`
-- 便携压缩包：`dist\Lumareel-0.12.0-windows-x64-portable.zip`
+- 暂存目录：`build\package\Lumareel-0.13.0-windows-x64\`
+- 便携压缩包：`dist\Lumareel-0.13.0-windows-x64-portable.zip`
 
 便携包默认不包含 ffmpeg / yt-dlp / whisper.cpp / 模型（见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。压缩包内提供 `tool\fetch_tools.ps1` 用于下载可选工具，以及 `Install-Lumareel.ps1` 用于复制到 `%LOCALAPPDATA%\Programs\Lumareel` 并创建快捷方式。个人便携备份可用 `-IncludeTools` 把本机 `tools\` 一起打进包。
 
@@ -170,7 +175,7 @@ flutter analyze
 flutter test
 ```
 
-当前 29 项测试覆盖 SRT 解析、剧集文件名识别、SQLite 媒体/剧集/多列表/下载任务/字幕任务/片头片尾/书签、数据库重开、yt-dlp 格式/进度解析、剪贴板 URL 提取、字幕格式化、字幕延迟计算与格式化、睡眠定时剩余时间格式化、Provider 接口、真实 ffmpeg 字幕流水线，以及录制参数构建与真实 MP4 / GIF / 字幕烧录导出。
+当前 30 项测试覆盖 SRT 解析、剧集文件名识别、SQLite 媒体/剧集/多列表/下载任务/字幕任务/片头片尾/书签、数据库重开、yt-dlp 格式/进度解析、剪贴板 URL 提取、字幕格式化、字幕延迟计算与格式化、睡眠定时剩余时间格式化、音轨显示名格式化、Provider 接口、真实 ffmpeg 字幕流水线，以及录制参数构建与真实 MP4 / GIF / 字幕烧录导出。
 
 ## 当前限制
 
@@ -183,6 +188,7 @@ flutter test
 - 字幕延迟/字号/位置/描边只作用于 Flutter 字幕叠加层；截图与录制的字幕烧录仍按原始 SRT 时间与默认样式，不包含延迟和字号设置。
 - 系统托盘在 Windows 上已用 `--tray-smoke` 自动化验证隐藏/恢复/关闭到托盘流程，并通过 UI Automation 确认 Lumareel 托盘图标出现在隐藏图标面板中；托盘右键菜单的点击尚未做人工/ CUA 验收。Windows 11 默认会把新托盘图标收进隐藏图标面板，可在任务栏设置里设为常显；macOS 托盘行为尚未实机验证。
 - 睡眠定时与迷你小窗已在 Windows 上通过 `--sleep-smoke` / `--mini-smoke` 自动化验证真实暂停与窗口尺寸/置顶恢复，迷你界面已用实际窗口截图检查；两者尚未做人工点击级验收，macOS 上尚未验证。“播完暂停”分支未单独自动化测试，但逻辑位于 `_handleCompleted` 自动连播之前。
+- 音轨切换与逐帧步进已在 Windows 上通过 `--audio-smoke` / `--frame-smoke` 自动化验证，工具面板界面也已截图检查；尚未做人工点击级验收，macOS 上尚未验证。音轨选择不跨重启保存；“精确跳转”提供 ±0.1 秒微调而非任意毫秒输入。
 - 无边框窗口的边缘缩放、系统托盘、全局快捷键与桌面录屏尚未实现；拖动窗口的通知抑制依赖 window_manager 的移动事件与 1.4 秒兜底定时器。
 - macOS 运行器已生成，但尚未在 Mac 上构建验证。
 - 便携包未做代码签名，首次运行可能触发 SmartScreen；应用自身许可证待定，第三方组件与再分发注意点见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
