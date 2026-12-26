@@ -24,9 +24,15 @@ Future<void> main(List<String> args) async {
   await controller.init();
 
   // Allow opening a file from the command line / Windows "Open with".
-  final input = args.where((arg) => !arg.startsWith('-')).where((arg) => File(arg).existsSync()).toList();
+  final input = args
+      .where((arg) => !arg.startsWith('-'))
+      .where((arg) => File(arg).existsSync())
+      .toList();
   if (input.isNotEmpty) {
-    await controller.openPath(input.first, autoplay: !args.contains('--record-clip'));
+    await controller.openPath(
+      input.first,
+      autoplay: !args.contains('--record-clip'),
+    );
   }
 
   // Automation / smoke-test friendly: `lumareel.exe --download <url>` resolves
@@ -58,7 +64,10 @@ Future<void> main(List<String> args) async {
     try {
       final info = await YtDlpService.resolve(args[playIndex + 1]);
       if (!info.isPlaylist) {
-        await controller.playRemoteUrl(title: info.title, webpageUrl: args[playIndex + 1]);
+        await controller.playRemoteUrl(
+          title: info.title,
+          webpageUrl: args[playIndex + 1],
+        );
       }
     } catch (_) {}
   }
@@ -74,7 +83,10 @@ Future<void> main(List<String> args) async {
       }
       final media = controller.current;
       if (media != null && media.path == path) {
-        await controller.startSubtitleJob(media: media, targetLanguage: '仅识别原文');
+        await controller.startSubtitleJob(
+          media: media,
+          targetLanguage: '仅识别原文',
+        );
         controller.setSection(AppSection.studio);
       }
     } catch (_) {}
@@ -123,6 +135,11 @@ Future<void> main(List<String> args) async {
     if (target != null) controller.setSection(target);
   }
 
+  // Automation hook used to verify tray lifecycle without manual clicking.
+  if (args.contains('--tray-smoke')) {
+    unawaited(_runTraySmoke(controller));
+  }
+
   const options = wm.WindowOptions(
     size: Size(1440, 900),
     minimumSize: Size(1180, 720),
@@ -143,4 +160,39 @@ Future<void> main(List<String> args) async {
   );
 
   runApp(LumareelApp(controller: controller));
+}
+
+Future<void> _runTraySmoke(LumareelController controller) async {
+  await Future<void>.delayed(const Duration(seconds: 3));
+  final result = <String, Object?>{};
+  try {
+    result['trayReady'] = controller.trayReady;
+    result['visibleBefore'] = await wm.windowManager.isVisible();
+    await controller.minimizeWindow();
+    await Future<void>.delayed(const Duration(milliseconds: 650));
+    result['hiddenAfterMinimize'] = !(await wm.windowManager.isVisible());
+    await controller.showMainWindow();
+    await Future<void>.delayed(const Duration(milliseconds: 650));
+    result['visibleAfterShow'] = await wm.windowManager.isVisible();
+
+    await controller.setCloseToTray(true);
+    final handled = await controller.handleCloseRequest();
+    await Future<void>.delayed(const Duration(milliseconds: 650));
+    result['closeHandled'] = handled;
+    result['hiddenAfterClose'] = !(await wm.windowManager.isVisible());
+    await controller.setCloseToTray(false);
+    await controller.showMainWindow();
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    result['visibleAtEnd'] = await wm.windowManager.isVisible();
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  final lines = result.entries
+      .map((entry) => '${entry.key}=${entry.value}')
+      .join('\n');
+  try {
+    await File('${Directory.systemTemp.path}/lumareel_tray_smoke.txt')
+        .writeAsString('$lines\n');
+  } catch (_) {}
+  await controller.quitFromTray();
 }

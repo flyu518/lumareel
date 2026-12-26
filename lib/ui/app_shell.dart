@@ -42,6 +42,7 @@ class AppShell extends StatelessWidget {
   final LumareelController controller;
 
   Future<void> _closeApp() async {
+    if (await controller.handleCloseRequest()) return;
     await controller.shutdown();
     await wm.windowManager.close();
   }
@@ -376,7 +377,7 @@ class _TitleBar extends StatelessWidget {
           _WindowButton(
             icon: Icons.remove_rounded,
             tooltip: '最小化',
-            onTap: () => wm.windowManager.minimize(),
+            onTap: () => controller.minimizeWindow(),
           ),
           _WindowButton(
             icon: Icons.crop_square_rounded,

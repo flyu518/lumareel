@@ -12,6 +12,7 @@ Lumareel 的应用源码目前未附带开源许可证（All rights reserved）�
 | media_kit / media_kit_video / media_kit_libs_windows_video | 播放引擎绑定与 Windows 原生库 | MIT（media_kit 包本身）；随包分发的 `libmpv-2.dll` 等原生组件来自 media_kit 的 libmpv 构建，libmpv 适用 LGPL-2.1+ / GPL-2.0+（取决于构建配置），其中 FFmpeg 库遵循 LGPL / GPL。再分发前请核对 media_kit 构建产物附带的许可证与源码获取义务。 |
 | SQLite / `sqlite3` Dart 包 | 本地数据库 | SQLite 为 Public Domain；`sqlite3` 包为 MIT。 |
 | window_manager / `nativeapi*` | 无边框窗口管理 | MIT。 |
+| tray_manager / `nativeapi*` | 系统托盘图标、菜单与最小化到托盘 | MIT。 |
 | file_selector | 文件选择对话框 | BSD-3-Clause。 |
 | path_provider / path | 应用数据与路径工具 | BSD-3-Clause / BSD-3-Clause。 |
 | pasteboard | 剪贴板读取 | Apache License 2.0。 |

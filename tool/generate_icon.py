@@ -80,6 +80,7 @@ def main():
     assets.mkdir(parents=True, exist_ok=True)
     master = assets / "lumareel_icon.png"
     icon.save(master, format="PNG")
+    icon.resize((64, 64), Image.LANCZOS).save(assets / "tray_icon.png", format="PNG")
 
     ico = ROOT / "windows" / "runner" / "resources" / "app_icon.ico"
     icon.save(ico, format="ICO", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
@@ -90,6 +91,7 @@ def main():
             icon.resize((size, size), Image.LANCZOS).save(mac / f"app_icon_{size}.png", format="PNG")
 
     print(f"icon written: {master}")
+    print(f"tray icon written: {assets / 'tray_icon.png'}")
     print(f"ico written: {ico}")
     print("macOS icons updated" if mac.exists() else "macOS iconset not found; skipped")
 

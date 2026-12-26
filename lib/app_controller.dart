@@ -7,12 +7,14 @@ import 'dart:math' as math;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart' hide SubtitleTrack;
 import 'package:media_kit/media_kit.dart' as mk show SubtitleTrack;
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:pasteboard/pasteboard.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:tray_manager/legacy.dart';
 import 'package:window_manager/legacy.dart' as wm;
 
 import 'models/collections.dart';
@@ -34,7 +36,7 @@ import 'services/ytdlp_service.dart';
 enum AppSection { player, library, lists, downloads, studio, settings }
 
 /// Application state, playback controller, library and collection manager.
-class LumareelController extends ChangeNotifier {
+class LumareelController extends ChangeNotifier with TrayListener {
   LumareelController({LumareelDatabase? database})
     : _db = database ?? LumareelDatabase();
 
@@ -102,6 +104,9 @@ class LumareelController extends ChangeNotifier {
   bool clipboardMonitoring = true;
   String? clipboardUrl;
   bool minimalMode = false;
+  bool minimizeToTray = true;
+  bool closeToTray = false;
+  bool _trayReady = false;
   Timer? _clipboardTimer;
   Timer? _clipboardHideTimer;
   String? _lastClipboardText;
@@ -139,6 +144,7 @@ class LumareelController extends ChangeNotifier {
   bool get hasSubtitles => _cues.isNotEmpty;
   bool get hasError => error != null && error!.isNotEmpty;
   bool get isRecordingActive => recording || recordingBusy;
+  bool get trayReady => _trayReady;
 
   Duration get recordingElapsed {
     if (!recording) return Duration.zero;
@@ -225,6 +231,8 @@ class LumareelController extends ChangeNotifier {
     autoLoadSubtitles = settings['autoLoadSubtitles'] as bool? ?? true;
     resumePlayback = settings['resume'] as bool? ?? true;
     screenshotWithSubtitles = settings['screenshotSubtitles'] as bool? ?? false;
+    minimizeToTray = settings['minimizeToTray'] as bool? ?? true;
+    closeToTray = settings['closeToTray'] as bool? ?? false;
     recordingFormat = (settings['recordFormat'] as String? ?? 'mp4') == 'gif'
         ? 'gif'
         : 'mp4';
@@ -283,6 +291,7 @@ class LumareelController extends ChangeNotifier {
       await _openMedia(existing.first, autoplay: false, switchSection: false);
     }
     _startClipboardWatch();
+    await _initTray();
     _notify();
   }
 
@@ -1898,6 +1907,13 @@ class LumareelController extends ChangeNotifier {
       _db.upsertDownloadTask(active);
       _downloadProcess?.kill();
     }
+    try {
+      if (_trayReady) {
+        trayManager.removeListener(this);
+        await trayManager.destroy();
+        _trayReady = false;
+      }
+    } catch (_) {}
     await flush();
   }
 
@@ -2106,6 +2122,131 @@ class LumareelController extends ChangeNotifier {
     } catch (_) {}
   }
 
+  // ---------------------------------------------------------------------------
+  // System tray & window lifecycle
+  // ---------------------------------------------------------------------------
+
+  Future<void> _initTray() async {
+    if (_trayReady) return;
+    try {
+      final support = await getApplicationSupportDirectory();
+      final dir = Directory(p.join(support.path, 'icons'));
+      if (!await dir.exists()) await dir.create(recursive: true);
+      final iconFile = File(p.join(dir.path, 'tray_icon.png'));
+      if (!await iconFile.exists()) {
+        final data = await rootBundle.load('assets/icon/tray_icon.png');
+        await iconFile.writeAsBytes(
+          data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+          flush: true,
+        );
+      }
+      trayManager.addListener(this);
+      await trayManager.setIcon(iconFile.path, iconSize: 18);
+      await trayManager.setToolTip('Lumareel');
+      await trayManager.setContextMenu(
+        Menu(
+          items: [
+            MenuItem(key: 'show', label: '显示 Lumareel'),
+            MenuItem(key: 'toggle_play', label: '播放 / 暂停'),
+            MenuItem.separator(),
+            MenuItem(key: 'exit', label: '退出 Lumareel'),
+          ],
+        ),
+      );
+      _trayReady = true;
+    } catch (_) {
+      try {
+        trayManager.removeListener(this);
+      } catch (_) {}
+      _trayReady = false;
+    }
+  }
+
+  Future<void> showMainWindow() async {
+    try {
+      if (await wm.windowManager.isMinimized()) {
+        await wm.windowManager.restore();
+      }
+      await wm.windowManager.show();
+      await wm.windowManager.focus();
+      if (_trayReady) {
+        try {
+          await trayManager.setToolTip('Lumareel');
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
+  Future<void> minimizeWindow() async {
+    if (minimizeToTray && _trayReady) {
+      await hideToTray();
+      return;
+    }
+    try {
+      await wm.windowManager.minimize();
+    } catch (_) {}
+  }
+
+  Future<void> hideToTray() async {
+    try {
+      await wm.windowManager.hide();
+      if (_trayReady) {
+        try {
+          await trayManager.setToolTip('Lumareel · 点击托盘图标恢复');
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
+  /// Returns true when the close request was turned into hiding to the tray.
+  Future<bool> handleCloseRequest() async {
+    if (!closeToTray || !_trayReady) return false;
+    await hideToTray();
+    return true;
+  }
+
+  Future<void> quitFromTray() async {
+    await shutdown();
+    try {
+      await wm.windowManager.close();
+    } catch (_) {
+      exit(0);
+    }
+  }
+
+  Future<void> setMinimizeToTray(bool value) async {
+    if (minimizeToTray == value) return;
+    minimizeToTray = value;
+    await _saveSettings();
+    _notify();
+    _setNotice(value ? '最小化时将隐藏到系统托盘' : '最小化时将留在任务栏');
+  }
+
+  Future<void> setCloseToTray(bool value) async {
+    if (closeToTray == value) return;
+    closeToTray = value;
+    await _saveSettings();
+    _notify();
+    _setNotice(value ? '关闭窗口时将隐藏到系统托盘' : '关闭窗口时将退出应用');
+  }
+
+  @override
+  void onTrayIconMouseDown() {
+    unawaited(showMainWindow());
+  }
+
+  @override
+  void onTrayMenuItemClick(MenuItem menuItem) {
+    switch (menuItem.key) {
+      case 'show':
+        unawaited(showMainWindow());
+      case 'toggle_play':
+        unawaited(togglePlay());
+      case 'exit':
+        unawaited(quitFromTray());
+    }
+  }
+
   /// Suppresses UI notifications while the native window move loop is active,
   /// so dragging the frameless window does not rebuild the whole interface
   /// underneath the moving window.
@@ -2224,6 +2365,8 @@ class LumareelController extends ChangeNotifier {
         'subtitleFontSize': subtitleFontSize,
         'subtitlePosition': subtitlePosition,
         'subtitleOutline': subtitleOutline,
+        'minimizeToTray': minimizeToTray,
+        'closeToTray': closeToTray,
       });
     } catch (_) {}
   }
@@ -2242,6 +2385,13 @@ class LumareelController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    try {
+      if (_trayReady) {
+        trayManager.removeListener(this);
+        unawaited(trayManager.destroy());
+        _trayReady = false;
+      }
+    } catch (_) {}
     _noticeTimer?.cancel();
     _windowDragTimer?.cancel();
     playheadTick.dispose();

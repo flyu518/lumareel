@@ -34,7 +34,7 @@ ui/
   widgets.dart           按钮、标签、海报绘制等基础组件
 assets/
   fonts/                 Noto Sans SC Regular/Medium/Bold 与 OFL 许可证
-  icon/                  Lumareel 1024px 图标源文件
+  icon/                  Lumareel 1024px 图标源文件与 64px 托盘图标
 tool/                    工具下载、图标生成、Windows 打包与安装脚本
 packaging/               便携版说明模板
 ```
@@ -66,6 +66,7 @@ packaging/               便携版说明模板
 - 书签：`bookmarks` 表（`id`、`media_path` 外键级联、`time_ms`、`note`、`created_at`）由 `LumareelDatabase.loadBookmarks / upsertBookmark / deleteBookmark` 管理；`_openMedia` 载入当前媒体书签，`addBookmark()` 默认取当前字幕文本作为备注，`M` 快捷键、工具面板与 `bookmarks_dialog.dart` 均可管理；`_TimelineScrubber` 在对应时间位置绘制暖砂色标记。
 - 字幕延迟与样式：`activeCue` 使用 `subtitleLookupMs(position, subtitleDelayMs)`（正延迟=字幕晚出现）；`subtitleFontSize`、`subtitlePosition`（0–100，按舞台高度自适应，避免窗口模式高位置时裁切）、`subtitleOutline` 传给 `_SubtitleOverlay`；滑块拖动通过 `previewSubtitleFontSize/Position` 只递增 `playheadTick` 做实时预览，`saveSubtitleStyle()` 在松手时保存；`[` / `]` 每次调整延迟 0.1 秒。设置键：`subtitleDelayMs`、`subtitleFontSize`、`subtitlePosition`、`subtitleOutline`。
 - 工具面板（`player_tools.dart`）现在限高可滚动，包含截图、录制片段、字幕显示、书签、片头片尾与 A-B 循环；快捷键扩展为 R / S / M / [ / ] / B / L（播放页与极简模式）。
+- 系统托盘：`LumareelController` 混入 `TrayListener`，`_initTray()` 把 `assets/icon/tray_icon.png` 写入应用数据目录 `icons/` 后调用 `trayManager.setIcon / setToolTip / setContextMenu`；菜单项为 `show` / `toggle_play` / `exit`。设置键 `minimizeToTray`（默认 true）与 `closeToTray`（默认 false）：`minimizeWindow()` 按开关隐藏到托盘或调用系统最小化；`handleCloseRequest()` 在 `closeToTray` 时隐藏窗口并返回 true；`showMainWindow()` 恢复/显示/聚焦；`quitFromTray()` 走 `shutdown()` 释放托盘并关闭窗口。`--tray-smoke` 自动验证托盘就绪、最小化隐藏、恢复、关闭到托盘与退出流程。
 - 解析/下载依赖的 `yt-dlp.exe`、`ffmpeg.exe`、`ffprobe.exe` 放在应用数据目录 `tools/`（Windows 为 `%APPDATA%\com.lumareel\lumareel\tools\`），不进入仓库；可用 `tool/fetch_tools.ps1` 重新获取。
 
 ## 2. 能力提供方（Provider）与可选组件包（Pack）

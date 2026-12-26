@@ -16,6 +16,8 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
 
 ![书签与时间标记面板](docs/screenshots/bookmarks_dialog.png)
 
+![系统托盘隐藏图标面板中的 Lumareel 图标](docs/screenshots/tray_overflow.png)
+
 ## 当前进度
 
 - [x] 完整功能方案与自查清单 — [docs/PRODUCT_PLAN.md](docs/PRODUCT_PLAN.md)
@@ -93,6 +95,12 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
   - 按 `M` 在当前播放位置快速添加书签；备注留空时自动使用当前字幕文本；时间轴上以暖砂色小竖线标记
   - 字幕显示：延迟 `-30s ~ +30s`（±0.1s 按钮与 `[` / `]` 快捷键）、字号 `16–44px`、垂直位置（按舞台高度自适应的靠下/居中/靠上滑块）、描边开关；滑块实时预览，松手/按钮操作后持久化
   - 工具面板改为可滚动限高，新增「字幕显示」「书签」分区；快捷键新增 `M` 添加书签、`K` 书签面板、`T` 播放工具面板，设置页快捷键总览同步更新
+- [x] **第十四阶段（系统托盘与窗口行为）**
+  - 接入 `tray_manager`：运行期间显示 Lumareel 自己的托盘图标（`assets/icon/tray_icon.png`，写入应用数据目录后加载），左键恢复/聚焦窗口，右键菜单包含「显示 Lumareel / 播放·暂停 / 退出 Lumareel」
+  - 设置页新增「窗口与托盘」卡片：最小化到托盘（默认开启）、关闭时最小化到托盘（默认关闭），状态标签显示托盘是否启用
+  - 点击最小化时按设置隐藏到托盘或最小化到任务栏；关闭按钮在启用“关闭时最小化到托盘”时隐藏窗口而不退出，只能从托盘菜单退出
+  - 托盘提示随窗口隐藏/恢复切换；退出/销毁时移除监听并释放托盘图标
+  - 新增 `--tray-smoke` 自动化钩子验证托盘就绪、最小化隐藏、恢复显示、关闭到托盘与从托盘退出
 - [ ] 能力提供方 / 可选组件包、云端 ASR 与模型管理器
 - [ ] 书签与系统托盘
 - [ ] 正式安装器 / 代码签名与最终许可证确认
@@ -131,8 +139,8 @@ pwsh -File tool\package_windows.ps1 -SkipBuild
 
 输出：
 
-- 暂存目录：`build\package\Lumareel-0.10.0-windows-x64\`
-- 便携压缩包：`dist\Lumareel-0.10.0-windows-x64-portable.zip`
+- 暂存目录：`build\package\Lumareel-0.11.0-windows-x64\`
+- 便携压缩包：`dist\Lumareel-0.11.0-windows-x64-portable.zip`
 
 便携包默认不包含 ffmpeg / yt-dlp / whisper.cpp / 模型（见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。压缩包内提供 `tool\fetch_tools.ps1` 用于下载可选工具，以及 `Install-Lumareel.ps1` 用于复制到 `%LOCALAPPDATA%\Programs\Lumareel` 并创建快捷方式。个人便携备份可用 `-IncludeTools` 把本机 `tools\` 一起打进包。
 
@@ -141,6 +149,7 @@ pwsh -File tool\package_windows.ps1 -SkipBuild
 ```text
 %APPDATA%\com.lumareel\lumareel\lumareel.sqlite  # 媒体、视频列表、剧集、设置
 %APPDATA%\com.lumareel\lumareel\tools\           # ffmpeg / yt-dlp / whisper.cpp / 模型
+%APPDATA%\com.lumareel\lumareel\icons\           # 托盘图标缓存（tray_icon.png）
 文档\Lumareel\Screenshots\                       # 截图
 文档\Lumareel\Recordings\                        # 录制片段
 ```
@@ -165,6 +174,7 @@ flutter test
 - 剪贴板监听与快速打开已接入应用内；目前是应用运行时轮询（非独立系统弹窗）、快捷键为应用内 `Ctrl+Shift+Space`，尚未接系统级全局热键；极简模式尚未做 CUA 点击验收（窗口全屏 + 纯播放页布局已接）。
 - 书签仅对本地媒体持久化，在线播放暂不支持保存；书签面板/工具面板本轮只做了编译、数据库与逻辑测试，尚未做 CUA 点击验收。
 - 字幕延迟/字号/位置/描边只作用于 Flutter 字幕叠加层；截图与录制的字幕烧录仍按原始 SRT 时间与默认样式，不包含延迟和字号设置。
+- 系统托盘在 Windows 上已用 `--tray-smoke` 自动化验证隐藏/恢复/关闭到托盘流程，并通过 UI Automation 确认 Lumareel 托盘图标出现在隐藏图标面板中；托盘右键菜单的点击尚未做人工/ CUA 验收。Windows 11 默认会把新托盘图标收进隐藏图标面板，可在任务栏设置里设为常显；macOS 托盘行为尚未实机验证。
 - 无边框窗口的边缘缩放、系统托盘、全局快捷键与桌面录屏尚未实现；拖动窗口的通知抑制依赖 window_manager 的移动事件与 1.4 秒兜底定时器。
 - macOS 运行器已生成，但尚未在 Mac 上构建验证。
 - 便携包未做代码签名，首次运行可能触发 SmartScreen；应用自身许可证待定，第三方组件与再分发注意点见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
@@ -180,7 +190,7 @@ lib/
   services/                 SRT 解析、剧集识别、SQLite、yt-dlp 解析与下载辅助
   ui/                       应用壳、播放页、媒体库、视频列表/剧集、下载页、字幕工坊、设置页与弹框（含书签面板）
 assets/fonts/               内置 Noto Sans SC 与 OFL 许可证
-assets/icon/                Lumareel 图标源文件（1024px PNG）
+assets/icon/                Lumareel 图标源文件（1024px PNG）与 64px 托盘图标
 tool/                       工具下载、图标生成、Windows 打包与安装脚本
 packaging/                  便携版说明模板
 windows/ · macos/           Flutter 运行器

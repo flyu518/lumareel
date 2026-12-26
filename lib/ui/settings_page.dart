@@ -378,6 +378,71 @@ class _SettingsPageState extends State<SettingsPage> {
                           Row(
                             children: [
                               const Icon(
+                                Icons.desktop_windows_outlined,
+                                size: 18,
+                                color: LColors.lime,
+                              ),
+                              const SizedBox(width: 8),
+                              const Text(
+                                '窗口与托盘',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const Spacer(),
+                              LTag(
+                                label: c.trayReady ? '托盘图标已启用' : '托盘不可用',
+                                color: c.trayReady
+                                    ? LColors.mint
+                                    : LColors.muted,
+                                dot: c.trayReady,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          _SettingRow(
+                            title: '最小化到托盘',
+                            subtitle: '点击最小化时隐藏到系统托盘；单击托盘图标恢复窗口',
+                            trailing: Switch.adaptive(
+                              value: c.minimizeToTray,
+                              activeTrackColor: LColors.lime,
+                              activeThumbColor: const Color(0xFF11170B),
+                              onChanged: (value) => c.setMinimizeToTray(value),
+                            ),
+                          ),
+                          const Divider(height: 20, color: LColors.line),
+                          _SettingRow(
+                            title: '关闭时最小化到托盘',
+                            subtitle: '点关闭按钮不退出；从托盘菜单选择「退出 Lumareel」才结束进程',
+                            trailing: Switch.adaptive(
+                              value: c.closeToTray,
+                              activeTrackColor: LColors.lime,
+                              activeThumbColor: const Color(0xFF11170B),
+                              onChanged: (value) => c.setCloseToTray(value),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          const Text(
+                            '托盘图标使用 Lumareel 自己的图标；右键托盘图标可选择显示、播放 / 暂停或退出。',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: LColors.muted2,
+                              height: 1.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    LPanel(
+                      padding: const EdgeInsets.all(18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(
                                 Icons.info_outline_rounded,
                                 size: 18,
                                 color: LColors.muted,
@@ -393,10 +458,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             ],
                           ),
                           const SizedBox(height: 10),
-                          const _InfoLine(
-                            label: '版本',
-                            value: '0.10.0 · 书签与字幕样式',
-                          ),
+                          const _InfoLine(label: '版本', value: '0.11.0 · 窗口与托盘'),
                           const _InfoLine(
                             label: 'Flutter',
                             value: '3.50.4 / Dart 3.14.4',
@@ -419,7 +481,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           const SizedBox(height: 8),
                           const Text(
-                            '本地/在线播放、字幕工坊、书签与字幕样式、媒体库、视频列表与剧集、下载、播放工具、剪贴板与快速打开、极简全屏、悬停帧预览、录制片段均已接入。',
+                            '本地/在线播放、字幕工坊、书签与字幕样式、媒体库、视频列表与剧集、下载、播放工具、剪贴板与快速打开、极简全屏、悬停帧预览、录制片段、系统托盘均已接入。',
                             style: TextStyle(
                               fontSize: 12,
                               color: LColors.muted2,
