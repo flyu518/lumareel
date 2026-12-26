@@ -215,6 +215,47 @@ class YtDlpService {
     );
   }
 
+  /// Resolves a single directly playable URL for the given page URL.
+  ///
+  /// Uses a progressive/merged selector so only one URL is expected. If a
+  /// format needs separate audio+video streams, the caller is asked to download
+  /// instead of streaming.
+  static Future<String> directUrl(String url, {String selector = 'best[ext=mp4]/best'}) async {
+    final exe = await executable();
+    if (exe == null) {
+      throw const YtDlpException('未找到 yt-dlp，无法解析在线播放地址。');
+    }
+    final useShell = !exe.contains(Platform.pathSeparator) && !exe.contains('/');
+    final ProcessResult result;
+    try {
+      result = await Process.run(
+        exe,
+        ['-g', '--no-playlist', '--no-warnings', '--socket-timeout', '20', '-f', selector, url],
+        runInShell: useShell,
+        stdoutEncoding: utf8,
+        stderrEncoding: utf8,
+      ).timeout(const Duration(seconds: 75));
+    } on TimeoutException {
+      throw const YtDlpException('解析在线播放地址超时。');
+    } on ProcessException catch (exception) {
+      throw YtDlpException('无法启动 yt-dlp：${exception.message}');
+    }
+    if (result.exitCode != 0) {
+      final message = (result.stderr as String).trim();
+      throw YtDlpException(_tail(message.isEmpty ? '无法解析在线播放地址。' : message));
+    }
+    final urls = (result.stdout as String)
+        .split('\n')
+        .map((line) => line.trim())
+        .where((line) => line.startsWith('http://') || line.startsWith('https://'))
+        .toList();
+    if (urls.length == 1) return urls.first;
+    if (urls.length > 1) {
+      throw const YtDlpException('所选画质需要分别下载音视频再合并；请先下载，或在下载格式中选择单文件格式。');
+    }
+    throw const YtDlpException('没有找到可在线播放的直链。');
+  }
+
   /// Builds the format options shown in the UI. Exposed for tests.
   static List<FormatOption> buildFormats(Map<String, dynamic> data, {required bool hasFfmpeg}) {
     final result = <FormatOption>[];

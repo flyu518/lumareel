@@ -45,20 +45,42 @@ class _DownloadsPageState extends State<DownloadsPage> {
       if (!mounted) return;
       setState(() => _resolving = false);
       if (info.isPlaylist) {
-        setState(() => _error = '检测到视频列表（${info.entries.length} 个视频）。列表确认与批量加入将在下一阶段接入。');
+        final entries = await showPlaylistDownloadDialog(context, info);
+        if (entries == null || entries.isEmpty) return;
+        final hasFfmpeg = await YtDlpService.ffmpegPath() != null;
+        final selector = hasFfmpeg ? 'bestvideo*+bestaudio/best' : 'best[ext=mp4]/best';
+        for (final entry in entries) {
+          await widget.controller.enqueueDownload(
+            url: entry.url,
+            title: entry.title,
+            formatSelector: selector,
+            formatLabel: hasFfmpeg ? '列表所选 · 自动合并音视频' : '列表所选 · 单文件',
+          );
+        }
+        _urlController.clear();
+        if (mounted) setState(() => _error = '已按你的选择加入 ${entries.length} 个下载任务；下载完成后自动进入媒体库。');
         return;
       }
       if (info.formats.isEmpty) {
         setState(() => _error = '没有解析到可下载的格式');
         return;
       }
-      final selected = await showDownloadFormatDialog(context, info);
-      if (selected == null) return;
+      final choice = await _showDownloadFormatDialog(context, info);
+      if (choice == null) return;
+      if (choice.online) {
+        try {
+          await widget.controller.playRemoteUrl(title: info.title, webpageUrl: raw);
+          _urlController.clear();
+        } catch (exception) {
+          if (mounted) setState(() => _error = exception.toString());
+        }
+        return;
+      }
       await widget.controller.enqueueDownload(
         url: raw,
         title: info.title,
-        formatSelector: selected.selector,
-        formatLabel: selected.label,
+        formatSelector: choice.option.selector,
+        formatLabel: choice.option.label,
       );
       _urlController.clear();
     } catch (exception) {
@@ -335,10 +357,16 @@ class _DownloadTaskCard extends StatelessWidget {
   }
 }
 
-Future<FormatOption?> showDownloadFormatDialog(BuildContext context, ResolvedInfo info) async {
+class _DownloadChoice {
+  const _DownloadChoice({required this.option, required this.online});
+  final FormatOption option;
+  final bool online;
+}
+
+Future<_DownloadChoice?> _showDownloadFormatDialog(BuildContext context, ResolvedInfo info) async {
   var selected = 0;
   final duration = info.durationMs;
-  return showDialog<FormatOption>(
+  return showDialog<_DownloadChoice>(
     context: context,
     builder: (dialogContext) {
       return StatefulBuilder(
@@ -417,17 +445,158 @@ Future<FormatOption?> showDownloadFormatDialog(BuildContext context, ResolvedInf
                       ),
                     ),
                     const SizedBox(height: 10),
-                    const Text('下载完成后会自动加入媒体库并保存在「下载 / Lumareel」；不会下载播放列表的其它条目。', style: TextStyle(fontSize: 10, color: LColors.muted2, height: 1.5)),
+                    const Text('「在线播放」会自动选择单文件直链；需要合并音视频的最佳画质请加入下载队列。下载完成后自动加入媒体库并保存到「下载 / Lumareel」。', style: TextStyle(fontSize: 10, color: LColors.muted2, height: 1.5)),
                     const SizedBox(height: 12),
                     Row(
                       children: [
                         LButton(label: '取消', onTap: () => Navigator.of(dialogContext).pop()),
                         const Spacer(),
                         LButton(
+                          label: '在线播放',
+                          icon: Icons.play_arrow_rounded,
+                          onTap: () => Navigator.of(dialogContext).pop(_DownloadChoice(option: info.formats[selected], online: true)),
+                        ),
+                        const SizedBox(width: 8),
+                        LButton(
                           label: '加入下载队列',
                           icon: Icons.download_rounded,
                           kind: LButtonKind.primary,
-                          onTap: () => Navigator.of(dialogContext).pop(info.formats[selected]),
+                          onTap: () => Navigator.of(dialogContext).pop(_DownloadChoice(option: info.formats[selected], online: false)),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    },
+  );
+}
+
+Future<List<PlaylistEntry>?> showPlaylistDownloadDialog(BuildContext context, ResolvedInfo info) async {
+  final selected = <int>{for (var i = 0; i < info.entries.length; i++) i};
+  return showDialog<List<PlaylistEntry>>(
+    context: context,
+    builder: (dialogContext) {
+      return StatefulBuilder(
+        builder: (context, setState) {
+          return Dialog(
+            backgroundColor: LColors.panel,
+            insetPadding: const EdgeInsets.all(24),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: LColors.line)),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('检测到视频列表', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, letterSpacing: 1.4, color: LColors.lime)),
+                              const SizedBox(height: 5),
+                              Text(info.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, letterSpacing: -0.2)),
+                              const SizedBox(height: 4),
+                              Text('共 ${info.entries.length} 个视频 · 勾选要下载的条目，确认后才会加入队列。', style: const TextStyle(fontSize: 11, color: LColors.muted)),
+                            ],
+                          ),
+                        ),
+                        MiniIconButton(icon: Icons.close_rounded, tooltip: '关闭', onTap: () => Navigator.of(dialogContext).pop(), size: 28, iconSize: 17),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        const Text('选择视频', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500)),
+                        const Spacer(),
+                        LButton(
+                          label: selected.length == info.entries.length ? '取消全选' : '全选',
+                          height: 26,
+                          kind: LButtonKind.quiet,
+                          onTap: () => setState(() {
+                            if (selected.length == info.entries.length) {
+                              selected.clear();
+                            } else {
+                              selected
+                                ..clear()
+                                ..addAll([for (var i = 0; i < info.entries.length; i++) i]);
+                            }
+                          }),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 300),
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: info.entries.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 3),
+                        itemBuilder: (context, index) {
+                          final entry = info.entries[index];
+                          final checked = selected.contains(index);
+                          return Material(
+                            color: checked ? LColors.lime.withValues(alpha: 0.06) : LColors.panelSoft,
+                            borderRadius: BorderRadius.circular(8),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: () => setState(() {
+                                if (checked) {
+                                  selected.remove(index);
+                                } else {
+                                  selected.add(index);
+                                }
+                              }),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                child: Row(
+                                  children: [
+                                    Checkbox(
+                                      value: checked,
+                                      activeColor: LColors.lime,
+                                      checkColor: const Color(0xFF11170B),
+                                      side: const BorderSide(color: LColors.muted2),
+                                      onChanged: (value) => setState(() {
+                                        if (value == true) {
+                                          selected.add(index);
+                                        } else {
+                                          selected.remove(index);
+                                        }
+                                      }),
+                                    ),
+                                    SizedBox(width: 26, child: Text('${index + 1}', style: const TextStyle(fontSize: 10, color: LColors.muted2))),
+                                    Expanded(child: Text(entry.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5))),
+                                    if (entry.durationMs != null)
+                                      Text(_clock(entry.durationMs!.round()), style: const TextStyle(fontSize: 10, color: LColors.muted2)),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    const Text('当前会将所选条目逐个加入下载队列（顺序执行），完成后自动进入媒体库；自动创建剧集/视频列表将在后续阶段接入。', style: TextStyle(fontSize: 10, color: LColors.muted2, height: 1.5)),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        LButton(label: '取消', onTap: () => Navigator.of(dialogContext).pop()),
+                        const Spacer(),
+                        LButton(
+                          label: '下载所选（${selected.length}）',
+                          icon: Icons.download_rounded,
+                          kind: LButtonKind.primary,
+                          onTap: selected.isEmpty ? null : () => Navigator.of(dialogContext).pop([for (final index in selected.toList()..sort()) info.entries[index]]),
                         ),
                       ],
                     ),

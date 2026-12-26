@@ -355,6 +355,22 @@ class LumareelController extends ChangeNotifier {
     await openPath(file.path, autoplay: true);
   }
 
+  /// Resolves [webpageUrl] to a single stream URL and starts playing it as a
+  /// transient remote item. Remote items are not added to the media library.
+  Future<void> playRemoteUrl({required String title, required String webpageUrl}) async {
+    _setNotice('正在解析在线播放地址…');
+    final direct = await YtDlpService.directUrl(webpageUrl);
+    _playQueue = null;
+    _queueIndex = 0;
+    final item = MediaItem(
+      path: direct,
+      title: title.trim().isEmpty ? '在线视频' : title.trim(),
+      lastPlayedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    await _openMedia(item, autoplay: true);
+    if (error == null) _setNotice('在线播放：${item.title}');
+  }
+
   Future<void> _openMedia(MediaItem item, {required bool autoplay, bool switchSection = true}) async {
     if (current != null && current!.path != item.path) {
       _syncCurrentPosition();
@@ -376,7 +392,7 @@ class LumareelController extends ChangeNotifier {
     if (switchSection) section = AppSection.player;
     _notify();
 
-    if (!await File(item.path).exists()) {
+    if (!item.isRemote && !await File(item.path).exists()) {
       loading = false;
       error = '找不到文件：${item.path}';
       _notify();
@@ -385,7 +401,7 @@ class LumareelController extends ChangeNotifier {
 
     try {
       await player.open(Media(item.path), play: autoplay);
-      await _loadSubtitleFor(item);
+      if (!item.isRemote) await _loadSubtitleFor(item);
       _lastSavedAt = DateTime.now();
       _persistMedia(item);
       loading = false;
@@ -1114,7 +1130,7 @@ class LumareelController extends ChangeNotifier {
 
   void _syncCurrentPosition() {
     final media = current;
-    if (media == null) return;
+    if (media == null || media.isRemote) return;
     final total = duration.inMilliseconds > 0 ? duration.inMilliseconds : media.durationMs;
     if (position.inMilliseconds > 0 && (total == 0 || position.inMilliseconds < total - 400)) {
       media.lastPositionMs = position.inMilliseconds;
@@ -1122,6 +1138,7 @@ class LumareelController extends ChangeNotifier {
   }
 
   void _persistMedia(MediaItem media) {
+    if (media.isRemote) return;
     try {
       _db.upsertMedia(media);
     } catch (_) {

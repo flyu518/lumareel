@@ -35,6 +35,8 @@ ui/
 - 数据写入 `getApplicationSupportDirectory()` 下的 `lumareel.sqlite`（Windows 为 `%APPDATA%\com.lumareel\lumareel\lumareel.sqlite`）。
 - 自动连播由控制器内的播放队列驱动：从剧集抽屉、剧集页或视频列表播放时建立队列；普通打开带剧集标记的文件时自动以该剧集为队列。
 - 下载由控制器协调：`enqueueDownload()` 写入 SQLite 队列；同一时刻只运行一个 yt-dlp 子进程；解析 `--progress-template` 更新进度；完成后把输出文件加入媒体库。暂停通过结束进程实现，继续时利用 yt-dlp 的 `--continue` 断点续传。
+- 在线播放由 `YtDlpService.directUrl()` 取得单文件直链，控制器以临时 `MediaItem(isRemote)` 播放；远程条目不写入媒体库，也不会持久化播放位置；需要合并音视频的格式会提示改为下载。
+- URL playlist 解析时 `DownloadsPage` 弹出勾选确认框，所选条目以最佳格式顺序加入下载队列；当前不会自动创建剧集/视频列表。
 - 解析/下载依赖的 `yt-dlp.exe`、`ffmpeg.exe`、`ffprobe.exe` 放在应用数据目录 `tools/`（Windows 为 `%APPDATA%\com.lumareel\lumareel\tools\`），不进入仓库；可用 `tool/fetch_tools.ps1` 重新获取。
 
 ## 2. 能力提供方（Provider）与可选组件包（Pack）

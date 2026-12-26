@@ -922,7 +922,7 @@ class _FileCard extends StatelessWidget {
           else ...[
             Text(media.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
             const SizedBox(height: 2),
-            Text(media.fileName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 9.5, color: LColors.muted2)),
+            Text(media.isRemote ? '在线播放 · 网络流' : media.fileName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 9.5, color: LColors.muted2)),
             const SizedBox(height: 9),
             Expanded(
               child: Column(

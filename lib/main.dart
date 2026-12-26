@@ -52,6 +52,17 @@ Future<void> main(List<String> args) async {
     }
   }
 
+  // `lumareel.exe --play <url>` resolves a single URL and plays its stream.
+  final playIndex = args.indexOf('--play');
+  if (playIndex >= 0 && playIndex + 1 < args.length) {
+    try {
+      final info = await YtDlpService.resolve(args[playIndex + 1]);
+      if (!info.isPlaylist) {
+        await controller.playRemoteUrl(title: info.title, webpageUrl: args[playIndex + 1]);
+      }
+    } catch (_) {}
+  }
+
   const options = wm.WindowOptions(
     size: Size(1440, 900),
     minimumSize: Size(1180, 720),
