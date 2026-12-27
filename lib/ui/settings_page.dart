@@ -734,7 +734,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const SizedBox(height: 10),
                           const _InfoLine(
                             label: '版本',
-                            value: '0.34.0 · 解析提供方、远程选集与下载联动',
+                            value: '0.35.0 · 远程刷新保护、批量下载与剧集合并',
                           ),
                           const _InfoLine(
                             label: 'Flutter',

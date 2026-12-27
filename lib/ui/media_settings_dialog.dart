@@ -343,6 +343,21 @@ class _MediaSettingsForm extends StatelessWidget {
                                         controller,
                                         url: media.path,
                                         title: media.title,
+                                        resolvedStreamUrl:
+                                            controller.current?.path == media.path
+                                            ? controller.currentRemoteStreamUrl
+                                            : null,
+                                        durationMs:
+                                            controller.current?.path == media.path &&
+                                                controller
+                                                        .duration
+                                                        .inMilliseconds >
+                                                    0
+                                            ? controller
+                                                  .duration
+                                                  .inMilliseconds
+                                                  .toDouble()
+                                            : null,
                                       ),
                                     )
                                   else
@@ -435,6 +450,15 @@ class _MediaSettingsForm extends StatelessWidget {
                           controller,
                           url: media.path,
                           title: media.title,
+                          resolvedStreamUrl:
+                              controller.current?.path == media.path
+                              ? controller.currentRemoteStreamUrl
+                              : null,
+                          durationMs:
+                              controller.current?.path == media.path &&
+                                  controller.duration.inMilliseconds > 0
+                              ? controller.duration.inMilliseconds.toDouble()
+                              : null,
                         ),
                       ),
                     _SettingsTile(

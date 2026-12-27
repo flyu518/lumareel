@@ -267,6 +267,41 @@ class YtDlpService {
     }
   }
 
+  /// Builds download options for a remote stream that is already known (for
+  /// example the stream currently playing in the player). This deliberately
+  /// does not fetch the webpage or call its playback endpoint again, so it
+  /// cannot disturb the active playback or invalidate a signed URL.
+  static Future<ResolvedInfo> resolveKnownStream({
+    required String webpageUrl,
+    required String streamUrl,
+    required String title,
+    double? durationMs,
+  }) async {
+    final canMerge = await ffmpegPath() != null;
+    final stream = streamUrl.trim();
+    final looksHls = stream.toLowerCase().contains('.m3u8');
+    final requiresFfmpeg = canMerge || looksHls;
+    return ResolvedInfo(
+      url: webpageUrl,
+      title: title.trim().isEmpty ? '在线视频' : title.trim(),
+      durationMs: durationMs,
+      uploader: '',
+      isPlaylist: false,
+      formats: [
+        FormatOption(
+          selector: canMerge
+              ? 'bestvideo*+bestaudio/best'
+              : 'best[ext=mp4]/best',
+          label: '最佳可用 · 当前远程视频',
+          ext: 'mp4',
+          requiresFfmpeg: requiresFfmpeg,
+        ),
+      ],
+      entries: const [],
+      resolvedUrl: stream,
+    );
+  }
+
   static Future<WebPlaybackSource?> _resolveWebPlayback(String url) async {
     try {
       return await WebPlaybackResolver.resolve(url);

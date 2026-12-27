@@ -8,10 +8,12 @@ import 'package:flutter/material.dart';
 import '../app_controller.dart';
 import '../models/download_task.dart';
 import '../models/media_item.dart';
+import '../services/series_grouping.dart';
 import '../services/ytdlp_service.dart';
 import '../theme.dart';
 import 'dialogs.dart';
 import 'media_cover.dart';
+import 'url_resolve_flow.dart';
 import 'widgets.dart';
 
 class DownloadsPage extends StatefulWidget {
@@ -27,6 +29,27 @@ class _DownloadsPageState extends State<DownloadsPage> {
   final TextEditingController _urlController = TextEditingController();
   bool _resolving = false;
   String? _error;
+  bool _groupSeries = true;
+  final Set<String> _expandedSeries = {};
+
+  @override
+  void initState() {
+    super.initState();
+    if ((Platform.environment['LUMAREEL_EXPAND_DOWNLOAD_GROUPS'] ?? '') ==
+        '1') {
+      final counts = <String, int>{};
+      for (final task in widget.controller.downloadTasks) {
+        final parts = parseEpisodeTitle(task.title);
+        if (parts == null) continue;
+        counts[parts.seriesTitle] = (counts[parts.seriesTitle] ?? 0) + 1;
+      }
+      _expandedSeries.addAll(
+        counts.entries
+            .where((entry) => entry.value > 1)
+            .map((entry) => entry.key),
+      );
+    }
+  }
 
   @override
   void dispose() {
@@ -128,11 +151,61 @@ class _DownloadsPageState extends State<DownloadsPage> {
     }
   }
 
+  int _seriesGroupCount(List<DownloadTask> tasks) {
+    final counts = <String, int>{};
+    for (final task in tasks) {
+      final parts = parseEpisodeTitle(task.title);
+      if (parts == null) continue;
+      counts[parts.seriesTitle] = (counts[parts.seriesTitle] ?? 0) + 1;
+    }
+    return counts.values.where((count) => count > 1).length;
+  }
+
+  List<_DownloadListEntry> _buildEntries(
+    List<DownloadTask> tasks, {
+    required bool group,
+  }) {
+    final grouped = <String, List<DownloadTask>>{};
+    for (final task in tasks) {
+      final parts = parseEpisodeTitle(task.title);
+      if (parts == null) continue;
+      grouped.putIfAbsent(parts.seriesTitle, () => []).add(task);
+    }
+    final groupTitles = grouped.entries
+        .where((entry) => entry.value.length > 1)
+        .map((entry) => entry.key)
+        .toSet();
+    if (!group || groupTitles.isEmpty) {
+      return [for (final task in tasks) _DownloadListEntry.task(task)];
+    }
+    final emitted = <String>{};
+    final entries = <_DownloadListEntry>[];
+    for (final task in tasks) {
+      final series = parseEpisodeTitle(task.title)?.seriesTitle;
+      if (series != null && groupTitles.contains(series)) {
+        if (!emitted.add(series)) continue;
+        final seriesTasks = List<DownloadTask>.of(grouped[series]!)
+          ..sort((a, b) {
+            final aNumber = parseEpisodeTitle(a.title)?.episodeNumber ?? 0;
+            final bNumber = parseEpisodeTitle(b.title)?.episodeNumber ?? 0;
+            if (aNumber != bNumber) return aNumber.compareTo(bNumber);
+            return a.createdAt.compareTo(b.createdAt);
+          });
+        entries.add(_DownloadListEntry.group(series, seriesTasks));
+      } else {
+        entries.add(_DownloadListEntry.task(task));
+      }
+    }
+    return entries;
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
     final tasks = c.downloadTasks;
     final completed = tasks.where((task) => task.status == DownloadStatus.completed).length;
+    final groupable = _seriesGroupCount(tasks);
+    final entries = _buildEntries(tasks, group: _groupSeries);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -227,8 +300,23 @@ class _DownloadsPageState extends State<DownloadsPage> {
                     const SizedBox(width: 7),
                     const Text('下载队列', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
                     const SizedBox(width: 8),
-                    LTag(label: tasks.isEmpty ? '暂无任务' : '${tasks.length} 个任务${completed > 0 ? ' · $completed 个已完成' : ''}', color: completed > 0 ? LColors.mint : LColors.muted, dot: tasks.isNotEmpty),
+                    LTag(label: tasks.isEmpty ? '暂无任务' : '${tasks.length} 个任务${groupable > 0 && _groupSeries ? ' · 合并为 $groupable 组剧集' : ''}${completed > 0 ? ' · $completed 个已完成' : ''}', color: completed > 0 ? LColors.mint : LColors.muted, dot: tasks.isNotEmpty),
                     const Spacer(),
+                    if (groupable > 0)
+                      LButton(
+                        label: _groupSeries ? '按剧集合并' : '平铺显示',
+                        icon: _groupSeries
+                            ? Icons.folder_copy_outlined
+                            : Icons.view_list_rounded,
+                        kind: LButtonKind.quiet,
+                        height: 29,
+                        tooltip: _groupSeries
+                            ? '点击改为逐条平铺显示'
+                            : '点击按剧集合并显示',
+                        onTap: () => setState(() => _groupSeries = !_groupSeries),
+                      ),
+                    if (groupable > 0 && completed > 0)
+                      const SizedBox(width: 6),
                     if (completed > 0)
                       LButton(label: '清空已完成', icon: Icons.cleaning_services_outlined, kind: LButtonKind.quiet, height: 29, onTap: c.clearCompletedDownloads),
                   ],
@@ -248,11 +336,62 @@ class _DownloadsPageState extends State<DownloadsPage> {
                             ],
                           ),
                         )
-                      : ListView.separated(
+                      : ListView.builder(
                           padding: const EdgeInsets.only(bottom: 4, right: 2),
-                          itemCount: tasks.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 8),
-                          itemBuilder: (context, index) => _DownloadTaskCard(controller: c, task: tasks[index]),
+                          itemCount: entries.length,
+                          itemBuilder: (context, index) {
+                            final entry = entries[index];
+                            final bottomGap = index == entries.length - 1
+                                ? 0.0
+                                : 8.0;
+                            if (entry.task != null) {
+                              return Padding(
+                                padding: EdgeInsets.only(bottom: bottomGap),
+                                child: _DownloadTaskCard(
+                                  controller: c,
+                                  task: entry.task!,
+                                ),
+                              );
+                            }
+                            final series = entry.title!;
+                            final expanded = _expandedSeries.contains(series);
+                            return Padding(
+                              padding: EdgeInsets.only(bottom: bottomGap),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  _DownloadSeriesCard(
+                                    title: series,
+                                    tasks: entry.tasks,
+                                    expanded: expanded,
+                                    onToggle: () => setState(() {
+                                      if (expanded) {
+                                        _expandedSeries.remove(series);
+                                      } else {
+                                        _expandedSeries.add(series);
+                                      }
+                                    }),
+                                  ),
+                                  if (expanded) ...[
+                                    const SizedBox(height: 8),
+                                    for (var i = 0;
+                                        i < entry.tasks.length;
+                                        i++) ...[
+                                      Padding(
+                                        padding: const EdgeInsets.only(left: 12),
+                                        child: _DownloadTaskCard(
+                                          controller: c,
+                                          task: entry.tasks[i],
+                                        ),
+                                      ),
+                                      if (i < entry.tasks.length - 1)
+                                        const SizedBox(height: 8),
+                                    ],
+                                  ],
+                                ],
+                              ),
+                            );
+                          },
                         ),
                 ),
               ],
@@ -460,6 +599,181 @@ class _DownloadTaskCard extends StatelessWidget {
     if (seconds >= 3600) return '${seconds ~/ 3600}小时${(seconds % 3600) ~/ 60}分';
     if (seconds >= 60) return '${seconds ~/ 60}分${seconds % 60}秒';
     return '$seconds秒';
+  }
+}
+
+class _DownloadListEntry {
+  const _DownloadListEntry.task(this.task)
+      : title = null,
+        tasks = const [];
+
+  const _DownloadListEntry.group(this.title, this.tasks) : task = null;
+
+  final DownloadTask? task;
+  final String? title;
+  final List<DownloadTask> tasks;
+}
+
+/// Collapsed summary for a series with multiple download tasks. Expanding it
+/// shows the original individual task cards so pause/resume/rename/remove keep
+/// working per episode.
+class _DownloadSeriesCard extends StatelessWidget {
+  const _DownloadSeriesCard({
+    required this.title,
+    required this.tasks,
+    required this.expanded,
+    required this.onToggle,
+  });
+
+  final String title;
+  final List<DownloadTask> tasks;
+  final bool expanded;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = tasks.length;
+    final completed = tasks
+        .where((task) => task.status == DownloadStatus.completed)
+        .length;
+    final downloading = tasks
+        .where((task) => task.status == DownloadStatus.downloading)
+        .toList();
+    final failed = tasks
+        .where((task) => task.status == DownloadStatus.failed)
+        .length;
+    final paused = tasks
+        .where((task) => task.status == DownloadStatus.paused)
+        .length;
+    final queued = tasks
+        .where((task) => task.status == DownloadStatus.queued)
+        .length;
+    final progress = total == 0
+        ? 0.0
+        : tasks.fold<double>(
+                0,
+                (sum, task) => sum + task.progress.clamp(0.0, 1.0),
+              ) /
+              total;
+    final anyDownloading = downloading.isNotEmpty;
+    final allCompleted = completed == total;
+    final color = allCompleted
+        ? LColors.mint
+        : anyDownloading
+        ? LColors.accent
+        : failed > 0
+        ? LColors.danger
+        : paused > 0
+        ? LColors.amber
+        : LColors.muted;
+    final counts = <String>[
+      '共 $total 集',
+      if (completed > 0) '已完成 $completed',
+      if (anyDownloading) '下载中 ${downloading.length}',
+      if (queued > 0) '排队 $queued',
+      if (paused > 0) '暂停 $paused',
+      if (failed > 0) '失败 $failed',
+    ];
+    final tagLabel = allCompleted
+        ? '全部完成'
+        : anyDownloading
+        ? '下载中'
+        : failed > 0
+        ? '有失败'
+        : paused > 0
+        ? '已暂停'
+        : '${(progress * 100).round()}%';
+    return Material(
+      color: LColors.panelSoft,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        mouseCursor: SystemMouseCursors.click,
+        onTap: onToggle,
+        hoverColor: const Color(0x0AFFFFFF),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 11, 12, 11),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: anyDownloading
+                  ? LColors.accent.withValues(alpha: 0.24)
+                  : LColors.line,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.video_library_outlined,
+                    size: 18,
+                    color: color,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  LTag(label: tagLabel, color: color, dot: true),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                counts.join(' · '),
+                style: const TextStyle(fontSize: 11.5, color: LColors.muted),
+              ),
+              if (anyDownloading) ...[
+                const SizedBox(height: 3),
+                Text(
+                  '正在下载：${downloading.first.title}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: LColors.accent,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(99),
+                      child: LinearProgressIndicator(
+                        value: progress,
+                        minHeight: 4,
+                        backgroundColor: const Color(0x14FFFFFF),
+                        valueColor: AlwaysStoppedAnimation<Color>(color),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  LButton(
+                    label: expanded ? '收起' : '展开',
+                    icon: expanded
+                        ? Icons.expand_less_rounded
+                        : Icons.expand_more_rounded,
+                    height: 28,
+                    kind: LButtonKind.quiet,
+                    onTap: onToggle,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -700,7 +1014,7 @@ Future<_DownloadChoice?> _showDownloadFormatDialog(
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      '${info.formats[selected].requiresFfmpeg ? '当前格式需要合并音视频，完成后才能播放。' : '当前是单文件格式，下载开始后可在下载页点「边下边看」（部分 MP4 索引在文件末尾，需等下载完成）。'}\n'
+                      '${info.formats[selected].requiresFfmpeg ? '当前格式需要下载完成后才能播放（部分格式会自动合并音视频），下载页会显示「完成后可播放」。' : '当前是单文件格式，下载开始后可在下载页点「边下边看」（部分 MP4 索引在文件末尾，需等下载完成）。'}\n'
                       '${allowOnline ? '「在线播放」会自动选择单文件直链；需要合并音视频的最佳画质请加入下载队列。' : ''}'
                       '下载完成后自动加入媒体库并保存到「下载 / Lumareel」。',
                       style: const TextStyle(fontSize: 11.5, color: LColors.muted2, height: 1.5),
@@ -757,14 +1071,39 @@ Future<_DownloadChoice?> _showDownloadFormatDialog(
   return result;
 }
 
-/// Resolves a URL and lets the user pick a format for downloading. Used by the
-/// player's "下载当前视频" action for transient online playback so the link does
-/// not have to be copied into the downloads page again.
+/// Downloads the remote video currently loaded in the player. It reuses the
+/// stream URL already in use, so opening the format dialog never requests the
+/// webpage / playback endpoint again (which could disturb active playback).
+Future<void> showDownloadForCurrentRemote(
+  BuildContext context,
+  LumareelController controller,
+) async {
+  final media = controller.current;
+  if (media == null || !media.isRemote) return;
+  final url = controller.currentRemoteSourceUrl ?? media.path;
+  final durationMs = controller.duration.inMilliseconds > 0
+      ? controller.duration.inMilliseconds.toDouble()
+      : null;
+  await showDownloadForUrlFlow(
+    context,
+    controller,
+    url: url,
+    title: media.title,
+    resolvedStreamUrl: controller.currentRemoteStreamUrl,
+    durationMs: durationMs,
+  );
+}
+
+/// Resolves a URL (or reuses a known stream URL) and lets the user pick a
+/// format for downloading. Failures stay visible in a retryable dialog instead
+/// of disappearing with a short toast.
 Future<void> showDownloadForUrlFlow(
   BuildContext context,
   LumareelController controller, {
   required String url,
   required String title,
+  String? resolvedStreamUrl,
+  double? durationMs,
 }) async {
   final raw = url.trim();
   if (raw.isEmpty) return;
@@ -773,47 +1112,105 @@ Future<void> showDownloadForUrlFlow(
     controller.showNotice('这个地址已经在下载队列中，无需重复添加');
     return;
   }
-  controller.showNotice('正在解析下载格式：$title（不会中断当前播放）');
-  controller.beginUrlResolve('正在解析下载格式：$title');
+  final knownStream = resolvedStreamUrl?.trim() ?? '';
+  ResolvedInfo? info;
+  String? failure;
+  controller.beginUrlResolve(
+    knownStream.isNotEmpty ? '正在准备下载格式：$title' : '正在解析下载格式：$title',
+  );
   try {
-    final ResolvedInfo info;
-    try {
+    if (knownStream.isNotEmpty) {
+      info = await YtDlpService.resolveKnownStream(
+        webpageUrl: raw,
+        streamUrl: knownStream,
+        title: title,
+        durationMs: durationMs,
+      );
+    } else {
       info = await YtDlpService.resolve(raw);
-    } finally {
-      controller.endUrlResolve();
     }
-    if (!context.mounted) return;
-    if (info.isPlaylist) {
-      final entries = await showPlaylistDownloadDialog(context, info);
-      if (entries == null || entries.isEmpty) return;
-      final canMerge = await YtDlpService.ffmpegPath() != null;
-      final selector = canMerge ? 'bestvideo*+bestaudio/best' : 'best[ext=mp4]/best';
-      for (final entry in entries) {
-        await controller.enqueueDownload(
-          url: entry.url,
-          title: entry.title,
-          formatSelector: selector,
-          formatLabel: canMerge ? '列表所选 · 自动合并音视频' : '列表所选 · 单文件',
-          watchable: !canMerge,
-        );
-      }
-      return;
-    }
-    final choice = await _showDownloadFormatDialog(context, info, allowOnline: false);
-    if (choice == null) return;
-    await controller.enqueueDownload(
-      url: raw,
-      title: info.title,
-      formatSelector: choice.option.selector,
-      formatLabel: choice.option.label,
-      saveName: choice.saveName,
-      watchable: choice.watchable,
-      extension: choice.option.ext,
-      resolvedUrl: info.resolvedUrl,
-    );
   } catch (exception) {
-    controller.showNotice('下载解析失败：${exception.toString().replaceFirst('YtDlpException: ', '')}');
+    failure = exception.toString().replaceFirst('YtDlpException: ', '');
+  } finally {
+    controller.endUrlResolve();
   }
+  if (!context.mounted) return;
+  if (failure != null || info == null) {
+    final retry = await showUrlFlowErrorDialog(
+      context,
+      title: '下载解析失败',
+      message: failure ?? '未能获取可下载的视频格式，请稍后重试。',
+    );
+    if (retry && context.mounted) {
+      unawaited(
+        showDownloadForUrlFlow(
+          context,
+          controller,
+          url: raw,
+          title: title,
+          resolvedStreamUrl: resolvedStreamUrl,
+          durationMs: durationMs,
+        ),
+      );
+    }
+    return;
+  }
+  final resolved = info;
+  if (resolved.isPlaylist) {
+    final entries = await showPlaylistDownloadDialog(context, resolved);
+    if (entries == null || entries.isEmpty) return;
+    final canMerge = await YtDlpService.ffmpegPath() != null;
+    final selector = canMerge
+        ? 'bestvideo*+bestaudio/best'
+        : 'best[ext=mp4]/best';
+    for (final entry in entries) {
+      await controller.enqueueDownload(
+        url: entry.url,
+        title: entry.title,
+        formatSelector: selector,
+        formatLabel: canMerge ? '列表所选 · 自动合并音视频' : '列表所选 · 单文件',
+        watchable: !canMerge,
+      );
+    }
+    return;
+  }
+  if (resolved.formats.isEmpty) {
+    final retry = await showUrlFlowErrorDialog(
+      context,
+      title: '没有可下载格式',
+      message: '没有解析到可下载的视频格式，请稍后重试，或把链接粘贴到下载页解析。',
+    );
+    if (retry && context.mounted) {
+      unawaited(
+        showDownloadForUrlFlow(
+          context,
+          controller,
+          url: raw,
+          title: title,
+          resolvedStreamUrl: resolvedStreamUrl,
+          durationMs: durationMs,
+        ),
+      );
+    }
+    return;
+  }
+  if (!context.mounted) return;
+  final choice = await _showDownloadFormatDialog(
+    context,
+    resolved,
+    allowOnline: false,
+  );
+  if (choice == null) return;
+  await controller.enqueueDownload(
+    url: raw,
+    title: resolved.title,
+    formatSelector: choice.option.selector,
+    formatLabel: choice.option.label,
+    saveName: choice.saveName,
+    watchable: choice.watchable,
+    extension: choice.option.ext,
+    resolvedUrl: resolved.resolvedUrl,
+  );
 }
 
 Future<List<PlaylistEntry>?> showPlaylistDownloadDialog(BuildContext context, ResolvedInfo info) async {

@@ -23,6 +23,7 @@ import 'package:lumareel/services/player_gestures.dart';
 import 'package:lumareel/services/playback_buffer.dart';
 import 'package:lumareel/services/recording.dart';
 import 'package:lumareel/services/series_parser.dart';
+import 'package:lumareel/services/series_grouping.dart';
 import 'package:lumareel/services/sleep_timer.dart';
 import 'package:lumareel/services/subtitle_formatter.dart';
 import 'package:lumareel/services/subtitle_pipeline.dart';
@@ -89,6 +90,10 @@ void main() {
       final ep = parseSeriesFromFilename('Some Show EP7.mkv');
       expect(ep!.title, 'Some Show');
       expect(ep.episode, 7);
+
+      final separator = parseSeriesFromFilename('示例剧 · 第3集.mp4');
+      expect(separator!.title, '示例剧');
+      expect(separator.episode, 3);
     });
 
     test('does not group ordinary single videos', () {
@@ -295,6 +300,43 @@ void main() {
       expect(task.watchable, isTrue);
     });
 
+    test('stores the lazy webpage resolution flag for batch downloads', () {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      db.upsertDownloadTask(
+        DownloadTask(
+          id: 'dl-batch',
+          url: 'https://example.com/vodplay/6-1-1.html',
+          title: '示例剧 · 第1集',
+          formatSelector: 'bestvideo*+bestaudio/best',
+          formatLabel: '批量下载',
+          resolvePage: true,
+          status: DownloadStatus.queued,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      db.upsertDownloadTask(
+        DownloadTask(
+          id: 'dl-direct',
+          url: 'https://example.com/direct',
+          title: '普通任务',
+          formatSelector: 'best',
+          formatLabel: '普通',
+          createdAt: now + 1,
+          updatedAt: now + 1,
+        ),
+      );
+      final tasks = db.loadDownloadTasks();
+      expect(
+        tasks.firstWhere((task) => task.id == 'dl-batch').resolvePage,
+        isTrue,
+      );
+      expect(
+        tasks.firstWhere((task) => task.id == 'dl-direct').resolvePage,
+        isFalse,
+      );
+    });
+
     test('renames a media path across lists and bookmarks', () {
       const oldPath = r'D:\downloads\old.mp4';
       const newPath = r'D:\downloads\new.mp4';
@@ -403,6 +445,7 @@ void main() {
         expect(task.partialPath, r'D:\downloads\旧下载.mp4');
         expect(task.fileBase, '旧下载');
         expect(task.watchable, isTrue);
+        expect(task.resolvePage, isFalse);
       } finally {
         oldDb.close();
         await temp.delete(recursive: true);
@@ -1534,6 +1577,20 @@ void main() {
   });
 
   group('download helpers', () {
+    test('parses series title and episode number for grouped views', () {
+      final generated = parseEpisodeTitle('示例剧 · 第2集');
+      expect(generated?.seriesTitle, '示例剧');
+      expect(generated?.episodeNumber, 2);
+
+      final spaced = parseEpisodeTitle('示例剧 第12话');
+      expect(spaced?.seriesTitle, '示例剧');
+      expect(spaced?.episodeNumber, 12);
+
+      expect(parseEpisodeTitle('demo'), isNull);
+      expect(parseEpisodeTitle('第3集'), isNull);
+      expect(parseEpisodeTitle('示例剧 · 第0集'), isNull);
+    });
+
     test('normalizes URLs for duplicate detection', () {
       expect(
         normalizeDownloadUrl('  HTTPS://Example.COM/video/?a=1#t=2  '),

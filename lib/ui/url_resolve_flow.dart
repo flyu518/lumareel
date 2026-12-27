@@ -436,12 +436,14 @@ Future<void> _showPlaylistResultDialog(
   }
 }
 
-Future<void> _showResolveErrorDialog(
-  BuildContext context,
-  LumareelController controller,
-  String rawUrl,
-  String message,
-) async {
+/// Persistent error dialog used by URL parsing and download-preparation flows.
+/// Returns true when the user chooses retry.
+Future<bool> showUrlFlowErrorDialog(
+  BuildContext context, {
+  required String title,
+  required String message,
+  String retryLabel = '重试',
+}) async {
   final retry = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => Dialog(
@@ -459,18 +461,18 @@ Future<void> _showResolveErrorDialog(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Row(
+              Row(
                 children: [
-                  Icon(
+                  const Icon(
                     Icons.error_outline_rounded,
                     size: 20,
                     color: LColors.danger,
                   ),
-                  SizedBox(width: 8),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      '解析失败',
-                      style: TextStyle(
+                      title,
+                      style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
                       ),
@@ -502,7 +504,7 @@ Future<void> _showResolveErrorDialog(
                   ),
                   const SizedBox(width: 8),
                   LButton(
-                    label: '重试',
+                    label: retryLabel,
                     icon: Icons.refresh_rounded,
                     kind: LButtonKind.primary,
                     onTap: () => Navigator.of(dialogContext).pop(true),
@@ -515,7 +517,21 @@ Future<void> _showResolveErrorDialog(
       ),
     ),
   );
-  if (retry == true && context.mounted) {
+  return retry == true;
+}
+
+Future<void> _showResolveErrorDialog(
+  BuildContext context,
+  LumareelController controller,
+  String rawUrl,
+  String message,
+) async {
+  final retry = await showUrlFlowErrorDialog(
+    context,
+    title: '解析失败',
+    message: message,
+  );
+  if (retry && context.mounted) {
     unawaited(resolveUrlForPlayback(context, controller, rawUrl));
   }
 }

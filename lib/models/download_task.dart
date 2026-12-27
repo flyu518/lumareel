@@ -11,6 +11,8 @@ class DownloadTask {
     this.partialPath,
     this.fileBase,
     this.resolvedUrl,
+    this.resolvePage = false,
+    this.resolvedAtMs = 0,
     this.watchable = false,
     this.outputPath,
     this.error,
@@ -39,8 +41,15 @@ class DownloadTask {
   String? fileBase;
   /// Direct stream URL resolved from a webpage template (e.g. an HLS manifest)
   /// that yt-dlp cannot extract by itself. Signed URLs are refreshed from the
-  /// original [url] before the download starts or resumes.
+  /// original [url] when they are stale.
   String? resolvedUrl;
+  /// True for batch webpage-episode tasks: the download worker resolves the
+  /// webpage URL to a stream URL right before starting this task.
+  final bool resolvePage;
+  /// In-memory timestamp of when [resolvedUrl] was last known to be fresh
+  /// (0 after an app restart). A fresh URL can be reused without fetching the
+  /// webpage again, which avoids disturbing the currently playing video.
+  int resolvedAtMs;
   /// Whether the chosen format is a single progressive file that can be
   /// played while it is still downloading.
   bool watchable;
@@ -68,6 +77,7 @@ class DownloadTask {
         'partial_path': partialPath,
         'file_base': fileBase,
         'resolved_url': resolvedUrl,
+        'resolve_page': resolvePage ? 1 : 0,
         'watchable': watchable ? 1 : 0,
         'output_path': outputPath,
         'error': error,
@@ -99,6 +109,7 @@ class DownloadTask {
       partialPath: map['partial_path'] as String?,
       fileBase: map['file_base'] as String?,
       resolvedUrl: map['resolved_url'] as String?,
+      resolvePage: ((map['resolve_page'] as int?) ?? 0) != 0,
       watchable: ((map['watchable'] as int?) ?? 0) != 0,
       outputPath: map['output_path'] as String?,
       error: map['error'] as String?,

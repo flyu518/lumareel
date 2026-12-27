@@ -836,6 +836,12 @@ class WebPlaybackResolver {
     }
   }
 
+  /// Drops the cached resolution for [rawUrl] so the next [resolve] fetches
+  /// the webpage and playback endpoint again. Used by manual refresh / retry.
+  static void invalidate(String rawUrl) {
+    _cache.remove(rawUrl.trim());
+  }
+
   static WebPlaybackSource _annotateSource(
     WebPlaybackSource source,
     MediaResolverProvider provider,

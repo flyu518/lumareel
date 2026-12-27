@@ -57,7 +57,7 @@ SeriesGuess? parseSeriesFromFilename(String filePath) {
       .replaceAll(RegExp(r'[\[\(（【][^\]\)）】]*[\]\)）】]'), ' ')
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
-  title = title.replaceAll(RegExp(r'[\-–—:：\s]+$'), '').trim();
+  title = title.replaceAll(RegExp(r'[\-–—:：·•\s]+$'), '').trim();
   if (title.isEmpty) title = '未命名剧集';
   return SeriesGuess(title: title, season: season, episode: episode);
 }

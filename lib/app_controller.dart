@@ -79,6 +79,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
   String libraryDurationFilter = libraryDurationAll;
   String librarySort = librarySortRecentPlayed;
   String libraryQuery = '';
+  bool libraryGroupSeries = true;
 
   List<VideoList> videoLists = [];
   List<Series> allSeries = [];
@@ -170,6 +171,13 @@ class LumareelController extends ChangeNotifier with TrayListener {
   String? currentRemoteSourceUrl;
   /// Resolved stream URL for the currently playing remote item (may expire).
   String? currentRemoteStreamUrl;
+  bool _remoteRefreshInFlight = false;
+  /// Recent automatic remote-refresh timestamps per source URL (max two per
+  /// minute) so a broken stream cannot trigger an endless resolve loop.
+  final Map<String, List<int>> _remoteAutoRefreshTimes = {};
+  int _remoteErrorPositionMs = 0;
+  int _suppressAutoRefreshUntilMs = 0;
+  bool get refreshingRemote => _remoteRefreshInFlight;
   bool _applyingSkip = false;
   bool _partialResumeInFlight = false;
   bool clipboardMonitoring = true;
@@ -261,6 +269,13 @@ class LumareelController extends ChangeNotifier with TrayListener {
   Future<void> setLibrarySort(String value) async {
     if (!librarySortKeys.contains(value) || librarySort == value) return;
     librarySort = value;
+    await _saveSettings();
+    _notify();
+  }
+
+  Future<void> setLibraryGroupSeries(bool value) async {
+    if (libraryGroupSeries == value) return;
+    libraryGroupSeries = value;
     await _saveSettings();
     _notify();
   }
@@ -439,6 +454,18 @@ class LumareelController extends ChangeNotifier with TrayListener {
     return null;
   }
 
+  /// True when [target] is the remote webpage currently loaded in the player
+  /// and playback is healthy. Clicking it again must keep the existing stream
+  /// and buffer instead of resolving and reopening the media.
+  bool _isCurrentRemoteSource(String target) {
+    final media = current;
+    if (media == null || !media.isRemote || error != null) return false;
+    final stream = currentRemoteStreamUrl;
+    if (stream == null || stream.trim().isEmpty) return false;
+    final source = currentRemoteSourceUrl ?? media.path;
+    return normalizeDownloadUrl(source) == normalizeDownloadUrl(target);
+  }
+
   MediaItem? _queueItemForPath(String path) {
     final item = mediaAtPath(path);
     if (item != null) return item;
@@ -534,6 +561,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     librarySort = librarySortKeys.contains(savedLibrarySort)
         ? savedLibrarySort!
         : librarySortRecentPlayed;
+    libraryGroupSeries = (settings['libraryGroupSeries'] as bool?) ?? true;
     cloudBaseUrl = normalizeOpenAiBaseUrl(
       (settings['cloudBaseUrl'] as String?) ??
           Platform.environment['LUMAREEL_OPENAI_BASE_URL'],
@@ -826,11 +854,15 @@ class LumareelController extends ChangeNotifier with TrayListener {
       // mpv reports this hint for non-seekable HTTP/HLS streams even while
       // playback works; it is not a playback failure and should not cover the
       // video with an error banner.
-      if (text.contains('force-seekable')) return;
-      error = '播放出错：$text';
-      loading = false;
-      _notify();
-    });
+    if (text.contains('force-seekable')) return;
+    _remoteErrorPositionMs = position.inMilliseconds;
+    error = '播放出错：$text';
+    loading = false;
+    _notify();
+    if (current?.isRemote == true) {
+      unawaited(_autoRefreshRemoteAfterError());
+    }
+  });
 
     _tracksSub = player.stream.tracks.listen((tracks) {
       final options = <AudioTrackOption>[];
@@ -897,6 +929,20 @@ class LumareelController extends ChangeNotifier with TrayListener {
               task.status == DownloadStatus.paused)) {
         unawaited(_resumePartialPlayback(task, media));
         return;
+      }
+    }
+    if (media != null && media.isRemote && !media.transient) {
+      final totalMs = duration.inMilliseconds;
+      final endMs = position.inMilliseconds;
+      // A remote stream that ends far before its known duration is usually an
+      // expired URL or a dropped connection. Refresh and resume before treating
+      // it as a normal end (which would advance the queue / clear progress).
+      if (totalMs > 15000 && endMs < totalMs - 5000) {
+        final refreshed = await refreshCurrentRemote(
+          automatic: true,
+          resumeAtMs: endMs,
+        );
+        if (refreshed) return;
       }
     }
     if (media != null) {
@@ -1032,6 +1078,10 @@ class LumareelController extends ChangeNotifier with TrayListener {
     }
     final remoteItem = item;
     if (remoteItem != null && remoteItem.isRemote) {
+      if (_isCurrentRemoteSource(remoteItem.path)) {
+        setSection(AppSection.player);
+        return;
+      }
       remoteItem.lastPlayedAt = now;
       _db.upsertMedia(remoteItem);
       if (seedQueue) _setQueueForItem(remoteItem);
@@ -1161,18 +1211,18 @@ class LumareelController extends ChangeNotifier with TrayListener {
   Future<void> reloadCurrentMedia() async {
     final media = current;
     if (media == null) return;
+    if (media.isRemote) {
+      await refreshCurrentRemote();
+      return;
+    }
     final resumeMs = position.inMilliseconds;
     final wasPlaying = playing;
-    if (media.isRemote) {
-      await _openRemoteItem(media, autoplay: wasPlaying, startAtMs: resumeMs);
-    } else {
-      await _openPathInternal(
-        media.path,
-        autoplay: wasPlaying,
-        seedQueue: false,
-        startAtMs: resumeMs,
-      );
-    }
+    await _openPathInternal(
+      media.path,
+      autoplay: wasPlaying,
+      seedQueue: false,
+      startAtMs: resumeMs,
+    );
   }
 
   Future<void> openFilePicker() async {
@@ -1219,6 +1269,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
   }) async {
     setSection(AppSection.player);
     final target = webpageUrl.trim();
+    if (_isCurrentRemoteSource(target)) return;
     final direct = streamUrl ?? await _resolveDirectUrl(target);
     final now = DateTime.now().millisecondsSinceEpoch;
     final cleanTitle = title.trim().isEmpty ? '在线视频' : title.trim();
@@ -1243,11 +1294,15 @@ class LumareelController extends ChangeNotifier with TrayListener {
     required bool autoplay,
     bool switchSection = true,
     int? startAtMs,
+    String? resolveLabel,
   }) async {
     item.lastPlayedAt = DateTime.now().millisecondsSinceEpoch;
     _db.upsertMedia(item);
     try {
-      final direct = await _resolveDirectUrl(item.path);
+      final direct = await _resolveDirectUrl(
+        item.path,
+        resolveLabel ?? '正在解析在线播放地址…',
+      );
       await _openMedia(
         item,
         autoplay: autoplay,
@@ -1267,6 +1322,109 @@ class LumareelController extends ChangeNotifier with TrayListener {
     }
   }
 
+  bool _reserveAutoRefresh(String source) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final recent = (_remoteAutoRefreshTimes[source] ?? const <int>[])
+        .where((time) => now - time < 60000)
+        .toList();
+    if (recent.length >= 2) {
+      _remoteAutoRefreshTimes[source] = recent;
+      return false;
+    }
+    recent.add(now);
+    _remoteAutoRefreshTimes[source] = recent;
+    return true;
+  }
+
+  /// Resolves the current remote page again and reopens its stream at the
+  /// current position. Used by the manual refresh button, F5, and automatic
+  /// recovery after a stream error / early EOF. Normal clicks on the playing
+  /// item never call this.
+  Future<bool> refreshCurrentRemote({
+    bool automatic = false,
+    int? resumeAtMs,
+  }) async {
+    final media = current;
+    if (media == null || !media.isRemote || _remoteRefreshInFlight) {
+      return false;
+    }
+    final source = currentRemoteSourceUrl ?? media.path;
+    if (automatic && !_reserveAutoRefresh(source)) return false;
+    final resumeMs = math.max(0, resumeAtMs ?? position.inMilliseconds);
+    final wasPlaying = automatic || playing || error != null;
+    final savedLoopA = loopAms;
+    final savedLoopB = loopBms;
+    _remoteRefreshInFlight = true;
+    try {
+      WebPlaybackResolver.invalidate(media.path);
+      await _openRemoteItem(
+        media,
+        autoplay: wasPlaying,
+        switchSection: false,
+        startAtMs: resumeMs,
+        resolveLabel: automatic
+            ? '正在自动刷新在线播放地址…'
+            : '正在刷新在线播放地址…',
+      );
+      if (current?.path != media.path) return false;
+      if (error == null) {
+        if (resumeMs > 1500) {
+          // Give libmpv a moment to receive the new duration and apply the
+          // pending seek so the UI does not briefly sit at 00:00 after refresh.
+          final seekDeadline = DateTime.now().add(const Duration(seconds: 8));
+          while (DateTime.now().isBefore(seekDeadline)) {
+            if (current?.path != media.path || error != null) break;
+            if (_resumed && position.inMilliseconds > 0) break;
+            await Future<void>.delayed(const Duration(milliseconds: 150));
+          }
+        }
+        if (savedLoopA != null &&
+            savedLoopB != null &&
+            loopAms == null &&
+            loopBms == null) {
+          loopAms = savedLoopA;
+          loopBms = savedLoopB;
+        }
+        if (!automatic) _remoteAutoRefreshTimes.remove(source);
+        _setNotice(
+          automatic ? '在线播放异常，已自动刷新播放地址并恢复播放' : '已刷新在线播放地址',
+        );
+        return true;
+      }
+      _setNotice(
+        automatic ? '自动刷新播放地址失败：${error ?? '请稍后重试'}' : '刷新播放地址失败：${error ?? '请稍后重试'}',
+      );
+      return false;
+    } finally {
+      _remoteRefreshInFlight = false;
+      if (!automatic) {
+        // Do not immediately auto-retry errors produced by a manual refresh
+        // that just failed; leave the error visible for the user.
+        _suppressAutoRefreshUntilMs =
+            DateTime.now().millisecondsSinceEpoch + 2000;
+      }
+    }
+  }
+
+  Future<void> _autoRefreshRemoteAfterError() async {
+    final media = current;
+    if (media == null || !media.isRemote) return;
+    final positionAtError = _remoteErrorPositionMs;
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    if (current?.path != media.path || error == null) return;
+    if (_remoteRefreshInFlight) return;
+    if (DateTime.now().millisecondsSinceEpoch < _suppressAutoRefreshUntilMs) {
+      return;
+    }
+    // Some mpv errors are non-fatal while the picture keeps advancing; do not
+    // interrupt healthy playback in that case.
+    if (playing &&
+        position.inMilliseconds - positionAtError > 250) {
+      return;
+    }
+    await refreshCurrentRemote(automatic: true);
+  }
+
   void beginUrlResolve([String label = '正在解析链接…']) {
     _urlResolveDepth++;
     resolvingUrlLabel = label;
@@ -1279,8 +1437,11 @@ class LumareelController extends ChangeNotifier with TrayListener {
     _notify();
   }
 
-  Future<String> _resolveDirectUrl(String target) async {
-    beginUrlResolve('正在解析在线播放地址…');
+  Future<String> _resolveDirectUrl(
+    String target, [
+    String label = '正在解析在线播放地址…',
+  ]) async {
+    beginUrlResolve(label);
     try {
       return await YtDlpService.directUrl(target);
     } finally {
@@ -1319,6 +1480,10 @@ class LumareelController extends ChangeNotifier with TrayListener {
 
   /// Plays one episode from the current remote webpage's episode list.
   Future<void> playRemoteEpisode(WebPlaybackEpisode episode) async {
+    if (_isCurrentRemoteSource(episode.url)) {
+      setSection(AppSection.player);
+      return;
+    }
     WebPlaybackSource? source;
     beginUrlResolve('正在解析选集…');
     try {
@@ -3062,17 +3227,20 @@ final args = <String>[
     required String title,
     required String formatSelector,
     required String formatLabel,
-  String? saveName,
-  bool watchable = false,
-  String extension = 'mp4',
-  String? resolvedUrl,
-}) async {
+    String? saveName,
+    bool watchable = false,
+    String extension = 'mp4',
+    String? resolvedUrl,
+    bool resolvePage = false,
+    bool silent = false,
+    int? createdAtMs,
+  }) async {
     final existing = findDuplicateDownloadTask(downloadTasks, url);
     if (existing != null) {
-      _setNotice(_duplicateDownloadNotice(existing));
+      if (!silent) _setNotice(_duplicateDownloadNotice(existing));
       return existing;
     }
-    final now = DateTime.now().millisecondsSinceEpoch;
+    final now = createdAtMs ?? DateTime.now().millisecondsSinceEpoch;
     var id = 'dl-$now';
     var bump = 1;
     while (downloadTasks.any((task) => task.id == id)) {
@@ -3084,18 +3252,82 @@ final args = <String>[
       url: url.trim(),
       title: resolvedTitle.isEmpty ? '未命名视频' : resolvedTitle,
       formatSelector: formatSelector,
-    formatLabel: formatLabel,
-    ext: extension,
-    resolvedUrl: resolvedUrl,
-    watchable: watchable,
+      formatLabel: formatLabel,
+      ext: extension,
+      resolvedUrl: resolvedUrl,
+      resolvePage: resolvePage,
+      resolvedAtMs:
+          resolvedUrl != null && resolvedUrl.trim().isNotEmpty
+          ? DateTime.now().millisecondsSinceEpoch
+          : 0,
+      watchable: watchable,
       createdAt: now,
       updatedAt: now,
     );
     downloadTasks.insert(0, task);
     _db.upsertDownloadTask(task);
-    _setNotice('已加入下载队列：${task.title}');
+    if (!silent) {
+      _setNotice('已加入下载队列：${task.title}');
+    } else {
+      _notify();
+    }
     unawaited(_scheduleDownloads());
     return task;
+  }
+
+  /// Queues a batch of remote webpage episodes. Stream URLs are resolved
+  /// lazily by the download worker, one episode at a time, so this returns
+  /// immediately and never touches the currently playing stream. The episode
+  /// currently played reuses the stream already in use instead of asking the
+  /// webpage/playback endpoint again.
+  Future<int> enqueueRemoteEpisodes(
+    List<WebPlaybackEpisode> episodes, {
+    required String seriesTitle,
+  }) async {
+    if (episodes.isEmpty) return 0;
+    final cleanTitle = seriesTitle.trim().isEmpty
+        ? '网页剧集'
+        : seriesTitle.trim();
+    final canMerge = await YtDlpService.ffmpegPath() != null;
+    final selector = canMerge
+        ? 'bestvideo*+bestaudio/best'
+        : 'best[ext=mp4]/best';
+    final label = canMerge
+        ? '批量下载 · 自动选择（必要时合并音视频）'
+        : '批量下载 · 单文件';
+    final baseMs = DateTime.now().millisecondsSinceEpoch;
+    final currentUrl = currentRemoteSourceUrl;
+    final currentStream = currentRemoteStreamUrl;
+    var added = 0;
+    for (var i = 0; i < episodes.length; i++) {
+      final episode = episodes[i];
+      final isCurrent =
+          currentUrl != null &&
+          currentStream != null &&
+          currentStream.trim().isNotEmpty &&
+          normalizeDownloadUrl(episode.url) ==
+              normalizeDownloadUrl(currentUrl);
+      final before = downloadTasks.length;
+      final task = await enqueueDownload(
+        url: episode.url,
+        title: '$cleanTitle · ${episode.label}',
+        formatSelector: selector,
+        formatLabel: label,
+        watchable: false,
+        extension: 'mp4',
+        resolvedUrl: isCurrent ? currentStream : null,
+        resolvePage: true,
+        silent: true,
+        createdAtMs: baseMs + i,
+      );
+      if (task != null && downloadTasks.length > before) added++;
+    }
+    if (added > 0) {
+      _setNotice('已加入 $added 个剧集下载任务，将按集数顺序下载');
+    } else {
+      _setNotice('所选剧集都已在下载队列中');
+    }
+    return added;
   }
 
   Future<void> _scheduleDownloads() async {
@@ -3199,17 +3431,73 @@ final args = <String>[
     _db.upsertDownloadTask(task);
     _notify();
 
+    // A stream URL that was obtained moments ago (for example the one the
+    // player is using right now) is reused as-is. Re-fetching the page would
+    // be slow and, for some sites, can invalidate the stream being played.
+    // Older URLs are refreshed; app-restarted tasks have resolvedAtMs == 0.
+    const freshWindowMs = 50000;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
     var downloadUrl = task.url;
-    final resolvedUrl = task.resolvedUrl;
-    if (resolvedUrl != null && resolvedUrl.trim().isNotEmpty) {
+    var resolvedUrl = task.resolvedUrl?.trim() ?? '';
+    final resolvedFresh =
+        resolvedUrl.isNotEmpty &&
+        task.resolvedAtMs > 0 &&
+        nowMs - task.resolvedAtMs <= freshWindowMs;
+    if (task.resolvePage) {
+      if (resolvedUrl.isEmpty || !resolvedFresh) {
+        try {
+          final source = await WebPlaybackResolver.resolve(task.url);
+          if (task.status == DownloadStatus.canceled) return;
+          final stream = source?.streamUrl.trim() ?? '';
+          if (stream.isEmpty) {
+            task.status = DownloadStatus.failed;
+            task.error = '未能解析到可播放的视频地址，请确认该集可在播放页正常播放后重试。';
+            task.updatedAt = DateTime.now().millisecondsSinceEpoch;
+            _db.upsertDownloadTask(task);
+            _notify();
+            _setNotice('下载解析失败：${task.title}');
+            unawaited(_scheduleDownloads());
+            return;
+          }
+          resolvedUrl = stream;
+          task.resolvedUrl = stream;
+          task.resolvedAtMs = DateTime.now().millisecondsSinceEpoch;
+          task.error = null;
+          _db.upsertDownloadTask(task);
+          _notify();
+        } on WebPlaybackException catch (exception) {
+          if (task.status == DownloadStatus.canceled) return;
+          task.status = DownloadStatus.failed;
+          task.error = '网页解析失败：${exception.message}';
+          task.updatedAt = DateTime.now().millisecondsSinceEpoch;
+          _db.upsertDownloadTask(task);
+          _notify();
+          _setNotice('下载解析失败：${task.title}');
+          unawaited(_scheduleDownloads());
+          return;
+        } catch (exception) {
+          if (task.status == DownloadStatus.canceled) return;
+          task.status = DownloadStatus.failed;
+          task.error = '网页解析失败：$exception';
+          task.updatedAt = DateTime.now().millisecondsSinceEpoch;
+          _db.upsertDownloadTask(task);
+          _notify();
+          _setNotice('下载解析失败：${task.title}');
+          unawaited(_scheduleDownloads());
+          return;
+        }
+      }
+      downloadUrl = resolvedUrl;
+    } else if (resolvedUrl.isNotEmpty && !resolvedFresh) {
       downloadUrl = await YtDlpService.refreshDownloadUrl(
         task.url,
         resolvedUrl,
       );
-      if (downloadUrl != resolvedUrl) {
-        task.resolvedUrl = downloadUrl;
-        _db.upsertDownloadTask(task);
-      }
+      task.resolvedUrl = downloadUrl;
+      task.resolvedAtMs = DateTime.now().millisecondsSinceEpoch;
+      _db.upsertDownloadTask(task);
+    } else if (resolvedUrl.isNotEmpty) {
+      downloadUrl = resolvedUrl;
     }
 
     final args = <String>[
@@ -3510,6 +3798,11 @@ final args = <String>[
     if (task.status != DownloadStatus.paused &&
         task.status != DownloadStatus.failed) {
       return;
+    }
+    if (task.status == DownloadStatus.failed) {
+      // Retry after a failure with a freshly resolved stream URL instead of
+      // reusing the one that may have expired or been rejected.
+      task.resolvedAtMs = 0;
     }
     task.status = DownloadStatus.queued;
     task.error = null;
@@ -4485,7 +4778,8 @@ final args = <String>[
         'cloudModel': cloudModel,
         'libraryFilter': libraryFilter,
         'libraryDurationFilter': libraryDurationFilter,
-        'librarySort': librarySort,
+      'librarySort': librarySort,
+      'libraryGroupSeries': libraryGroupSeries,
       });
     } catch (_) {}
   }

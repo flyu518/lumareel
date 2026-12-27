@@ -111,6 +111,7 @@ class LumareelDatabase {
         ext TEXT NOT NULL DEFAULT 'mp4',
         partial_path TEXT,
         file_base TEXT,
+        resolve_page INTEGER NOT NULL DEFAULT 0,
         watchable INTEGER NOT NULL DEFAULT 0,
         output_path TEXT,
         error TEXT,
@@ -173,9 +174,10 @@ class LumareelDatabase {
     _ensureColumn('download_tasks', 'partial_path', 'TEXT');
     _ensureColumn('download_tasks', 'file_base', 'TEXT');
     _ensureColumn('download_tasks', 'ext', "TEXT NOT NULL DEFAULT 'mp4'");
-    _ensureColumn('download_tasks', 'watchable', 'INTEGER NOT NULL DEFAULT 0');
-    _ensureColumn('download_tasks', 'resolved_url', 'TEXT');
-    db.execute('PRAGMA user_version = 8;');
+  _ensureColumn('download_tasks', 'watchable', 'INTEGER NOT NULL DEFAULT 0');
+  _ensureColumn('download_tasks', 'resolved_url', 'TEXT');
+  _ensureColumn('download_tasks', 'resolve_page', 'INTEGER NOT NULL DEFAULT 0');
+  db.execute('PRAGMA user_version = 9;');
   }
 
   void _ensureColumn(String table, String column, String definition) {
@@ -497,6 +499,7 @@ class LumareelDatabase {
         'partial_path': row['partial_path'],
         'file_base': row['file_base'],
         'resolved_url': row['resolved_url'],
+        'resolve_page': row['resolve_page'],
         'watchable': row['watchable'],
         'output_path': row['output_path'],
         'error': row['error'],
@@ -516,8 +519,8 @@ class LumareelDatabase {
     final data = task.toMap();
     _database.execute(
       '''
-      INSERT INTO download_tasks (id, url, title, format_selector, format_label, ext, partial_path, file_base, resolved_url, watchable, output_path, error, downloaded_bytes, total_bytes, speed, eta, progress, status, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO download_tasks (id, url, title, format_selector, format_label, ext, partial_path, file_base, resolved_url, resolve_page, watchable, output_path, error, downloaded_bytes, total_bytes, speed, eta, progress, status, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         url = excluded.url,
         title = excluded.title,
@@ -527,6 +530,7 @@ class LumareelDatabase {
         partial_path = excluded.partial_path,
         file_base = excluded.file_base,
         resolved_url = excluded.resolved_url,
+        resolve_page = excluded.resolve_page,
         watchable = excluded.watchable,
         output_path = excluded.output_path,
         error = excluded.error,
@@ -548,6 +552,7 @@ class LumareelDatabase {
         data['partial_path'],
         data['file_base'],
         data['resolved_url'],
+        data['resolve_page'],
         data['watchable'],
         data['output_path'],
         data['error'],

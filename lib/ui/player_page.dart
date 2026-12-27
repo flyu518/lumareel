@@ -19,6 +19,7 @@ import '../services/playback_buffer.dart';
 import '../services/web_playback_resolver.dart';
 import '../services/ytdlp_service.dart';
 import '../theme.dart';
+import 'batch_download_dialog.dart';
 import 'bookmarks_dialog.dart';
 import 'dialogs.dart';
 import 'downloads_page.dart';
@@ -55,27 +56,16 @@ String _remoteDownloadTooltip(DownloadTask? task) {
   };
 }
 
-/// Handles the player's remote-download action. An already queued/downloaded
-/// URL opens the download page instead of resolving and adding it again.
+/// Handles the player's remote-download action. It reuses the stream already
+/// playing instead of resolving the webpage again, so active playback and its
+/// buffer stay untouched. An already queued URL only shows a notice.
 Future<void> _handleRemoteDownload(
   BuildContext context,
   LumareelController controller,
 ) async {
   final media = controller.current;
   if (media == null || !media.isRemote) return;
-  final url = controller.currentRemoteSourceUrl ?? media.path;
-  final existing = controller.downloadTaskForUrl(url);
-  if (existing != null) {
-    controller.showNotice(_remoteDownloadTooltip(existing).split(' · ').first);
-    controller.setSection(AppSection.downloads);
-    return;
-  }
-  await showDownloadForUrlFlow(
-    context,
-    controller,
-    url: url,
-    title: media.title,
-  );
+  await showDownloadForCurrentRemote(context, controller);
 }
 
 class PlayerPage extends StatefulWidget {
@@ -1985,6 +1975,28 @@ class _PlayerSidePanel extends StatelessWidget {
   final LumareelController controller;
   final VoidCallback onClose;
 
+  Future<void> _openBatchDownload(
+    BuildContext context,
+    LumareelController c,
+    List<WebPlaybackEpisode> episodes,
+    WebPlaybackEpisode? currentEpisode,
+  ) async {
+    final remoteTitle = (c.remoteSeriesTitle ?? '').trim();
+    final title = remoteTitle.isNotEmpty
+        ? remoteTitle
+        : ((c.current?.title ?? '').trim().isNotEmpty
+              ? c.current!.title.trim()
+              : '网页剧集');
+    final selected = await showBatchDownloadDialog(
+      context,
+      episodes: episodes,
+      seriesTitle: title,
+      currentEpisode: currentEpisode,
+    );
+    if (selected == null || selected.isEmpty || !context.mounted) return;
+    await c.enqueueRemoteEpisodes(selected, seriesTitle: title);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = controller;
@@ -2103,6 +2115,19 @@ class _PlayerSidePanel extends StatelessWidget {
                 ),
                 if (media.isRemote)
                   MiniIconButton(
+                    icon: Icons.refresh_rounded,
+                    tooltip: c.refreshingRemote
+                        ? '正在刷新在线播放地址…'
+                        : '刷新在线播放地址（保持播放位置）',
+                    size: 30,
+                    iconSize: 17,
+                    color: const Color(0xCCFFFFFF),
+                    onTap: c.refreshingRemote
+                        ? null
+                        : () => unawaited(c.refreshCurrentRemote()),
+                  ),
+                if (media.isRemote)
+                  MiniIconButton(
                     icon: _remoteDownloadIcon(remoteTask),
                     tooltip: _remoteDownloadTooltip(remoteTask),
                     size: 30,
@@ -2139,7 +2164,23 @@ class _PlayerSidePanel extends StatelessWidget {
                     style: const TextStyle(fontSize: 12, color: LColors.muted),
                   ),
                 ),
-                if (!showingRemoteEpisodes)
+                if (showingRemoteEpisodes)
+                  LButton(
+                    label: '批量下载',
+                    icon: Icons.download_for_offline_outlined,
+                    height: 28,
+                    kind: LButtonKind.quiet,
+                    tooltip: '按集数范围批量加入下载队列',
+                    onTap: () => unawaited(
+                      _openBatchDownload(
+                        context,
+                        c,
+                        remoteEpisodes,
+                        currentRemoteEpisode,
+                      ),
+                    ),
+                  )
+                else
                   LButton(
                     label: series != null ? '全部剧集' : '剧集目录',
                     icon: Icons.video_library_outlined,

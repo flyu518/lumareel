@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import '../app_controller.dart';
 import '../models/media_item.dart';
 import '../services/library_filter.dart';
+import '../services/series_grouping.dart';
 import '../theme.dart';
+import 'library_series_dialog.dart';
 import 'media_cover.dart';
 import 'media_settings_dialog.dart';
 import 'widgets.dart';
@@ -47,6 +49,91 @@ class _LibraryPageState extends State<LibraryPage> {
     if (mounted) setState(() {});
   }
 
+  String? _groupKey(MediaItem item) {
+    if (item.seriesId != null) {
+      final series = c.seriesForId(item.seriesId);
+      if (series != null) return 'series:${series.id}';
+    }
+    final parts = parseEpisodeTitle(item.title);
+    return parts == null ? null : 'title:${parts.seriesTitle}';
+  }
+
+  String _groupTitle(String key, MediaItem fallback) {
+    if (key.startsWith('series:')) {
+      final id = key.substring('series:'.length);
+      final title = (c.seriesForId(id)?.title ?? '')
+          .trim()
+          .replaceAll(RegExp(r'[·•\-–—:：\s]+$'), '')
+          .trim();
+      if (title.isNotEmpty) return title;
+    }
+    return parseEpisodeTitle(fallback.title)?.seriesTitle ?? fallback.title;
+  }
+
+  bool _hasGroupableSeries(List<MediaItem> source) {
+    final counts = <String, int>{};
+    for (final item in source) {
+      final key = _groupKey(item);
+      if (key != null) counts[key] = (counts[key] ?? 0) + 1;
+    }
+    return counts.values.any((count) => count > 1);
+  }
+
+  List<_LibraryEntry> _buildEntries(
+    List<MediaItem> filtered, {
+    required bool group,
+  }) {
+    if (!group) {
+      return [for (final item in filtered) _LibraryEntry.item(item)];
+    }
+    final grouped = <String, List<MediaItem>>{};
+    for (final item in filtered) {
+      final key = _groupKey(item);
+      if (key != null) grouped.putIfAbsent(key, () => []).add(item);
+    }
+    final active = grouped.entries
+        .where((entry) => entry.value.length > 1)
+        .map((entry) => entry.key)
+        .toSet();
+    if (active.isEmpty) {
+      return [for (final item in filtered) _LibraryEntry.item(item)];
+    }
+    final emitted = <String>{};
+    final entries = <_LibraryEntry>[];
+    for (final item in filtered) {
+      final key = _groupKey(item);
+      if (key != null && active.contains(key)) {
+        if (!emitted.add(key)) continue;
+        final episodes = List<MediaItem>.of(grouped[key]!);
+        final hasNumbers = episodes.any(
+          (episode) =>
+              (episode.episodeNumber ??
+                  parseEpisodeTitle(episode.title)?.episodeNumber ??
+                  0) >
+              0,
+        );
+        if (hasNumbers) {
+          episodes.sort((a, b) {
+            final aNumber =
+                a.episodeNumber ??
+                parseEpisodeTitle(a.title)?.episodeNumber ??
+                0;
+            final bNumber =
+                b.episodeNumber ??
+                parseEpisodeTitle(b.title)?.episodeNumber ??
+                0;
+            if (aNumber != bNumber) return aNumber.compareTo(bNumber);
+            return a.lastPlayedAt.compareTo(b.lastPlayedAt);
+          });
+        }
+        entries.add(_LibraryEntry.group(_groupTitle(key, item), episodes));
+      } else {
+        entries.add(_LibraryEntry.item(item));
+      }
+    }
+    return entries;
+  }
+
   @override
   Widget build(BuildContext context) {
     final items = c.libraryItems;
@@ -62,6 +149,10 @@ class _LibraryPageState extends State<LibraryPage> {
         c.libraryQuery.trim().isNotEmpty ||
         c.libraryFilter != libraryFilterAll ||
         c.libraryDurationFilter != libraryDurationAll;
+    final showGroupToggle = _hasGroupableSeries(items);
+    final entries = _buildEntries(filtered, group: c.libraryGroupSeries);
+    final groupCount = entries.where((entry) => entry.title != null).length;
+    final groupSuffix = groupCount > 0 ? ' · 合并为 $groupCount 组剧集' : '';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -75,8 +166,8 @@ class _LibraryPageState extends State<LibraryPage> {
             const SizedBox(width: 8),
             Text(
               hasFilters
-                  ? '筛选结果 ${filtered.length} / ${items.length} 部'
-                  : '${items.length} 部 · ${librarySortLabel(c.librarySort)}',
+                  ? '筛选结果 ${filtered.length} / ${items.length} 部$groupSuffix'
+                  : '${items.length} 部$groupSuffix · ${librarySortLabel(c.librarySort)}',
               style: const TextStyle(fontSize: 12, color: LColors.muted),
             ),
             const Spacer(),
@@ -178,6 +269,17 @@ class _LibraryPageState extends State<LibraryPage> {
                   if (mounted) setState(() {});
                 },
               ),
+            if (showGroupToggle) ...[
+              Container(width: 1, height: 18, color: LColors.line),
+              LFilterChip(
+                label: '按剧集合并',
+                selected: c.libraryGroupSeries,
+                onTap: () async {
+                  await c.setLibraryGroupSeries(!c.libraryGroupSeries);
+                  if (mounted) setState(() {});
+                },
+              ),
+            ],
             if (hasFilters)
               LButton(
                 label: '清除筛选',
@@ -200,9 +302,17 @@ class _LibraryPageState extends State<LibraryPage> {
                     crossAxisSpacing: 14,
                     mainAxisSpacing: 14,
                   ),
-                  itemCount: filtered.length,
+                  itemCount: entries.length,
                   itemBuilder: (context, index) {
-                    final item = filtered[index];
+                    final entry = entries[index];
+                    if (entry.title != null) {
+                      return _LibrarySeriesCard(
+                        controller: c,
+                        title: entry.title!,
+                        episodes: entry.items,
+                      );
+                    }
+                    final item = entry.item!;
                     final originalIndex = items.indexWhere(
                       (candidate) => candidate.path == item.path,
                     );
@@ -215,6 +325,211 @@ class _LibraryPageState extends State<LibraryPage> {
                 ),
         ),
       ],
+    );
+  }
+}
+
+class _LibraryEntry {
+  const _LibraryEntry.item(this.item)
+      : title = null,
+        items = const [];
+
+  const _LibraryEntry.group(this.title, this.items) : item = null;
+
+  final MediaItem? item;
+  final String? title;
+  final List<MediaItem> items;
+}
+
+/// Collapsed media-library card for a series; opens the episode list dialog.
+class _LibrarySeriesCard extends StatelessWidget {
+  const _LibrarySeriesCard({
+    required this.controller,
+    required this.title,
+    required this.episodes,
+  });
+
+  final LumareelController controller;
+  final String title;
+  final List<MediaItem> episodes;
+
+  @override
+  Widget build(BuildContext context) {
+    if (episodes.isEmpty) return const SizedBox.shrink();
+    final watched = episodes
+        .where((item) => item.lastPositionMs > 1000)
+        .length;
+    final remoteCount = episodes.where((item) => item.isRemote).length;
+    MediaItem? currentEpisode;
+    for (final episode in episodes) {
+      if (episode.path == controller.current?.path) {
+        currentEpisode = episode;
+        break;
+      }
+    }
+    final display = currentEpisode ?? episodes.first;
+    final progress =
+        episodes.fold<double>(
+          0,
+          (sum, episode) => sum + episode.progress.clamp(0.0, 1.0),
+        ) /
+        episodes.length;
+    final originalIndex = controller.libraryItems.indexWhere(
+      (item) => item.path == display.path,
+    );
+    return Container(
+      decoration: BoxDecoration(
+        color: LColors.panel,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: currentEpisode != null
+              ? LColors.accent.withValues(alpha: 0.48)
+              : LColors.line,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          mouseCursor: SystemMouseCursors.click,
+          hoverColor: const Color(0x0AFFFFFF),
+          onTap: () => showLibrarySeriesDialog(
+            context,
+            controller,
+            title: title,
+            episodes: episodes,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                height: 126,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    MediaCover(
+                      controller: controller,
+                      item: display,
+                      fallbackVariant: originalIndex < 0 ? 0 : originalIndex,
+                    ),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.transparent,
+                            Colors.black.withValues(alpha: 0.48),
+                          ],
+                          stops: const [0.45, 1],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 11,
+                      top: 11,
+                      child: _PosterBadge(
+                        label: '剧集 · ${episodes.length} 集',
+                        accent: LColors.accent,
+                      ),
+                    ),
+                    if (remoteCount == episodes.length)
+                      const Positioned(
+                        left: 11,
+                        top: 42,
+                        child: _PosterBadge(
+                          label: '远程',
+                          accent: LColors.blue,
+                        ),
+                      ),
+                    if (remoteCount == 0)
+                      const Positioned(
+                        left: 11,
+                        top: 42,
+                        child: _PosterBadge(label: '本地'),
+                      ),
+                    if (currentEpisode != null)
+                      const Positioned(
+                        right: 10,
+                        top: 10,
+                        child: _PosterBadge(
+                          label: '正在播放',
+                          accent: LColors.accent,
+                        ),
+                      ),
+                    Positioned(
+                      left: 11,
+                      right: 11,
+                      bottom: 9,
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '共 ${episodes.length} 集',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '已看 $watched 集',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: LColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(13, 10, 13, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '共 ${episodes.length} 集${watched > 0 ? ' · 已看 $watched 集' : ''}${remoteCount == episodes.length ? ' · 远程' : remoteCount == 0 ? ' · 本地' : ''}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: LColors.muted,
+                        ),
+                      ),
+                      const Spacer(),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(99),
+                        child: LinearProgressIndicator(
+                          value: progress,
+                          minHeight: 3,
+                          backgroundColor: const Color(0x14FFFFFF),
+                          valueColor: const AlwaysStoppedAnimation<Color>(
+                            LColors.accent,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
