@@ -9,11 +9,13 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:path/path.dart' as p;
 import 'package:window_manager/legacy.dart' as wm;
 
 import 'app_controller.dart';
 import 'services/ytdlp_service.dart';
 import 'services/secret_store.dart';
+import 'services/tool_manager.dart';
 import 'theme.dart';
 import 'ui/app_shell.dart';
 
@@ -163,6 +165,9 @@ Future<void> main(List<String> args) async {
   }
   if (args.contains('--cloud-smoke')) {
     unawaited(_runCloudSmoke(controller));
+  }
+  if (args.contains('--tools-smoke')) {
+    unawaited(_runToolsSmoke(controller));
   }
 
   const options = wm.WindowOptions(
@@ -429,6 +434,72 @@ Future<void> _runCloudSmoke(LumareelController controller) async {
       .join('\n');
   try {
     await File('${Directory.systemTemp.path}/lumareel_cloud_smoke.txt')
+        .writeAsString('$lines\n');
+  } catch (_) {}
+  await controller.quitFromTray();
+}
+
+Future<void> _runToolsSmoke(LumareelController controller) async {
+  await Future<void>.delayed(const Duration(seconds: 3));
+  final result = <String, Object?>{};
+  Directory? tools;
+  final backup = File(
+    p.join(Directory.systemTemp.path, 'lumareel-ggml-tiny-backup.bin'),
+  );
+  File? model;
+  var hadModel = false;
+  try {
+    tools = await YtDlpService.appToolsDirectory();
+    model = File(p.join(tools.path, 'ggml-tiny.bin'));
+    hadModel = await model.exists();
+    final modelBefore = await ToolManager.snapshot('whisperModel');
+    final ffmpegBefore = await ToolManager.snapshot('ffmpeg');
+    final ytDlpBefore = await ToolManager.snapshot('ytDlp');
+    final whisperCliBefore = await ToolManager.snapshot('whisperCli');
+    result['modelInstalledBefore'] = modelBefore.installed;
+    result['ffmpegInstalled'] = ffmpegBefore.installed;
+    result['ffmpegSizeMB'] = (ffmpegBefore.sizeBytes / (1024 * 1024)).round();
+    result['ytDlpInstalled'] = ytDlpBefore.installed;
+    result['whisperCliInstalled'] = whisperCliBefore.installed;
+    result['knownModelHashMatches'] =
+        hadModel &&
+        (await ToolManager.sha256File(model)) ==
+            ToolManager.whisperTinyModelSha256;
+    if (hadModel) {
+      if (await backup.exists()) await backup.delete();
+      await model.copy(backup.path);
+      await model.delete();
+    }
+    result['installedAfterDelete'] = (await ToolManager.snapshot(
+      'whisperModel',
+    )).installed;
+    await controller.installTool('whisperModel');
+    result['jobRunningAfterInstall'] = controller.toolJobRunning;
+    result['jobError'] = controller.toolJobError;
+    result['jobMessage'] = controller.toolJobMessage;
+    final modelAfter = await ToolManager.snapshot('whisperModel');
+    result['installedAfterInstall'] = modelAfter.installed;
+    result['sizeMBAfter'] = (modelAfter.sizeBytes / (1024 * 1024)).round();
+    if (await model.exists()) {
+      result['modelHashMatchesAfter'] =
+          (await ToolManager.sha256File(model)) ==
+          ToolManager.whisperTinyModelSha256;
+    }
+  } catch (exception) {
+    result['error'] = exception.toString();
+  } finally {
+    try {
+      if (hadModel && model != null && !(await model.exists())) {
+        await backup.copy(model.path);
+      }
+      if (await backup.exists()) await backup.delete();
+    } catch (_) {}
+  }
+  final lines = result.entries
+      .map((entry) => '${entry.key}=${entry.value}')
+      .join('\n');
+  try {
+    await File('${Directory.systemTemp.path}/lumareel_tools_smoke.txt')
         .writeAsString('$lines\n');
   } catch (_) {}
   await controller.quitFromTray();

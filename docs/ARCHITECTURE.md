@@ -23,6 +23,7 @@ theme.dart               设计 token 与全局主题
   secret_store.dart      云端密钥安全存储（Windows DPAPI / macOS Keychain / 文件回退）
   library_filter.dart    媒体库搜索/筛选/排序纯函数与中文标签
   player_gestures.dart   鼠标滚轮音量换算
+  tool_manager.dart      yt-dlp / ffmpeg / Whisper 模型下载、SHA-256 校验、状态与删除
 ui/
   app_shell.dart         标题栏、侧边栏、页头、页面路由
   player_page.dart       播放舞台、字幕叠加、控制条、字幕列表、文件信息、迷你置顶小窗
@@ -32,6 +33,7 @@ ui/
   studio_page.dart       字幕任务创建、Provider 状态与任务队列
   player_tools.dart      截图、片头片尾设置与 A-B 循环面板
   bookmarks_dialog.dart  书签与时间标记面板（添加/编辑/删除/跳转）
+  tool_manager_dialog.dart 工具与模型管理面板（状态、下载进度、取消、删除）
   quick_open.dart        快速打开链接弹窗（剪贴板粘贴 / 在线播放）
   dialogs.dart           新建列表、加入列表、剧集抽屉、列表详情
   settings_page.dart     本地优先开关、截图/录制默认行为、工具就绪状态、快捷键与关于
@@ -77,6 +79,7 @@ packaging/               便携版说明模板
 - 云端翻译配置：`SecretStore` 在 Windows 通过 FFI 调用 `crypt32.dll` 的 `CryptProtectData / CryptUnprotectData`（附带固定 entropy，当前用户作用域、禁止 UI），把密文写入应用数据目录 `secrets/<key>.bin`；macOS 通过 `/usr/bin/security` 读写 Keychain；其他平台回退为 base64 文件。控制器 `init` 读取 `cloudBaseUrl/cloudModel` 设置和密钥（无保存密钥时回退 `LUMAREEL_OPENAI_API_KEY`）；`saveCloudConfig()` 写安全存储与设置，`clearCloudApiKey()` 删除密钥并回退环境变量，`testCloudConnection()` 用 `cloudTranslator.testConnection()` 发送最小 chat 请求；`_runSubtitleTask` 与 Studio 状态均使用 `cloudTranslator` / `cloudTranslationReady`。`--cloud-smoke` 自动验证安全存储读写、密钥不以明文出现在密文文件或 SQLite、失败测试与清除流程。
 - 媒体库搜索/筛选/排序：`filterAndSortLibrary()` 对 `libraryItems` 做多关键词标题/文件名匹配、字幕状态（有/无字幕）、观看状态（观看中/未开始）、时长区间（<10 / 10–60 / >60 分钟）过滤与 5 种排序；控制器保存 `libraryFilter`、`libraryDurationFilter`、`librarySort` 到 `app_settings`，`libraryQuery` 仅保留在会话内；`LibraryPage` 为 StatefulWidget，搜索框 + 排序 PopupMenu + `LFilterChip` 筛选条 + 无结果空状态；海报 variant 使用媒体在完整库中的原始索引保持稳定。
 - 鼠标交互：`_Stage` 用 `Listener(onPointerSignal)` 捕获 `PointerScrollEvent`，调用 `adjustVolumeByScroll()`（离散滚轮事件一格 ±0.05，触控板小增量累积到 40 后按 `volumeAfterNotch()` 步进并夹在 0–1）调节音量；`GestureDetector` 在视频层处理单击 `togglePlay`、双击 `setMinimalMode(!minimal)` 与 `onSecondaryTapDown` 打开 `_showStageContextMenu()`（`showMenu`，深色圆角菜单，包含播放/截图/录制/书签/书签面板/A-B/工具/剧集/极简/迷你/设置入口，操作复用控制器与现有弹窗）。
+- 工具与模型管理：`ToolManager` 在应用数据目录 `tools/` 中检查/安装/删除组件；`install` 使用 `HttpClient` 流式下载并通过回调汇报进度，`isCancelled` 支持取消；yt-dlp 校验 GitHub `SHA2-256SUMS`，ffmpeg 校验 gyan.dev `.sha256` 后以 `tar.exe` 解压并运行 `ffmpeg -version` 验证，Whisper tiny 模型按固定 SHA-256 校验；`crypto` 计算哈希。控制器维护 `toolJobRunning/toolJobId/toolJobProgress/toolJobMessage/toolJobError`（进度通知约 120ms 节流），安装/删除后调用 `YtDlpService.resetCache()` 清理路径缓存；`tool_manager_dialog.dart` 用 `ListenableBuilder` 显示进度与结果，设置页关闭面板后重新检测状态；`--tools-smoke` 自动验证模型重下与校验。
 - 解析/下载依赖的 `yt-dlp.exe`、`ffmpeg.exe`、`ffprobe.exe` 放在应用数据目录 `tools/`（Windows 为 `%APPDATA%\com.lumareel\lumareel\tools\`），不进入仓库；可用 `tool/fetch_tools.ps1` 重新获取。
 
 ## 2. 能力提供方（Provider）与可选组件包（Pack）

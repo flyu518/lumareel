@@ -14,6 +14,7 @@ Lumareel 的应用源码目前未附带开源许可证（All rights reserved）�
 | window_manager / `nativeapi*` | 无边框窗口管理 | MIT。 |
 | tray_manager / `nativeapi*` | 系统托盘图标、菜单与最小化到托盘 | MIT。 |
 | `ffi` Dart 包 | Windows DPAPI 调用所需 FFI 内存/类型辅助 | BSD-3-Clause。 |
+| `crypto` Dart 包 | 工具下载的 SHA-256 校验 | BSD-3-Clause。 |
 | Inno Setup 6（仅安装程序构建时使用） | 生成 Windows 安装包 `Lumareel-*-setup.exe` | Inno Setup 为免费软件（见 https://jrsoftware.org/isinfo.php）；安装程序由 Inno Setup 编译器生成，应用本身不依赖 Inno Setup 运行时。 |
 | file_selector | 文件选择对话框 | BSD-3-Clause。 |
 | path_provider / path | 应用数据与路径工具 | BSD-3-Clause / BSD-3-Clause。 |

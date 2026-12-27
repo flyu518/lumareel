@@ -22,6 +22,7 @@ import 'package:lumareel/services/subtitle_formatter.dart';
 import 'package:lumareel/services/subtitle_pipeline.dart';
 import 'package:lumareel/services/subtitle_parser.dart';
 import 'package:lumareel/services/subtitle_timing.dart';
+import 'package:lumareel/services/tool_manager.dart';
 import 'package:lumareel/services/ytdlp_service.dart';
 import 'package:path/path.dart' as p;
 import 'package:lumareel/ui/widgets.dart';
@@ -970,6 +971,43 @@ void main() {
     expect(volumeAfterNotch(0.98, 1), 1.0);
     expect(volumeAfterNotch(0.02, -1), 0.0);
     expect(volumeAfterNotch(0.5, 0), 0.5);
+  });
+
+  group('tool manager', () {
+    test('parses the requested file from SHA2-256SUMS', () {
+      const sums =
+          'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  yt-dlp.exe\n'
+          'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd  yt-dlp.tar.gz\n';
+      expect(
+        ToolManager.parseSha256FromSums(sums, 'yt-dlp.exe'),
+        'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+      );
+      expect(ToolManager.parseSha256FromSums(sums, 'missing.exe'), isNull);
+      expect(
+        ToolManager.parseSha256FromSums('not a checksum file', 'yt-dlp.exe'),
+        isNull,
+      );
+    });
+
+    test('computes SHA-256 for a file', () async {
+      final temp = await Directory.systemTemp.createTemp('lumareel_hash_test_');
+      try {
+        final file = File(p.join(temp.path, 'abc.txt'));
+        await file.writeAsString('abc');
+        expect(
+          await ToolManager.sha256File(file),
+          'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+        );
+      } finally {
+        await temp.delete(recursive: true);
+      }
+    });
+
+    test('formats tool sizes', () {
+      expect(formatToolBytes(0), '0 B');
+      expect(formatToolBytes(2048), '2 KB');
+      expect(formatToolBytes(5 * 1024 * 1024), '5.0 MB');
+    });
   });
 
   testWidgets('poster artwork renders without assets', (tester) async {

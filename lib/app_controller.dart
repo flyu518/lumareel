@@ -35,6 +35,7 @@ import 'services/series_parser.dart';
 import 'services/subtitle_pipeline.dart';
 import 'services/subtitle_parser.dart';
 import 'services/subtitle_timing.dart';
+import 'services/tool_manager.dart';
 import 'services/ytdlp_service.dart';
 
 enum AppSection { player, library, lists, downloads, studio, settings }
@@ -129,6 +130,13 @@ class LumareelController extends ChangeNotifier with TrayListener {
   bool cloudTesting = false;
   String? cloudTestMessage;
   bool? cloudTestOk;
+  bool toolJobRunning = false;
+  String? toolJobId;
+  double? toolJobProgress;
+  String? toolJobMessage;
+  String? toolJobError;
+  bool _toolJobCancelRequested = false;
+  DateTime _lastToolProgressNotify = DateTime.fromMillisecondsSinceEpoch(0);
   Timer? _sleepTimer;
   DateTime? sleepEndsAt;
   bool sleepAtEnd = false;
@@ -2244,6 +2252,90 @@ class LumareelController extends ChangeNotifier with TrayListener {
   // ---------------------------------------------------------------------------
   // Cloud translation configuration
   // ---------------------------------------------------------------------------
+
+  void clearToolJobResult() {
+    if (toolJobRunning) return;
+    toolJobId = null;
+    toolJobProgress = null;
+    toolJobMessage = null;
+    toolJobError = null;
+    _notify();
+  }
+
+  Future<void> installTool(String id) async {
+    if (toolJobRunning) return;
+    toolJobRunning = true;
+    toolJobId = id;
+    toolJobProgress = 0;
+    toolJobMessage = '准备下载…';
+    toolJobError = null;
+    _toolJobCancelRequested = false;
+    _notify();
+    try {
+      final outcome = await ToolManager.install(
+        id,
+        onProgress: (progress, message) {
+          final now = DateTime.now();
+          if (progress == null ||
+              progress >= 1 ||
+              now.difference(_lastToolProgressNotify).inMilliseconds >= 120) {
+            _lastToolProgressNotify = now;
+            toolJobProgress = progress;
+            toolJobMessage = message;
+            _notify();
+          }
+        },
+        isCancelled: () => _toolJobCancelRequested,
+      );
+      toolJobRunning = false;
+      toolJobId = null;
+      if (outcome.ok) {
+        YtDlpService.resetCache();
+        toolJobProgress = 1;
+        toolJobMessage = outcome.message;
+        toolJobError = null;
+        _setNotice(outcome.message);
+      } else {
+        toolJobProgress = null;
+        toolJobMessage = null;
+        toolJobError = outcome.message;
+        _setNotice(outcome.cancelled ? '已取消工具下载' : outcome.message);
+      }
+    } catch (exception) {
+      toolJobRunning = false;
+      toolJobId = null;
+      toolJobProgress = null;
+      toolJobMessage = null;
+      toolJobError = '$exception';
+      _setNotice('工具安装失败：$exception');
+    }
+    _notify();
+  }
+
+  void cancelToolJob() {
+    if (!toolJobRunning) return;
+    _toolJobCancelRequested = true;
+    toolJobMessage = '正在取消…';
+    _notify();
+  }
+
+  Future<bool> uninstallTool(String id) async {
+    if (toolJobRunning) return false;
+    try {
+      await ToolManager.uninstall(id);
+      YtDlpService.resetCache();
+      toolJobMessage = '已删除组件。';
+      toolJobError = null;
+      _notify();
+      _setNotice('已删除工具组件');
+      return true;
+    } catch (exception) {
+      toolJobError = '删除失败：$exception';
+      _notify();
+      _setNotice('删除失败：$exception');
+      return false;
+    }
+  }
 
   Future<void> _loadCloudApiKey() async {
     String stored = '';

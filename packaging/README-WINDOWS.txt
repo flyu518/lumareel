@@ -1,13 +1,13 @@
-Lumareel 0.18.0 — Windows x64 安装版 / 便携版
+Lumareel 0.19.0 — Windows x64 安装版 / 便携版
 ====================================
 
 Lumareel 是一个本地优先的桌面视频播放器：本地/在线播放、字幕叠加与同目录字幕、
 媒体库、视频列表与剧集、yt-dlp 下载、异步字幕工坊、书签与字幕样式、截图、片段录制、
-悬停帧预览、片头片尾跳过、A-B 循环、系统托盘、睡眠定时、迷你置顶小窗、音轨切换、逐帧步进、云端翻译配置、右键快捷菜单与鼠标手势、剪贴板链接提示、极简全屏和设置中心。
+悬停帧预览、片头片尾跳过、A-B 循环、系统托盘、睡眠定时、迷你置顶小窗、音轨切换、逐帧步进、云端翻译配置、右键快捷菜单与鼠标手势、工具与模型下载管理、剪贴板链接提示、极简全屏和设置中心。
 
 启动
 ----
-1. 如果使用安装程序（Lumareel-0.18.0-windows-x64-setup.exe）：双击运行，按向导完成安装；默认按当前用户安装到 %LOCALAPPDATA%\Programs\Lumareel，并创建开始菜单快捷方式（桌面快捷方式与“打开方式”注册可在安装向导中勾选）。可在 Windows「设置 → 应用」或开始菜单卸载；卸载不会删除你的媒体库、设置、截图、录制与下载文件。
+1. 如果使用安装程序（Lumareel-0.19.0-windows-x64-setup.exe）：双击运行，按向导完成安装；默认按当前用户安装到 %LOCALAPPDATA%\Programs\Lumareel，并创建开始菜单快捷方式（桌面快捷方式与“打开方式”注册可在安装向导中勾选）。可在 Windows「设置 → 应用」或开始菜单卸载；卸载不会删除你的媒体库、设置、截图、录制与下载文件。
 2. 便携版：直接双击 lumareel.exe 即可使用。
 3. 也可以右键 Install-Lumareel.ps1，选择“使用 PowerShell 运行”，或在 PowerShell 中执行：
    powershell -ExecutionPolicy Bypass -File .\Install-Lumareel.ps1
@@ -54,6 +54,13 @@ Lumareel 是一个本地优先的桌面视频播放器：本地/在线播放、�
 - 点击「测试连接」会先保存当前输入，再发送一个最小 chat 请求验证地址、密钥与模型；失败时会显示具体原因。
 - 也支持环境变量：LUMAREEL_OPENAI_API_KEY / LUMAREEL_OPENAI_BASE_URL / LUMAREEL_OPENAI_MODEL；未保存密钥时自动回退。
 
+工具与模型管理
+--------------
+- 设置 → 工具与快捷键 →「管理工具」：查看 yt-dlp、ffmpeg + ffprobe、Whisper tiny 模型与 Whisper 本地运行时的状态、占用空间与路径。
+- 可对 yt-dlp、ffmpeg、Whisper tiny 模型执行下载 / 重新下载 / 删除；下载显示进度并可取消，完成后校验 SHA-256，校验失败会自动丢弃。
+- 下载源：yt-dlp（GitHub SHA2-256SUMS）、ffmpeg essentials（gyan.dev 官方 .sha256）、Whisper tiny（hf-mirror，固定 SHA-256）。自动下载目前支持 Windows；其他平台请手动安装。
+- whisper-cli.exe + DLL 需从 whisper.cpp 源码构建或手动放入 tools/；面板提供「打开工具目录」。
+
 文件“打开方式”与签名
 --------------------
 - 安装程序提供可选任务“Add Lumareel to the Open with menu for common video files”，为 .mp4 / .mkv / .webm / .mov / .m4v / .avi / .ts / .flv / .wmv 注册 Lumareel.VideoFile 与 OpenWithProgids。
@@ -86,7 +93,7 @@ Lumareel 是一个本地优先的桌面视频播放器：本地/在线播放、�
 ----------
 - 中性炭黑/深灰配色，品牌青柠只用于主操作与少量强调。
 - 内置 Noto Sans SC 字体（SIL Open Font License 1.1，见 OFL-NotoSansSC.txt）。
-- 版本信息：0.18.0+18。
+- 版本信息：0.19.0+19。
 
 许可证与安全提示
 ----------------

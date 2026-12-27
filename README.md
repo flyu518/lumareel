@@ -24,6 +24,8 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
 
 ![播放画面右键快捷菜单](docs/screenshots/context_menu.png)
 
+![工具与模型管理](docs/screenshots/tool_manager.png)
+
 ## 当前进度
 
 - [x] 完整功能方案与自查清单 — [docs/PRODUCT_PLAN.md](docs/PRODUCT_PLAN.md)
@@ -145,6 +147,13 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
   - 右键画面弹出快捷菜单：播放/暂停、截图、开始/停止录制、添加书签、书签面板、设 A/B 点、清除 A-B 循环、播放工具、剧集列表（有剧集时）、极简全屏、迷你小窗、快捷键与设置
   - 画面滚轮调节音量：每个离散滚轮事件约 ±5%，触控板小增量累积后按 5% 步进，限制在 0–100% 并提示当前音量；`volumeAfterNotch()` 纯函数与测试
   - 设置页「工具与快捷键」补充鼠标操作说明；工具菜单与弹窗沿用现有控制器方法，不重复实现逻辑
+- [x] **第二十二阶段（应用内工具与模型管理）**
+  - 设置页「工具与快捷键」新增「管理工具」入口；独立管理面板显示 yt-dlp、ffmpeg + ffprobe、Whisper tiny 模型、Whisper 本地运行时的安装状态、占用空间与路径
+  - 支持在应用内下载 / 重新下载 / 删除 yt-dlp、ffmpeg、Whisper tiny 模型：显示字节进度与百分比、可取消；后台单任务，完成后自动刷新状态
+  - SHA-256 校验：yt-dlp 读取 GitHub `SHA2-256SUMS`，ffmpeg 读取 gyan.dev 官方 `.sha256` 并校验 zip，Whisper tiny 模型按固定哈希校验；校验失败自动丢弃临时文件
+  - 下载源：yt-dlp（GitHub）、ffmpeg essentials（gyan.dev）、Whisper tiny（hf-mirror）；whisper-cli.exe + DLL 需从源码构建或手动放置，面板提供「打开工具目录」
+  - 纯函数与测试：`parseSha256FromSums()`、`sha256File()`、`formatToolBytes()`
+  - `--tools-smoke` 真实应用验证：备份并删除本地模型 → 应用内从 hf-mirror 重新下载（74 MB）→ SHA-256 校验通过 → 状态恢复
 - [ ] 能力提供方 / 可选组件包、云端 ASR 与模型管理器
 - [ ] 代码签名、最终许可证确认与 macOS 实机验证/打包
 
@@ -184,9 +193,9 @@ pwsh -File tool\package_windows.ps1 -SkipBuild -NoInstaller
 
 输出：
 
-- 暂存目录：`build\package\Lumareel-0.18.0-windows-x64\`
-- 安装程序：`dist\Lumareel-0.18.0-windows-x64-setup.exe`
-- 便携压缩包：`dist\Lumareel-0.18.0-windows-x64-portable.zip`
+- 暂存目录：`build\package\Lumareel-0.19.0-windows-x64\`
+- 安装程序：`dist\Lumareel-0.19.0-windows-x64-setup.exe`
+- 便携压缩包：`dist\Lumareel-0.19.0-windows-x64-portable.zip`
 
 生成安装程序需要本机有 Inno Setup 6（`ISCC.exe` 在 PATH 中，或默认位于 `%LOCALAPPDATA%\Programs\Inno Setup 6` / `Program Files (x86)\Inno Setup 6`）；找不到时只跳过安装程序并给出警告，仍会生成便携 ZIP。安装程序默认按当前用户安装、卸载保留用户数据；安装向导目前为英文界面。便携包默认不包含 ffmpeg / yt-dlp / whisper.cpp / 模型（见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）；压缩包内提供 `tool\fetch_tools.ps1` 与 `Install-Lumareel.ps1`。个人便携备份可用 `-IncludeTools` 把本机 `tools\` 一起打进包。
 
@@ -210,7 +219,7 @@ flutter analyze
 flutter test
 ```
 
-当前 37 项测试覆盖 SRT 解析、剧集文件名识别、SQLite 媒体/剧集/多列表/下载任务/字幕任务/片头片尾/书签、数据库重开、yt-dlp 格式/进度解析、剪贴板 URL 提取、字幕格式化、字幕延迟计算与格式化、睡眠定时剩余时间格式化、音轨显示名格式化、云端 Base URL/模型归一化与 Provider 就绪检查、媒体库多关键词搜索/状态筛选/时长筛选/5 种排序、滚轮音量换算、真实 ffmpeg 字幕流水线，以及录制参数构建与真实 MP4 / GIF / 字幕烧录导出。
+当前 40 项测试覆盖 SRT 解析、剧集文件名识别、SQLite 媒体/剧集/多列表/下载任务/字幕任务/片头片尾/书签、数据库重开、yt-dlp 格式/进度解析、剪贴板 URL 提取、字幕格式化、字幕延迟计算与格式化、睡眠定时剩余时间格式化、音轨显示名格式化、云端 Base URL/模型归一化与 Provider 就绪检查、媒体库多关键词搜索/状态筛选/时长筛选/5 种排序、滚轮音量换算、工具校验文件解析/SHA-256/大小格式化、真实 ffmpeg 字幕流水线，以及录制参数构建与真实 MP4 / GIF / 字幕烧录导出。
 
 ## 当前限制
 
@@ -228,6 +237,7 @@ flutter test
 - Windows 安装程序已真实完成静默安装 → 启动冒烟 → 静默卸载验证，并验证了 9 种视频格式的「打开方式」注册与卸载清理；但安装包尚未做代码签名（SmartScreen 可能提示），`tool/sign_windows.ps1` 仅验证了无证书/缺少 PFX 的参数校验，尚未用真实证书签名；安装向导为英文，未强制设置默认播放器，未注册右键菜单，卸载默认保留用户数据。macOS 安装包与公证尚未进行。
 - 媒体库搜索/筛选/排序的过滤逻辑已有单元测试覆盖；界面已用实际运行截图检查，但搜索框输入、下拉排序等点击交互尚未做人工/CUA 验收。筛选不包含“已看完/来源”等尚未持久化的状态；标题搜索不检索字幕文本。
 - 右键画面菜单、滚轮音量、单击播放/暂停与双击极简全屏已通过编译、单元逻辑与代码走查；尚未做人工/CUA 鼠标事件验收。长按倍速、A-B 步骤条与睡眠定时在菜单中的直接入口尚未加入。
+- 工具与模型管理已验证：真实应用内模型重新下载、SHA-256 校验与状态刷新通过；管理面板已通过真实左键点击打开并截图检查。yt-dlp 与 ffmpeg 的自动下载/校验未在本机完整重下（本机已安装），仅验证了状态快照、官方校验地址可达与代码路径；ffmpeg 解压与删除流程未做真实下载回归。macOS 上仅 Whisper 模型支持自动下载，yt-dlp/ffmpeg 需手动安装。
 - 无边框窗口的边缘缩放、系统托盘、全局快捷键与桌面录屏尚未实现；拖动窗口的通知抑制依赖 window_manager 的移动事件与 1.4 秒兜底定时器。
 - macOS 运行器已生成，但尚未在 Mac 上构建验证。
 - 便携包未做代码签名，首次运行可能触发 SmartScreen；应用自身许可证待定，第三方组件与再分发注意点见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

@@ -24,7 +24,11 @@ class FormatOption {
 }
 
 class PlaylistEntry {
-  const PlaylistEntry({required this.title, required this.url, this.durationMs});
+  const PlaylistEntry({
+    required this.title,
+    required this.url,
+    this.durationMs,
+  });
 
   final String title;
   final String url;
@@ -65,10 +69,18 @@ class YtDlpService {
   static String? _cachedExecutable;
   static String? _cachedFfmpeg;
 
+  /// Clears cached executable paths after the tools directory is modified
+  /// (install/delete from the in-app tool manager).
+  static void resetCache() {
+    _cachedExecutable = null;
+    _cachedFfmpeg = null;
+  }
+
   static Future<String?> executable({bool refresh = false}) async {
     if (!refresh && _cachedExecutable != null) return _cachedExecutable;
     final candidates = <String>[
-      if ((Platform.environment['LUMAREEL_YTDLP'] ?? '').isNotEmpty) Platform.environment['LUMAREEL_YTDLP']!,
+      if ((Platform.environment['LUMAREEL_YTDLP'] ?? '').isNotEmpty)
+        Platform.environment['LUMAREEL_YTDLP']!,
     ];
     final tools = await appToolsDirectory();
     final exeName = Platform.isWindows ? 'yt-dlp.exe' : 'yt-dlp';
@@ -106,12 +118,17 @@ class YtDlpService {
   static Future<String?> ffmpegPath() async {
     if (_cachedFfmpeg != null) return _cachedFfmpeg;
     final candidates = <String>[
-      if ((Platform.environment['LUMAREEL_FFMPEG'] ?? '').isNotEmpty) Platform.environment['LUMAREEL_FFMPEG']!,
+      if ((Platform.environment['LUMAREEL_FFMPEG'] ?? '').isNotEmpty)
+        Platform.environment['LUMAREEL_FFMPEG']!,
     ];
     final tools = await appToolsDirectory();
-    candidates.add(p.join(tools.path, Platform.isWindows ? 'ffmpeg.exe' : 'ffmpeg'));
+    candidates.add(
+      p.join(tools.path, Platform.isWindows ? 'ffmpeg.exe' : 'ffmpeg'),
+    );
     final appDir = p.dirname(Platform.resolvedExecutable);
-    candidates.add(p.join(appDir, Platform.isWindows ? 'ffmpeg.exe' : 'ffmpeg'));
+    candidates.add(
+      p.join(appDir, Platform.isWindows ? 'ffmpeg.exe' : 'ffmpeg'),
+    );
     for (final candidate in candidates) {
       if (candidate.isNotEmpty && await File(candidate).exists()) {
         _cachedFfmpeg = candidate;
@@ -131,7 +148,9 @@ class YtDlpService {
   static Future<Directory> downloadsDirectory() async {
     Directory base;
     try {
-      base = await getDownloadsDirectory() ?? await getApplicationSupportDirectory();
+      base =
+          await getDownloadsDirectory() ??
+          await getApplicationSupportDirectory();
     } catch (_) {
       base = await getApplicationSupportDirectory();
     }
@@ -143,14 +162,24 @@ class YtDlpService {
   static Future<ResolvedInfo> resolve(String url) async {
     final exe = await executable();
     if (exe == null) {
-      throw const YtDlpException('未找到 yt-dlp。请把 yt-dlp.exe 放到应用数据目录的 tools 文件夹，或加入系统 PATH。');
+      throw const YtDlpException(
+        '未找到 yt-dlp。请把 yt-dlp.exe 放到应用数据目录的 tools 文件夹，或加入系统 PATH。',
+      );
     }
-    final useShell = !exe.contains(Platform.pathSeparator) && !exe.contains('/');
+    final useShell =
+        !exe.contains(Platform.pathSeparator) && !exe.contains('/');
     final ProcessResult result;
     try {
       result = await Process.run(
         exe,
-        ['--dump-single-json', '--skip-download', '--no-warnings', '--socket-timeout', '20', url],
+        [
+          '--dump-single-json',
+          '--skip-download',
+          '--no-warnings',
+          '--socket-timeout',
+          '20',
+          url,
+        ],
         runInShell: useShell,
         stdoutEncoding: utf8,
         stderrEncoding: utf8,
@@ -167,10 +196,14 @@ class YtDlpService {
     final stdout = result.stdout as String;
     final start = stdout.indexOf('{');
     final end = stdout.lastIndexOf('}');
-    if (start < 0 || end <= start) throw const YtDlpException('yt-dlp 返回了无法识别的数据。');
+    if (start < 0 || end <= start) {
+      throw const YtDlpException('yt-dlp 返回了无法识别的数据。');
+    }
     Map<String, dynamic> data;
     try {
-      data = Map<String, dynamic>.from(jsonDecode(stdout.substring(start, end + 1)) as Map);
+      data = Map<String, dynamic>.from(
+        jsonDecode(stdout.substring(start, end + 1)) as Map,
+      );
     } catch (_) {
       throw const YtDlpException('解析 yt-dlp 返回数据失败。');
     }
@@ -184,11 +217,13 @@ class YtDlpService {
         final entryUrl = (map['url'] ?? map['webpage_url'] ?? '').toString();
         if (entryUrl.isEmpty) continue;
         final duration = _toDouble(map['duration']);
-        entries.add(PlaylistEntry(
-          title: (map['title'] ?? '未命名视频').toString(),
-          url: entryUrl,
-          durationMs: duration == null ? null : (duration * 1000).round(),
-        ));
+        entries.add(
+          PlaylistEntry(
+            title: (map['title'] ?? '未命名视频').toString(),
+            url: entryUrl,
+            durationMs: duration == null ? null : (duration * 1000).round(),
+          ),
+        );
       }
       return ResolvedInfo(
         url: url,
@@ -220,17 +255,30 @@ class YtDlpService {
   /// Uses a progressive/merged selector so only one URL is expected. If a
   /// format needs separate audio+video streams, the caller is asked to download
   /// instead of streaming.
-  static Future<String> directUrl(String url, {String selector = 'best[ext=mp4]/best'}) async {
+  static Future<String> directUrl(
+    String url, {
+    String selector = 'best[ext=mp4]/best',
+  }) async {
     final exe = await executable();
     if (exe == null) {
       throw const YtDlpException('未找到 yt-dlp，无法解析在线播放地址。');
     }
-    final useShell = !exe.contains(Platform.pathSeparator) && !exe.contains('/');
+    final useShell =
+        !exe.contains(Platform.pathSeparator) && !exe.contains('/');
     final ProcessResult result;
     try {
       result = await Process.run(
         exe,
-        ['-g', '--no-playlist', '--no-warnings', '--socket-timeout', '20', '-f', selector, url],
+        [
+          '-g',
+          '--no-playlist',
+          '--no-warnings',
+          '--socket-timeout',
+          '20',
+          '-f',
+          selector,
+          url,
+        ],
         runInShell: useShell,
         stdoutEncoding: utf8,
         stderrEncoding: utf8,
@@ -247,7 +295,9 @@ class YtDlpService {
     final urls = (result.stdout as String)
         .split('\n')
         .map((line) => line.trim())
-        .where((line) => line.startsWith('http://') || line.startsWith('https://'))
+        .where(
+          (line) => line.startsWith('http://') || line.startsWith('https://'),
+        )
         .toList();
     if (urls.length == 1) return urls.first;
     if (urls.length > 1) {
@@ -257,24 +307,35 @@ class YtDlpService {
   }
 
   /// Builds the format options shown in the UI. Exposed for tests.
-  static List<FormatOption> buildFormats(Map<String, dynamic> data, {required bool hasFfmpeg}) {
+  static List<FormatOption> buildFormats(
+    Map<String, dynamic> data, {
+    required bool hasFfmpeg,
+  }) {
     final result = <FormatOption>[];
     if (hasFfmpeg) {
-      result.add(const FormatOption(
-        selector: 'bestvideo*+bestaudio/best',
-        label: '最佳画质 · 自动选择（必要时合并音视频）',
-        ext: 'mp4',
-        requiresFfmpeg: true,
-      ));
+      result.add(
+        const FormatOption(
+          selector: 'bestvideo*+bestaudio/best',
+          label: '最佳画质 · 自动选择（必要时合并音视频）',
+          ext: 'mp4',
+          requiresFfmpeg: true,
+        ),
+      );
     } else {
-      result.add(const FormatOption(
-        selector: 'best[ext=mp4]/best',
-        label: '最佳可用 · 单文件',
-        ext: 'mp4',
-      ));
+      result.add(
+        const FormatOption(
+          selector: 'best[ext=mp4]/best',
+          label: '最佳可用 · 单文件',
+          ext: 'mp4',
+        ),
+      );
     }
 
-    final rawFormats = (data['formats'] as List?)?.whereType<Map>().map((entry) => Map<String, dynamic>.from(entry)) ?? const <Map<String, dynamic>>[];
+    final rawFormats =
+        (data['formats'] as List?)?.whereType<Map>().map(
+          (entry) => Map<String, dynamic>.from(entry),
+        ) ??
+        const <Map<String, dynamic>>[];
     final progressive = <FormatOption>[];
     final seen = <String>{};
     const allowedExt = {'mp4', 'webm', 'mkv', 'mov', 'flv', 'ts'};
@@ -289,21 +350,28 @@ class YtDlpService {
       if (!allowedExt.contains(ext)) continue;
       if (!seen.add(formatId)) continue;
       final height = _toInt(format['height']);
-      final size = _toInt(format['filesize']) ?? _toInt(format['filesize_approx']);
+      final size =
+          _toInt(format['filesize']) ?? _toInt(format['filesize_approx']);
       final resolution = format['resolution']?.toString();
       final note = format['format_note']?.toString();
       final quality = height != null && height > 0
           ? '${height}p'
-          : (resolution != null && resolution.isNotEmpty && resolution != 'audio only' ? resolution : (note ?? formatId));
+          : (resolution != null &&
+                    resolution.isNotEmpty &&
+                    resolution != 'audio only'
+                ? resolution
+                : (note ?? formatId));
       final parts = <String>[quality, ext.toUpperCase(), '单文件'];
       if (size != null && size > 0) parts.add(formatBytes(size));
-      progressive.add(FormatOption(
-        selector: formatId,
-        label: parts.join(' · '),
-        ext: ext,
-        height: height,
-        sizeBytes: size,
-      ));
+      progressive.add(
+        FormatOption(
+          selector: formatId,
+          label: parts.join(' · '),
+          ext: ext,
+          height: height,
+          sizeBytes: size,
+        ),
+      );
     }
     progressive.sort((a, b) {
       final height = (b.height ?? 0).compareTo(a.height ?? 0);
@@ -322,7 +390,9 @@ class YtDlpService {
     final parts = raw.split('|');
     if (parts.length < 5) return null;
     final downloaded = _toInt(parts[0]);
-    final total = (_toInt(parts[1]) ?? 0) > 0 ? _toInt(parts[1]) : _toInt(parts[2]);
+    final total = (_toInt(parts[1]) ?? 0) > 0
+        ? _toInt(parts[1])
+        : _toInt(parts[2]);
     final speed = _toDouble(parts[3]);
     final eta = _toInt(parts[4]);
     double? percent;
@@ -381,7 +451,10 @@ class YtDlpService {
 
 /// Extracts the first http(s) URL from arbitrary clipboard text.
 String? extractFirstUrl(String text) {
-  final match = RegExp(r'https?://[^\s<>"　，。；、）】]+', caseSensitive: false).firstMatch(text.trim());
+  final match = RegExp(
+    r'https?://[^\s<>"　，。；、）】]+',
+    caseSensitive: false,
+  ).firstMatch(text.trim());
   if (match == null) return null;
   return match.group(0)?.replaceAll(RegExp(r'[),.;!?]+$'), '');
 }

@@ -7,6 +7,7 @@ import '../app_controller.dart';
 import '../services/providers.dart';
 import '../services/ytdlp_service.dart';
 import '../theme.dart';
+import 'tool_manager_dialog.dart';
 import 'widgets.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -222,6 +223,19 @@ class _SettingsPageState extends State<SettingsPage> {
                               ),
                               const Spacer(),
                               LButton(
+                                label: '管理工具',
+                                icon: Icons.build_circle_outlined,
+                                height: 28,
+                                onTap: () async {
+                                  await showToolsManagerDialog(
+                                    context,
+                                    widget.controller,
+                                  );
+                                  if (mounted) await _refreshTools();
+                                },
+                              ),
+                              const SizedBox(width: 6),
+                              LButton(
                                 label: '重新检测',
                                 icon: Icons.refresh_rounded,
                                 height: 28,
@@ -230,11 +244,11 @@ class _SettingsPageState extends State<SettingsPage> {
                               ),
                               const SizedBox(width: 6),
                               LButton(
-                                label: '打开工具目录',
+                                label: '工具目录',
                                 icon: Icons.folder_open_rounded,
                                 height: 28,
                                 kind: LButtonKind.quiet,
-                                onTap: c.openToolsFolder,
+                                onTap: widget.controller.openToolsFolder,
                               ),
                             ],
                           ),
@@ -668,7 +682,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const SizedBox(height: 10),
                           const _InfoLine(
                             label: '版本',
-                            value: '0.18.0 · 鼠标交互与右键菜单',
+                            value: '0.19.0 · 工具与模型管理',
                           ),
                           const _InfoLine(
                             label: 'Flutter',
@@ -692,7 +706,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           const SizedBox(height: 8),
                           const Text(
-                            '本地/在线播放、字幕工坊与云端翻译配置、书签与字幕样式、音轨切换与逐帧步进、媒体库搜索筛选与排序、右键快捷菜单与鼠标手势、视频列表与剧集、下载、播放工具、剪贴板与快速打开、极简全屏、悬停帧预览、录制片段、系统托盘、睡眠定时、迷你置顶小窗、Windows 安装程序与视频文件“打开方式”注册均已接入。',
+                            '本地/在线播放、字幕工坊与云端翻译配置、书签与字幕样式、音轨切换与逐帧步进、媒体库搜索筛选与排序、右键快捷菜单与鼠标手势、工具与模型下载管理、视频列表与剧集、下载、播放工具、剪贴板与快速打开、极简全屏、悬停帧预览、录制片段、系统托盘、睡眠定时、迷你置顶小窗、Windows 安装程序与视频文件“打开方式”注册均已接入。',
                             style: TextStyle(
                               fontSize: 12,
                               color: LColors.muted2,
