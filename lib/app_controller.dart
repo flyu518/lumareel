@@ -117,6 +117,10 @@ class LumareelController extends ChangeNotifier with TrayListener {
   PlaybackSegments segments = PlaybackSegments();
   int? loopAms;
   int? loopBms;
+  /// Original webpage URL for the current transient online playback, used by
+  /// the player's "download current video" action.
+  String? currentRemoteSourceUrl;
+  String? _pendingRemoteSourceUrl;
   bool _applyingSkip = false;
   bool clipboardMonitoring = true;
   String? clipboardUrl;
@@ -455,6 +459,63 @@ class LumareelController extends ChangeNotifier with TrayListener {
     return true;
   }
 
+  /// Manually adds/moves a local media item into a series, or removes it from
+  /// its current series. Used for grouping videos from different locations
+  /// that do not follow the automatic SxxExx naming convention.
+  Future<void> assignMediaToSeries(
+    MediaItem media, {
+    required String? seriesId,
+    String? seriesTitle,
+    int? episodeNumber,
+  }) async {
+    if (seriesId == null) {
+      media.seriesId = null;
+      media.seasonNumber = null;
+      media.episodeNumber = null;
+      _db.upsertMedia(media);
+      _db.cleanupOrphanSeries();
+      _reloadCollections();
+      if (current?.path == media.path) _setQueueForSeries(media);
+      _notify();
+      _setNotice('已将「${media.title}」从剧集移除');
+      return;
+    }
+    var title = (seriesTitle ?? '').trim();
+    if (title.isEmpty) {
+      for (final series in allSeries) {
+        if (series.id == seriesId) {
+          title = series.title;
+          break;
+        }
+      }
+    }
+    if (title.isEmpty) return;
+    var exists = false;
+    for (final series in allSeries) {
+      if (series.id == seriesId) {
+        exists = true;
+        break;
+      }
+    }
+    if (!exists) {
+      _db.upsertSeries(
+        id: seriesId,
+        title: title,
+        coverVariant: _library.length % 4,
+      );
+    }
+    media.seriesId = seriesId;
+    media.seasonNumber = 1;
+    media.episodeNumber = (episodeNumber ?? 1).clamp(1, 9999).toInt();
+    _db.upsertMedia(media);
+    _reloadCollections();
+    if (current?.path == media.path) _setQueueForSeries(media);
+    _notify();
+    _setNotice(
+      '已将「${media.title}」加入剧集「$title」· 第 ${media.episodeNumber} 集',
+    );
+  }
+
   void _reloadCollections() {
     allSeries = _db.loadSeries(_library);
     videoLists = _db.loadVideoLists();
@@ -709,6 +770,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
       title: title.trim().isEmpty ? '在线视频' : title.trim(),
       lastPlayedAt: DateTime.now().millisecondsSinceEpoch,
     );
+    _pendingRemoteSourceUrl = webpageUrl;
     await _openMedia(item, autoplay: true);
     if (error == null) _setNotice('在线播放：${item.title}');
   }
@@ -729,6 +791,10 @@ class LumareelController extends ChangeNotifier with TrayListener {
     }
 
     current = item;
+    currentRemoteSourceUrl = item.isRemote
+        ? (_pendingRemoteSourceUrl ?? item.path)
+        : null;
+    _pendingRemoteSourceUrl = null;
     segments = item.isRemote ? PlaybackSegments() : _db.loadSegments(item.path);
     loopAms = null;
     loopBms = null;
@@ -1166,6 +1232,24 @@ class LumareelController extends ChangeNotifier with TrayListener {
     loopBms = null;
     _notify();
     _setNotice('已清除 A-B 循环');
+  }
+
+  /// Applies an A-B range chosen with the dual-thumb range dialog.
+  Future<void> setLoopRange(int aMs, int bMs) async {
+    final total = duration.inMilliseconds;
+    if (total <= 600) {
+      _setNotice('当前视频时长不足，无法设置 A-B 点');
+      return;
+    }
+    final a = aMs.clamp(0, total - 300).toInt();
+    final b = bMs.clamp(a + 300, total).toInt();
+    loopAms = a;
+    loopBms = b;
+    _notify();
+    _setNotice('A-B 循环已开启：${_clockMs(a)} → ${_clockMs(b)}');
+    if (position.inMilliseconds < a || position.inMilliseconds > b) {
+      await seekTo(Duration(milliseconds: a));
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -2941,6 +3025,9 @@ class LumareelController extends ChangeNotifier with TrayListener {
     });
     _notify();
   }
+
+  /// Public notice helper for UI flows outside the controller.
+  void showNotice(String message) => _setNotice(message);
 
   void _syncCurrentPosition() {
     final media = current;

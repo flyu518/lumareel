@@ -4,7 +4,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart' show PointerScrollEvent;
+import 'package:flutter/gestures.dart'
+    show PointerEnterEvent, PointerExitEvent, PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
@@ -14,6 +15,8 @@ import '../models/subtitle_cue.dart';
 import '../theme.dart';
 import 'bookmarks_dialog.dart';
 import 'dialogs.dart';
+import 'downloads_page.dart';
+import 'loop_range_dialog.dart';
 import 'player_tools.dart';
 import 'widgets.dart';
 import 'window_drag_region.dart';
@@ -878,6 +881,19 @@ class _PlayerControlsState extends State<_PlayerControls> {
                 onTap: () => showSubtitleDialog(context, c),
               ),
               const SizedBox(width: 2),
+              if (c.current?.isRemote == true)
+                MiniIconButton(
+                  icon: Icons.download_rounded,
+                  tooltip: '下载当前视频',
+                  color: const Color(0xCCFFFFFF),
+                  onTap: () => showDownloadForUrlFlow(
+                    context,
+                    c,
+                    url: c.currentRemoteSourceUrl ?? c.current!.path,
+                    title: c.current!.title,
+                  ),
+                ),
+              if (c.current?.isRemote == true) const SizedBox(width: 2),
               if (widget.onToggleSidePanel != null) ...[
                 _TextControl(
                   icon: Icons.playlist_play_rounded,
@@ -1117,16 +1133,18 @@ class _SubtitleCardState extends State<_SubtitleCard> {
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
               ),
               const SizedBox(width: 8),
-              Flexible(
-                child: LTag(
-                  label: c.hasSubtitles
-                      ? '已加载 ${c.subtitleName ?? 'SRT'}'
-                      : '未加载字幕',
-                  color: c.hasSubtitles ? LColors.mint : LColors.muted,
-                  dot: true,
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: LTag(
+                    label: c.hasSubtitles
+                        ? '已加载 ${c.subtitleName ?? 'SRT'}'
+                        : '未加载字幕',
+                    color: c.hasSubtitles ? LColors.mint : LColors.muted,
+                    dot: true,
+                  ),
                 ),
               ),
-              const Spacer(),
               if (c.hasSubtitles)
                 MiniIconButton(
                   icon: c.subtitlesEnabled
@@ -1355,6 +1373,12 @@ class _FileCard extends StatelessWidget {
                   tooltip: '加入视频列表',
                   onTap: () => showAddToListDialog(context, c, media),
                 ),
+              if (media != null && !media.isRemote)
+                MiniIconButton(
+                  icon: Icons.video_library_outlined,
+                  tooltip: '加入剧集 / 剧集分组',
+                  onTap: () => showSeriesMembershipDialog(context, c, media),
+                ),
               if (!dialogMode)
                 LButton(
                   label: media == null ? '打开' : '换一个',
@@ -1556,12 +1580,17 @@ Future<void> _showStageContextMenu(
       ),
       item('bookmarks', Icons.bookmarks_outlined, '书签面板', hint: 'K'),
       item('subtitle', Icons.closed_caption_rounded, '字幕轨道与样式'),
-      item('loop_a', Icons.first_page_rounded, '设 A 点'),
-      item('loop_b', Icons.last_page_rounded, '设 B 点'),
+      if (c.current != null && !c.current!.isRemote) ...[
+        item('playlist_add', Icons.playlist_add_rounded, '加入视频列表…'),
+        item('series_group', Icons.video_library_outlined, '加入剧集 / 剧集分组…'),
+      ],
+      item('loop_set', Icons.repeat_rounded, '设置 A-B 点…'),
       if (c.loopAms != null)
         item('loop_clear', Icons.loop_rounded, '清除 A-B 循环'),
       item('tools', Icons.tune_rounded, '播放工具（片头片尾 / 字幕 / 睡眠）', hint: 'T'),
       item('info', Icons.info_outline_rounded, '视频信息'),
+      if (c.current?.isRemote == true)
+        item('download_remote', Icons.download_rounded, '下载当前视频'),
       if (c.currentSeries != null)
         item('series', Icons.video_library_outlined, '当前剧集列表', hint: 'L'),
       item('series_directory', Icons.video_library_outlined, '剧集目录'),
@@ -1593,10 +1622,8 @@ Future<void> _showStageContextMenu(
       await c.addBookmark();
     case 'bookmarks':
       if (context.mounted) await showBookmarksDialog(context, c);
-    case 'loop_a':
-      c.setLoopPointA();
-    case 'loop_b':
-      c.setLoopPointB();
+    case 'loop_set':
+      if (context.mounted) await showLoopRangeDialog(context, c);
     case 'loop_clear':
       c.clearLoop();
     case 'tools':
@@ -1607,8 +1634,25 @@ Future<void> _showStageContextMenu(
       if (context.mounted) await showSeriesDirectory(context, c);
     case 'subtitle':
       if (context.mounted) await showSubtitleDialog(context, c);
+    case 'playlist_add':
+      if (context.mounted && c.current != null) {
+        await showAddToListDialog(context, c, c.current!);
+      }
+    case 'series_group':
+      if (context.mounted && c.current != null) {
+        await showSeriesMembershipDialog(context, c, c.current!);
+      }
     case 'info':
       if (context.mounted) await showVideoInfoDialog(context, c);
+    case 'download_remote':
+      if (context.mounted && c.current != null) {
+        await showDownloadForUrlFlow(
+          context,
+          c,
+          url: c.currentRemoteSourceUrl ?? c.current!.path,
+          title: c.current!.title,
+        );
+      }
     case 'open_local':
       await c.openFilePicker();
     case 'minimal':
@@ -1680,6 +1724,14 @@ class _LoopStepBar extends StatelessWidget {
             style: const TextStyle(fontSize: 10.5, color: LColors.muted),
           ),
         ),
+        LButton(
+          label: '调整',
+          icon: Icons.tune_rounded,
+          height: 26,
+          kind: LButtonKind.quiet,
+          onTap: () => showLoopRangeDialog(context, c),
+        ),
+        const SizedBox(width: 2),
         LButton(
           label: '清除',
           height: 26,
@@ -1822,6 +1874,29 @@ class _PlayerSidePanel extends StatelessWidget {
                   color: const Color(0xCCFFFFFF),
                   onTap: () => showVideoInfoDialog(context, c),
                 ),
+                if (!media.isRemote)
+                  MiniIconButton(
+                    icon: Icons.playlist_add_rounded,
+                    tooltip: '加入视频列表',
+                    size: 30,
+                    iconSize: 17,
+                    color: const Color(0xCCFFFFFF),
+                    onTap: () => showAddToListDialog(context, c, media),
+                  ),
+                if (media.isRemote)
+                  MiniIconButton(
+                    icon: Icons.download_rounded,
+                    tooltip: '下载当前视频',
+                    size: 30,
+                    iconSize: 17,
+                    color: const Color(0xCCFFFFFF),
+                    onTap: () => showDownloadForUrlFlow(
+                      context,
+                      c,
+                      url: c.currentRemoteSourceUrl ?? media.path,
+                      title: media.title,
+                    ),
+                  ),
                 MiniIconButton(
                   icon: Icons.close_rounded,
                   tooltip: '收起侧栏',
@@ -1998,212 +2073,410 @@ class _SidePanelItem extends StatelessWidget {
 }
 
 /// Compact always-on-top window used by `LumareelController.miniMode`.
-class MiniPlayerPage extends StatelessWidget {
+class MiniPlayerPage extends StatefulWidget {
   const MiniPlayerPage({super.key, required this.controller});
 
   final LumareelController controller;
 
   @override
+  State<MiniPlayerPage> createState() => _MiniPlayerPageState();
+}
+
+class _MiniPlayerPageState extends State<MiniPlayerPage> {
+  bool _controlsVisible = true;
+  bool _hovering = false;
+  Timer? _hideTimer;
+  double? _dragValue;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleHide(const Duration(seconds: 3));
+  }
+
+  @override
+  void dispose() {
+    _hideTimer?.cancel();
+    super.dispose();
+  }
+
+  void _scheduleHide([Duration delay = const Duration(seconds: 2)]) {
+    _hideTimer?.cancel();
+    if (_hovering || _dragValue != null) return;
+    _hideTimer = Timer(delay, () {
+      if (!mounted || _hovering || _dragValue != null) return;
+      setState(() => _controlsVisible = false);
+    });
+  }
+
+  void _showControls() {
+    _hideTimer?.cancel();
+    if (!_controlsVisible) setState(() => _controlsVisible = true);
+  }
+
+  void _onEnter(PointerEnterEvent event) {
+    _hovering = true;
+    _hideTimer?.cancel();
+    _showControls();
+  }
+
+  void _onExit(PointerExitEvent event) {
+    _hovering = false;
+    _scheduleHide();
+  }
+
+  SliderThemeData _progressTheme(BuildContext context) {
+    return SliderTheme.of(context).copyWith(
+      trackHeight: 2.5,
+      activeTrackColor: LColors.accent,
+      inactiveTrackColor: const Color(0x33FFFFFF),
+      thumbColor: LColors.accent,
+      overlayColor: LColors.accent.withValues(alpha: 0.16),
+      thumbShape: const RoundSliderThumbShape(
+        enabledThumbRadius: 4.5,
+        elevation: 0,
+        pressedElevation: 0,
+      ),
+      overlayShape: const RoundSliderOverlayShape(overlayRadius: 11),
+      trackShape: const RoundedRectSliderTrackShape(),
+      showValueIndicator: ShowValueIndicator.never,
+    );
+  }
+
+  SliderThemeData _volumeTheme(BuildContext context) {
+    return SliderTheme.of(context).copyWith(
+      trackHeight: 2.5,
+      activeTrackColor: const Color(0xBFFFFFFF),
+      inactiveTrackColor: const Color(0x33FFFFFF),
+      thumbColor: const Color(0xE6FFFFFF),
+      overlayColor: Colors.white24,
+      thumbShape: const RoundSliderThumbShape(
+        enabledThumbRadius: 3.5,
+        elevation: 0,
+        pressedElevation: 0,
+      ),
+      overlayShape: const RoundSliderOverlayShape(overlayRadius: 8),
+      trackShape: const RoundedRectSliderTrackShape(),
+      showValueIndicator: ShowValueIndicator.never,
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final c = controller;
+    final c = widget.controller;
     final media = c.current;
     final cue = c.activeCue;
-    return ColoredBox(
-      color: Colors.black,
-      child: Stack(
-        fit: StackFit.expand,
+    final totalMs = c.duration.inMilliseconds;
+    final shownPosition = _dragValue != null && totalMs > 0
+        ? Duration(milliseconds: (totalMs * _dragValue!).round())
+        : c.position;
+    final progress = totalMs > 0
+        ? (_dragValue ?? c.progress).clamp(0.0, 1.0).toDouble()
+        : 0.0;
+
+    final topBar = Container(
+      height: 34,
+      padding: const EdgeInsets.only(left: 10, right: 3),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xCC000000), Color(0x00000000)],
+        ),
+      ),
+      child: Row(
         children: [
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: media == null ? c.openFilePicker : c.togglePlay,
-            onDoubleTap: () => c.setMiniMode(false),
-            onLongPressStart: (_) => unawaited(c.startSpeedHold()),
-            onLongPressEnd: (_) => unawaited(c.endSpeedHold()),
-            onLongPressCancel: () => unawaited(c.endSpeedHold()),
-            child: MouseRegion(
-              cursor: SystemMouseCursors.click,
-              child: media != null
-                  ? _VideoHost(controller: c)
-                  : const ColoredBox(
-                      color: Color(0xFF0D0E11),
-                      child: Center(
-                        child: Icon(
-                          Icons.movie_outlined,
-                          size: 42,
-                          color: LColors.muted2,
+          Expanded(
+            child: WindowDragRegion(
+              controller: c,
+              onDoubleTap: () => c.setMiniMode(false),
+              child: Container(
+                height: 34,
+                alignment: Alignment.centerLeft,
+                child: const Row(
+                  children: [
+                    LumareelMark(size: 18, radius: 5),
+                    SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Lumareel · 迷你小窗',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xD9FFFFFF),
                         ),
                       ),
                     ),
-            ),
-          ),
-          if (media != null && c.holdingSpeed)
-            const Positioned(
-              top: 42,
-              left: 0,
-              right: 0,
-              child: Center(
-                child: _GlassChip(
-                  label: '2.0× 快进中',
-                  accent: LColors.accent,
-                  dot: true,
+                  ],
                 ),
-              ),
-            ),
-          if (media != null && cue != null)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: Align(
-                  alignment: Alignment.bottomCenter,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 0, 14, 48),
-                    child: _SubtitleOverlay(
-                      cue: cue,
-                      fontSize: c.subtitleFontSize.clamp(12.0, 20.0),
-                      outline: c.subtitleOutline,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: Container(
-              height: 34,
-              padding: const EdgeInsets.only(left: 10, right: 3),
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0xCC000000), Color(0x00000000)],
-                ),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: WindowDragRegion(
-                      controller: c,
-                      onDoubleTap: () => c.setMiniMode(false),
-                      child: Container(
-                        height: 34,
-                        alignment: Alignment.centerLeft,
-                        child: const Row(
-                          children: [
-                            LumareelMark(size: 18, radius: 5),
-                            SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                'Lumareel · 迷你小窗',
-                                style: TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: Color(0xD9FFFFFF),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  MiniIconButton(
-                    icon: Icons.open_in_full_rounded,
-                    tooltip: '恢复主窗口 · Esc',
-                    onTap: () => c.setMiniMode(false),
-                    size: 26,
-                    iconSize: 14,
-                    color: const Color(0xD9FFFFFF),
-                  ),
-                ],
               ),
             ),
           ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(10, 22, 8, 7),
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0x00000000), Color(0xCC000000)],
-                ),
-              ),
-              child: Row(
-                children: [
-                  MiniIconButton(
-                    icon: Icons.replay_10_rounded,
-                    tooltip: '后退 10 秒',
-                    onTap: () => c.seekBy(-10),
-                    size: 30,
-                    iconSize: 17,
-                    color: const Color(0xE6FFFFFF),
-                  ),
-                  const SizedBox(width: 2),
-                  Material(
-                    color: LColors.accent,
-                    shape: const CircleBorder(),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      mouseCursor: SystemMouseCursors.click,
-                      onTap: c.togglePlay,
-                      child: SizedBox(
-                        width: 36,
-                        height: 36,
-                        child: Icon(
-                          c.playing
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
-                          size: 21,
-                          color: LColors.onAccent,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 2),
-                  MiniIconButton(
-                    icon: Icons.forward_10_rounded,
-                    tooltip: '前进 10 秒',
-                    onTap: () => c.seekBy(10),
-                    size: 30,
-                    iconSize: 17,
-                    color: const Color(0xE6FFFFFF),
-                  ),
-                  const SizedBox(width: 7),
-                  Expanded(
-                    child: Text(
-                      media == null
-                          ? '未在播放'
-                          : '${formatClock(c.position)} / ${formatClock(c.duration)}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 10.5,
-                        color: Color(0xD9FFFFFF),
-                        fontFeatures: [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ),
-                  MiniIconButton(
-                    icon: c.subtitlesEnabled
-                        ? Icons.closed_caption_rounded
-                        : Icons.closed_caption_off_rounded,
-                    tooltip: '显示 / 隐藏字幕',
-                    onTap: c.toggleSubtitles,
-                    size: 28,
-                    iconSize: 16,
-                    color: c.subtitlesEnabled
-                        ? LColors.accent
-                        : const Color(0x99FFFFFF),
-                  ),
-                ],
-              ),
-            ),
+          MiniIconButton(
+            icon: Icons.open_in_full_rounded,
+            tooltip: '恢复主窗口 · Esc',
+            onTap: () => c.setMiniMode(false),
+            size: 26,
+            iconSize: 14,
+            color: const Color(0xD9FFFFFF),
           ),
         ],
+      ),
+    );
+
+    final bottomBar = Container(
+      padding: const EdgeInsets.fromLTRB(10, 30, 10, 8),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0x00000000), Color(0xD9090B0F)],
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              SizedBox(
+                width: 36,
+                child: Text(
+                  _clockLabel(shownPosition.inMilliseconds),
+                  style: const TextStyle(
+                    fontSize: 10,
+                  color: Color(0xD9FFFFFF),
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              Expanded(
+                child: SliderTheme(
+                  data: _progressTheme(context),
+                  child: Slider(
+                    value: progress,
+                    onChanged: totalMs > 0
+                        ? (value) {
+                            _hideTimer?.cancel();
+                            setState(() => _dragValue = value);
+                          }
+                        : null,
+                    onChangeStart: totalMs > 0
+                        ? (_) => _hideTimer?.cancel()
+                        : null,
+                    onChangeEnd: totalMs > 0
+                        ? (value) {
+                            setState(() => _dragValue = null);
+                            unawaited(c.seekToFraction(value));
+                            if (!_hovering) _scheduleHide();
+                          }
+                        : null,
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 36,
+                child: Text(
+                  _clockLabel(totalMs),
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(
+                    fontSize: 10,
+                    color: Color(0x99FFFFFF),
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Row(
+            children: [
+              MiniIconButton(
+                icon: Icons.replay_10_rounded,
+                tooltip: '后退 10 秒',
+                onTap: () => c.seekBy(-10),
+                size: 30,
+                iconSize: 17,
+                color: const Color(0xE6FFFFFF),
+              ),
+              const SizedBox(width: 2),
+              Material(
+                color: LColors.accent,
+                shape: const CircleBorder(),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  mouseCursor: SystemMouseCursors.click,
+                  onTap: c.togglePlay,
+                  child: SizedBox(
+                    width: 34,
+                    height: 34,
+                    child: Icon(
+                      c.playing
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded,
+                      size: 20,
+                      color: LColors.onAccent,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 2),
+              MiniIconButton(
+                icon: Icons.forward_10_rounded,
+                tooltip: '前进 10 秒',
+                onTap: () => c.seekBy(10),
+                size: 30,
+                iconSize: 17,
+                color: const Color(0xE6FFFFFF),
+              ),
+              const SizedBox(width: 4),
+              MiniIconButton(
+                icon: c.volumeMuted || c.volume <= 0.001
+                    ? Icons.volume_off_rounded
+                    : Icons.volume_up_rounded,
+                tooltip: c.volumeMuted ? '恢复音量' : '静音',
+                onTap: c.toggleMute,
+                size: 28,
+                iconSize: 16,
+                color: c.volumeMuted
+                    ? LColors.accent
+                    : const Color(0xE6FFFFFF),
+              ),
+              SizedBox(
+                width: 56,
+                child: SliderTheme(
+                  data: _volumeTheme(context),
+                  child: Slider(
+                    value: c.volume.clamp(0.0, 1.0),
+                    onChanged: c.setVolume,
+                  ),
+                ),
+              ),
+              const Spacer(),
+              MiniIconButton(
+                icon: c.subtitlesEnabled
+                    ? Icons.closed_caption_rounded
+                    : Icons.closed_caption_off_rounded,
+                tooltip: '显示 / 隐藏字幕',
+                onTap: c.toggleSubtitles,
+                size: 28,
+                iconSize: 16,
+                color: c.subtitlesEnabled
+                    ? LColors.accent
+                    : const Color(0x99FFFFFF),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    return MouseRegion(
+      onEnter: _onEnter,
+      onExit: _onExit,
+      onHover: (_) => _showControls(),
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerSignal: (event) {
+          if (event is PointerScrollEvent && event.scrollDelta.dy != 0) {
+            _showControls();
+            unawaited(c.adjustVolumeByScroll(event.scrollDelta.dy));
+          }
+        },
+        onPointerDown: (_) => _showControls(),
+        onPointerMove: (_) => _showControls(),
+        child: ColoredBox(
+          color: Colors.black,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: media == null ? c.openFilePicker : c.togglePlay,
+                onDoubleTap: () => c.setMiniMode(false),
+                onLongPressStart: (_) => unawaited(c.startSpeedHold()),
+                onLongPressEnd: (_) => unawaited(c.endSpeedHold()),
+                onLongPressCancel: () => unawaited(c.endSpeedHold()),
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: media != null
+                      ? _VideoHost(controller: c)
+                      : const ColoredBox(
+                          color: Color(0xFF0D0E11),
+                          child: Center(
+                            child: Icon(
+                              Icons.movie_outlined,
+                              size: 42,
+                              color: LColors.muted2,
+                            ),
+                          ),
+                        ),
+                ),
+              ),
+              if (media != null && c.holdingSpeed)
+                const Positioned(
+                  top: 42,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: _GlassChip(
+                      label: '2.0× 快进中',
+                      accent: LColors.accent,
+                      dot: true,
+                    ),
+                  ),
+                ),
+              if (media != null && cue != null)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: Align(
+                      alignment: Alignment.bottomCenter,
+                      child: AnimatedPadding(
+                        duration: const Duration(milliseconds: 180),
+                        curve: Curves.easeOutCubic,
+                        padding: EdgeInsets.fromLTRB(
+                          14,
+                          0,
+                          14,
+                          _controlsVisible ? 108 : 16,
+                        ),
+                        child: _SubtitleOverlay(
+                          cue: cue,
+                          fontSize: c.subtitleFontSize.clamp(12.0, 20.0),
+                          outline: c.subtitleOutline,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: IgnorePointer(
+                  ignoring: !_controlsVisible,
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 180),
+                    opacity: _controlsVisible ? 1 : 0,
+                    child: topBar,
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: IgnorePointer(
+                  ignoring: !_controlsVisible,
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 180),
+                    opacity: _controlsVisible ? 1 : 0,
+                    child: bottomBar,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

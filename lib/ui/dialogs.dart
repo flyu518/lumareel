@@ -747,6 +747,473 @@ class _SeriesDirectoryEpisode extends StatelessWidget {
   }
 }
 
+/// Manually groups a local video into an existing or new series (or removes it
+/// from its series). Allows videos from different folders and arbitrary
+/// filenames to become episodes of the same series.
+Future<void> showSeriesMembershipDialog(
+  BuildContext context,
+  LumareelController controller,
+  MediaItem media,
+) async {
+  if (media.isRemote) {
+    controller.showNotice('在线播放的临时视频请先下载，再加入剧集');
+    return;
+  }
+  await showDialog<void>(
+    context: context,
+    builder: (dialogContext) => Dialog(
+      backgroundColor: LColors.panel,
+      insetPadding: const EdgeInsets.all(24),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: LColors.line),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 540),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+          child: _SeriesMembershipForm(
+            controller: controller,
+            media: media,
+            onClose: () => Navigator.of(dialogContext).pop(),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _SeriesMembershipForm extends StatefulWidget {
+  const _SeriesMembershipForm({
+    required this.controller,
+    required this.media,
+    required this.onClose,
+  });
+
+  final LumareelController controller;
+  final MediaItem media;
+  final VoidCallback onClose;
+
+  @override
+  State<_SeriesMembershipForm> createState() => _SeriesMembershipFormState();
+}
+
+class _SeriesMembershipFormState extends State<_SeriesMembershipForm> {
+  late final TextEditingController _titleController;
+  late final TextEditingController _episodeController;
+  String? _selectedSeriesId;
+  bool _createNew = false;
+  bool _noSeries = false;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final media = widget.media;
+    final seriesList = widget.controller.allSeries;
+    Series? current;
+    for (final series in seriesList) {
+      if (series.id == media.seriesId) {
+        current = series;
+        break;
+      }
+    }
+    if (current != null) {
+      _selectedSeriesId = current.id;
+      _createNew = false;
+      _titleController = TextEditingController(text: current.title);
+      _episodeController = TextEditingController(
+        text: '${media.episodeNumber ?? _nextEpisode(current)}',
+      );
+      return;
+    }
+    if (seriesList.isNotEmpty) {
+      _selectedSeriesId = seriesList.first.id;
+      _createNew = false;
+      _titleController = TextEditingController(text: media.title);
+      _episodeController = TextEditingController(
+        text: '${_nextEpisode(seriesList.first)}',
+      );
+      return;
+    }
+    _createNew = true;
+    _selectedSeriesId = null;
+    _titleController = TextEditingController(text: media.title);
+    _episodeController = TextEditingController(text: '1');
+  }
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _episodeController.dispose();
+    super.dispose();
+  }
+
+  int _nextEpisode(Series series) {
+    var maxEpisode = 0;
+    for (final episode in series.episodes) {
+      final number = episode.episodeNumber ?? 0;
+      if (number > maxEpisode) maxEpisode = number;
+    }
+    return maxEpisode + 1;
+  }
+
+  void _selectExisting(Series series) {
+    setState(() {
+      _selectedSeriesId = series.id;
+      _createNew = false;
+      _noSeries = false;
+      _error = null;
+      _titleController.text = series.title;
+      _episodeController.text = '${_nextEpisode(series)}';
+    });
+  }
+
+  void _selectNew() {
+    setState(() {
+      _selectedSeriesId = null;
+      _createNew = true;
+      _noSeries = false;
+      _error = null;
+      if (_titleController.text.trim().isEmpty ||
+          _titleController.text.trim() == widget.media.title) {
+        _titleController.text = widget.media.title;
+      }
+      _episodeController.text = '1';
+    });
+  }
+
+  void _selectNone() {
+    setState(() {
+      _selectedSeriesId = null;
+      _createNew = false;
+      _noSeries = true;
+      _error = null;
+    });
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    final c = widget.controller;
+    final media = widget.media;
+    try {
+      if (_noSeries) {
+        setState(() => _saving = true);
+        await c.assignMediaToSeries(media, seriesId: null);
+        if (mounted) widget.onClose();
+        return;
+      }
+      final episode = int.tryParse(_episodeController.text.trim()) ?? 1;
+      if (episode < 1) {
+        setState(() => _error = '集数需要是大于 0 的数字');
+        return;
+      }
+      if (_createNew) {
+        final title = _titleController.text.trim();
+        if (title.isEmpty) {
+          setState(() => _error = '请输入剧集名称');
+          return;
+        }
+        setState(() {
+          _saving = true;
+          _error = null;
+        });
+        await c.assignMediaToSeries(
+          media,
+          seriesId: 'series-${DateTime.now().microsecondsSinceEpoch}',
+          seriesTitle: title,
+          episodeNumber: episode,
+        );
+        if (mounted) widget.onClose();
+        return;
+      }
+      final id = _selectedSeriesId;
+      if (id == null) {
+        setState(() => _error = '请选择一个剧集，或新建剧集');
+        return;
+      }
+      String? title;
+      for (final series in c.allSeries) {
+        if (series.id == id) {
+          title = series.title;
+          break;
+        }
+      }
+      setState(() {
+        _saving = true;
+        _error = null;
+      });
+      await c.assignMediaToSeries(
+        media,
+        seriesId: id,
+        seriesTitle: title,
+        episodeNumber: episode,
+      );
+      if (mounted) widget.onClose();
+    } catch (exception) {
+      debugPrint('assign series failed: $exception');
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = '保存失败：$exception';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    final media = widget.media;
+    final seriesList = c.allSeries;
+    final inSeries = media.seriesId != null;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    '剧集分组',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.4,
+                      color: LColors.accent,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  const Text(
+                    '加入剧集',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    '把来自不同位置、不同文件名的视频手动归到同一部剧集；播放页右侧选集栏会按集数排列。',
+                    style: TextStyle(fontSize: 12, color: LColors.muted, height: 1.5),
+                  ),
+                ],
+              ),
+            ),
+            MiniIconButton(
+              icon: Icons.close_rounded,
+              tooltip: '关闭',
+              onTap: widget.onClose,
+              size: 28,
+              iconSize: 17,
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+          decoration: BoxDecoration(
+            color: LColors.panelSoft,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: LColors.line),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                media.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                media.fileName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 11, color: LColors.muted2),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 190),
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final series in seriesList)
+                  _SeriesChoiceRow(
+                    selected:
+                        !_createNew && !_noSeries && _selectedSeriesId == series.id,
+                    icon: Icons.video_library_outlined,
+                    title: series.title,
+                    subtitle: '共 ${series.episodeCount} 集 · 已看 ${series.watchedCount} 集',
+                    onTap: () => _selectExisting(series),
+                  ),
+                _SeriesChoiceRow(
+                  selected: _createNew && !_noSeries,
+                  icon: Icons.add_rounded,
+                  title: '新建剧集',
+                  subtitle: '用一个新的剧集名称归组这些视频',
+                  onTap: _selectNew,
+                ),
+                if (_createNew && !_noSeries)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(28, 4, 0, 6),
+                    child: TextField(
+                      controller: _titleController,
+                      style: const TextStyle(fontSize: 13),
+                      decoration: lInputDecoration('例如：我的收藏剧集', label: '剧集名称'),
+                    ),
+                  ),
+                if (inSeries)
+                  _SeriesChoiceRow(
+                    selected: _noSeries,
+                    icon: Icons.link_off_rounded,
+                    title: '不加入剧集',
+                    subtitle: '将当前视频从所在剧集中移除',
+                    onTap: _selectNone,
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            const Text(
+              '集数顺序',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
+            ),
+            const SizedBox(width: 10),
+            SizedBox(
+              width: 110,
+              child: TextField(
+                controller: _episodeController,
+                enabled: !_noSeries,
+                keyboardType: TextInputType.number,
+                style: const TextStyle(fontSize: 13),
+                decoration: lInputDecoration('1', label: '第几集'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Expanded(
+              child: Text(
+                '手动指定顺序，避免文件名不同导致排序混乱。',
+                style: TextStyle(fontSize: 11, color: LColors.muted2, height: 1.4),
+              ),
+            ),
+          ],
+        ),
+        if (_error != null) ...[
+          const SizedBox(height: 8),
+          Text(_error!, style: const TextStyle(fontSize: 12, color: LColors.danger)),
+        ],
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            LButton(label: '取消', onTap: widget.onClose),
+            const Spacer(),
+            LButton(
+              label: _saving ? '保存中…' : '保存',
+              icon: Icons.check_rounded,
+              kind: LButtonKind.primary,
+              onTap: _saving ? null : _save,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _SeriesChoiceRow extends StatelessWidget {
+  const _SeriesChoiceRow({
+    required this.selected,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final bool selected;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 3),
+      child: Material(
+        color: selected ? LColors.accent.withValues(alpha: 0.08) : LColors.panelSoft,
+        borderRadius: BorderRadius.circular(9),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          mouseCursor: SystemMouseCursors.click,
+          onTap: onTap,
+          hoverColor: const Color(0x0FFFFFFF),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(
+                color: selected
+                    ? LColors.accent.withValues(alpha: 0.28)
+                    : LColors.line,
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  selected
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_unchecked_rounded,
+                  size: 17,
+                  color: selected ? LColors.accent : LColors.muted2,
+                ),
+                const SizedBox(width: 8),
+                Icon(icon, size: 16, color: selected ? LColors.accent : LColors.muted),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        subtitle,
+                        style: const TextStyle(fontSize: 11, color: LColors.muted2),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Video list details
 // ---------------------------------------------------------------------------

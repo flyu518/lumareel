@@ -6,6 +6,7 @@ import '../app_controller.dart';
 import '../models/media_item.dart';
 import '../services/library_filter.dart';
 import '../theme.dart';
+import 'dialogs.dart';
 import 'widgets.dart';
 
 class LibraryPage extends StatefulWidget {
@@ -503,27 +504,36 @@ class _LibraryCardState extends State<_LibraryCard> {
                               child: AnimatedOpacity(
                                 opacity: _hovered ? 1 : 0,
                                 duration: const Duration(milliseconds: 150),
-                                child: Tooltip(
-                                  message: '从媒体库移除（不删除本地文件）',
-                                  child: Material(
-                                    color: const Color(0x8A0A0C10),
-                                    shape: const CircleBorder(),
-                                    clipBehavior: Clip.antiAlias,
-                                    child: InkWell(
-                                      mouseCursor: SystemMouseCursors.click,
-                                      onTap: () =>
-                                          controller.removeFromLibrary(item),
-                                      child: const SizedBox(
-                                        width: 28,
-                                        height: 28,
-                                        child: Icon(
-                                          Icons.close_rounded,
-                                          size: 15,
-                                          color: Color(0xCCFFFFFF),
-                                        ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _CardActionButton(
+                                      icon: Icons.playlist_add_rounded,
+                                      tooltip: '加入视频列表',
+                                      onTap: () => showAddToListDialog(
+                                        context,
+                                        controller,
+                                        item,
                                       ),
                                     ),
-                                  ),
+                                    const SizedBox(width: 4),
+                                    _CardActionButton(
+                                      icon: Icons.video_library_outlined,
+                                      tooltip: '加入剧集 / 剧集分组',
+                                      onTap: () => showSeriesMembershipDialog(
+                                        context,
+                                        controller,
+                                        item,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    _CardActionButton(
+                                      icon: Icons.close_rounded,
+                                      tooltip: '从媒体库移除（不删除本地文件）',
+                                      onTap: () =>
+                                          controller.removeFromLibrary(item),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
@@ -652,6 +662,39 @@ class _LibraryCardState extends State<_LibraryCard> {
     final s = total % 60;
     String two(int n) => n.toString().padLeft(2, '0');
     return h > 0 ? '${two(h)}:${two(m)}:${two(s)}' : '${two(m)}:${two(s)}';
+  }
+}
+
+class _CardActionButton extends StatelessWidget {
+  const _CardActionButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: const Color(0x8A0A0C10),
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          mouseCursor: SystemMouseCursors.click,
+          onTap: onTap,
+          child: SizedBox(
+            width: 28,
+            height: 28,
+            child: Icon(icon, size: 15, color: const Color(0xCCFFFFFF)),
+          ),
+        ),
+      ),
+    );
   }
 }
 

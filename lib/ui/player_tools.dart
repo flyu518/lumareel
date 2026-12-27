@@ -9,6 +9,7 @@ import '../services/sleep_timer.dart';
 import '../services/subtitle_timing.dart';
 import '../theme.dart';
 import 'bookmarks_dialog.dart';
+import 'loop_range_dialog.dart';
 import 'widgets.dart';
 
 String _fmtMs(int ms) {
@@ -926,6 +927,16 @@ Future<void> showPlayerToolsDialog(
                             ),
                           ),
                           const Spacer(),
+                          LButton(
+                            label: '拖动设置',
+                            icon: Icons.tune_rounded,
+                            height: 30,
+                            onTap: () async {
+                              await showLoopRangeDialog(context, controller);
+                              if (context.mounted) setState(() {});
+                            },
+                          ),
+                          const SizedBox(width: 5),
                           LButton(
                             label: '设 A 点',
                             height: 30,

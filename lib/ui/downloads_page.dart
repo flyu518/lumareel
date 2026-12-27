@@ -363,7 +363,11 @@ class _DownloadChoice {
   final bool online;
 }
 
-Future<_DownloadChoice?> _showDownloadFormatDialog(BuildContext context, ResolvedInfo info) async {
+Future<_DownloadChoice?> _showDownloadFormatDialog(
+  BuildContext context,
+  ResolvedInfo info, {
+  bool allowOnline = true,
+}) async {
   var selected = 0;
   final duration = info.durationMs;
   return showDialog<_DownloadChoice>(
@@ -446,18 +450,25 @@ Future<_DownloadChoice?> _showDownloadFormatDialog(BuildContext context, Resolve
                       ),
                     ),
                     const SizedBox(height: 10),
-                    const Text('「在线播放」会自动选择单文件直链；需要合并音视频的最佳画质请加入下载队列。下载完成后自动加入媒体库并保存到「下载 / Lumareel」。', style: TextStyle(fontSize: 11.5, color: LColors.muted2, height: 1.5)),
+                    Text(
+                      allowOnline
+                          ? '「在线播放」会自动选择单文件直链；需要合并音视频的最佳画质请加入下载队列。下载完成后自动加入媒体库并保存到「下载 / Lumareel」。'
+                          : '选择格式后加入下载队列；下载完成后自动加入媒体库并保存到「下载 / Lumareel」。',
+                      style: const TextStyle(fontSize: 11.5, color: LColors.muted2, height: 1.5),
+                    ),
                     const SizedBox(height: 12),
                     Row(
                       children: [
                         LButton(label: '取消', onTap: () => Navigator.of(dialogContext).pop()),
                         const Spacer(),
-                        LButton(
-                          label: '在线播放',
-                          icon: Icons.play_arrow_rounded,
-                          onTap: () => Navigator.of(dialogContext).pop(_DownloadChoice(option: info.formats[selected], online: true)),
-                        ),
-                        const SizedBox(width: 8),
+                        if (allowOnline) ...[
+                          LButton(
+                            label: '在线播放',
+                            icon: Icons.play_arrow_rounded,
+                            onTap: () => Navigator.of(dialogContext).pop(_DownloadChoice(option: info.formats[selected], online: true)),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
                         LButton(
                           label: '加入下载队列',
                           icon: Icons.download_rounded,
@@ -475,6 +486,49 @@ Future<_DownloadChoice?> _showDownloadFormatDialog(BuildContext context, Resolve
       );
     },
   );
+}
+
+/// Resolves a URL and lets the user pick a format for downloading. Used by the
+/// player's "下载当前视频" action for transient online playback so the link does
+/// not have to be copied into the downloads page again.
+Future<void> showDownloadForUrlFlow(
+  BuildContext context,
+  LumareelController controller, {
+  required String url,
+  required String title,
+}) async {
+  final raw = url.trim();
+  if (raw.isEmpty) return;
+  controller.showNotice('正在解析下载地址：$title');
+  try {
+    final info = await YtDlpService.resolve(raw);
+    if (!context.mounted) return;
+    if (info.isPlaylist) {
+      final entries = await showPlaylistDownloadDialog(context, info);
+      if (entries == null || entries.isEmpty) return;
+      final hasFfmpeg = await YtDlpService.ffmpegPath() != null;
+      final selector = hasFfmpeg ? 'bestvideo*+bestaudio/best' : 'best[ext=mp4]/best';
+      for (final entry in entries) {
+        await controller.enqueueDownload(
+          url: entry.url,
+          title: entry.title,
+          formatSelector: selector,
+          formatLabel: hasFfmpeg ? '列表所选 · 自动合并音视频' : '列表所选 · 单文件',
+        );
+      }
+      return;
+    }
+    final choice = await _showDownloadFormatDialog(context, info, allowOnline: false);
+    if (choice == null) return;
+    await controller.enqueueDownload(
+      url: raw,
+      title: info.title,
+      formatSelector: choice.option.selector,
+      formatLabel: choice.option.label,
+    );
+  } catch (exception) {
+    controller.showNotice('下载解析失败：${exception.toString().replaceFirst('YtDlpException: ', '')}');
+  }
 }
 
 Future<List<PlaylistEntry>?> showPlaylistDownloadDialog(BuildContext context, ResolvedInfo info) async {
