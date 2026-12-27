@@ -139,6 +139,9 @@ class LumareelDatabase {
         original_path TEXT,
         translated_path TEXT,
         dual_path TEXT,
+        asr_model TEXT,
+        translator_model TEXT,
+        optimization_profile TEXT,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       );
@@ -185,7 +188,10 @@ class LumareelDatabase {
     'outro_duration_ms',
     'INTEGER NOT NULL DEFAULT 0',
   );
-  db.execute('PRAGMA user_version = 11;');
+  _ensureColumn('subtitle_tasks', 'asr_model', 'TEXT');
+  _ensureColumn('subtitle_tasks', 'translator_model', 'TEXT');
+  _ensureColumn('subtitle_tasks', 'optimization_profile', 'TEXT');
+  db.execute('PRAGMA user_version = 12;');
   }
 
   void _ensureColumn(String table, String column, String definition) {
@@ -609,6 +615,9 @@ class LumareelDatabase {
             'original_path': row['original_path'],
             'translated_path': row['translated_path'],
             'dual_path': row['dual_path'],
+            'asr_model': row['asr_model'],
+            'translator_model': row['translator_model'],
+            'optimization_profile': row['optimization_profile'],
             'created_at': row['created_at'],
             'updated_at': row['updated_at'],
           }),
@@ -620,8 +629,8 @@ class LumareelDatabase {
     final data = task.toMap();
     _database.execute(
       '''
-      INSERT INTO subtitle_tasks (id, media_path, title, target_language, use_translation, stage, progress, error, original_path, translated_path, dual_path, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO subtitle_tasks (id, media_path, title, target_language, use_translation, stage, progress, error, original_path, translated_path, dual_path, asr_model, translator_model, optimization_profile, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         stage = excluded.stage,
         progress = excluded.progress,
@@ -629,6 +638,9 @@ class LumareelDatabase {
         original_path = excluded.original_path,
         translated_path = excluded.translated_path,
         dual_path = excluded.dual_path,
+        asr_model = excluded.asr_model,
+        translator_model = excluded.translator_model,
+        optimization_profile = excluded.optimization_profile,
         updated_at = excluded.updated_at;
     ''',
       [
@@ -643,6 +655,9 @@ class LumareelDatabase {
         data['original_path'],
         data['translated_path'],
         data['dual_path'],
+        data['asr_model'],
+        data['translator_model'],
+        data['optimization_profile'],
         data['created_at'],
         data['updated_at'],
       ],

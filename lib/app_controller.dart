@@ -5151,6 +5151,12 @@ final args = <String>[
     }
   }
 
+  Future<void> deleteSubtitleProfile(String id) async {
+    await removeSubtitleProfile(id);
+    await reloadSubtitleProfiles(announce: false);
+    _setNotice('已删除字幕优化配置：$id');
+  }
+
   Future<void> startSubtitleJob({
     required MediaItem media,
     required String targetLanguage,
@@ -5161,12 +5167,18 @@ final args = <String>[
       requested,
       cloudReady: translationReady,
     );
+    final needsTranslation = subtitleNeedsTranslation(effective);
+    final whisper = await WhisperCppAsrProvider.discover();
+    final profile = subtitleProfileForPath(media.path);
     final task = SubtitleTask(
       id: 'st-$now-${_subtitleIdSeq++}',
       mediaPath: media.path,
       title: media.title,
       targetLanguage: effective,
-      useTranslation: subtitleNeedsTranslation(effective),
+      useTranslation: needsTranslation,
+      asrModel: _asrModelLabel(whisper),
+      translatorModel: _plannedTranslatorLabel(needsTranslation),
+      optimizationProfile: profile.name,
       createdAt: now,
       updatedAt: now,
     );
@@ -5178,6 +5190,27 @@ final args = <String>[
           : '已加入字幕任务：${task.title}',
     );
     unawaited(_scheduleSubtitleJobs());
+  }
+
+  String _asrModelLabel(WhisperCppAsrProvider? whisper) => whisper == null
+      ? '本地 Whisper（未检测到）'
+      : '本地 Whisper · ${p.basename(whisper.modelPath)}';
+
+  String _cloudTranslatorLabel() {
+    final model = cloudModel.trim().isEmpty ? '未配置模型' : cloudModel.trim();
+    final host = Uri.tryParse(cloudBaseUrl)?.host;
+    return host == null || host.isEmpty
+        ? '云端 · $model'
+        : '云端 · $model（$host）';
+  }
+
+  String _plannedTranslatorLabel(bool needsTranslation) {
+    if (!needsTranslation) return '仅识别原文';
+    if (localTranslationEnabled) {
+      final model = localTranslationAssets?.modelLabel;
+      return model == null || model.isEmpty ? '本地 · 未找到模型' : '本地 · $model';
+    }
+    return _cloudTranslatorLabel();
   }
 
   Future<void> _scheduleSubtitleJobs() async {
@@ -5271,6 +5304,8 @@ final args = <String>[
   /// task can start extracting / transcribing while translation is in flight.
   Future<void> _runSubtitleRecognition(SubtitleTask task) async {
     try {
+      final taskProfile = subtitleProfileForPath(task.mediaPath);
+      task.optimizationProfile = taskProfile.name;
       SubtitleRecognitionResult? recognized = _recognizedSubtasks[task.id];
       if (recognized != null && !await File(recognized.originalPath).exists()) {
         _recognizedSubtasks.remove(task.id);
@@ -5281,7 +5316,7 @@ final args = <String>[
         if (previousOriginal.isNotEmpty) {
           recognized = await loadRecognizedSubtitle(
             previousOriginal,
-            profile: subtitleProfileForPath(task.mediaPath),
+            profile: taskProfile,
           );
           if (recognized != null) _recognizedSubtasks[task.id] = recognized;
         }
@@ -5313,10 +5348,11 @@ final args = <String>[
             '未检测到 whisper.cpp 或模型。请把 whisper-cli.exe 与 ggml-*.bin 放到应用数据目录的 tools 文件夹。',
           );
         }
+        task.asrModel = _asrModelLabel(whisper);
         final pipeline = SubtitlePipeline(
           ffmpegPath: ffmpeg,
           asr: whisper,
-          profile: subtitleProfileForPath(task.mediaPath),
+          profile: taskProfile,
         );
         recognized = await pipeline.recognize(
           task.mediaPath,
@@ -5333,11 +5369,13 @@ final args = <String>[
       }
 
       task.originalPath = recognized.originalPath;
+      task.asrModel ??= '本地 Whisper（复用已识别原文）';
       task.updatedAt = DateTime.now().millisecondsSinceEpoch;
       if (task.useTranslation && translationReady) {
         task.stage = SubtitleStage.waitingTranslation;
         task.progress = 0.66;
         task.error = null;
+        task.translatorModel = _plannedTranslatorLabel(true);
         _db.upsertSubtitleTask(task);
         _notify();
       } else {
@@ -5345,6 +5383,7 @@ final args = <String>[
         // not sit behind another task's translation.
         task.stage = SubtitleStage.exporting;
         task.progress = 0.9;
+        task.translatorModel = '仅识别原文';
         _db.upsertSubtitleTask(task);
         _notify();
         await _completeSubtitleTask(
@@ -5369,13 +5408,15 @@ final args = <String>[
   /// on the next queued video.
   Future<void> _runSubtitleTranslation(SubtitleTask task) async {
     try {
+      final taskProfile = subtitleProfileForPath(task.mediaPath);
+      task.optimizationProfile = taskProfile.name;
       var recognized = _recognizedSubtasks[task.id];
       if (recognized == null) {
         final original = (task.originalPath ?? '').trim();
         if (original.isNotEmpty) {
           recognized = await loadRecognizedSubtitle(
             original,
-            profile: subtitleProfileForPath(task.mediaPath),
+            profile: taskProfile,
           );
           if (recognized != null) _recognizedSubtasks[task.id] = recognized;
         }
@@ -5401,12 +5442,19 @@ final args = <String>[
       }
 
       TranslationProvider translator;
+      String translatorLabel;
       if (!task.useTranslation) {
         translator = NoTranslationProvider();
+        translatorLabel = '仅识别原文';
       } else if (localTranslationEnabled) {
         translator = await _ensureLocalTranslator();
+        final model = localTranslationAssets?.modelLabel;
+        translatorLabel = model == null || model.isEmpty
+            ? '本地 · 本地模型'
+            : '本地 · $model';
       } else {
         translator = cloudTranslator;
+        translatorLabel = _cloudTranslatorLabel();
       }
       if (task.useTranslation && !translator.isAvailable) {
         throw FormatException(
@@ -5415,12 +5463,16 @@ final args = <String>[
               : '未配置云端翻译 API 密钥。请在 设置 → 云端翻译 中保存 API Key，或设置 LUMAREEL_OPENAI_API_KEY 环境变量后重试，或选择「仅识别原文」。',
         );
       }
+      task.translatorModel = translatorLabel;
+      task.updatedAt = DateTime.now().millisecondsSinceEpoch;
+      _db.upsertSubtitleTask(task);
+      _notify();
 
       final pipeline = SubtitlePipeline(
         translator: translator,
         targetLanguage: task.targetLanguage,
         useTranslation: task.useTranslation,
-        profile: subtitleProfileForPath(task.mediaPath),
+        profile: taskProfile,
       );
       final result = await pipeline.translateAndExport(
         recognized,
@@ -5475,6 +5527,22 @@ final args = <String>[
     _recognizedSubtasks.remove(id);
     _db.deleteSubtitleTask(id);
     _notify();
+  }
+
+  /// Removes completed task records only; generated SRT files stay on disk.
+  Future<void> clearCompletedSubtitleTasks() async {
+    final completed = subtitleTasks.where((task) => task.isCompleted).toList();
+    if (completed.isEmpty) {
+      _setNotice('没有已完成的字幕任务');
+      return;
+    }
+    subtitleTasks.removeWhere((task) => task.isCompleted);
+    for (final task in completed) {
+      _recognizedSubtasks.remove(task.id);
+      _db.deleteSubtitleTask(task.id);
+    }
+    _notify();
+    _setNotice('已清理 ${completed.length} 个已完成字幕任务（不会删除已导出的 SRT 文件）');
   }
 
   Future<void> loadSubtitleTask(SubtitleTask task) async {

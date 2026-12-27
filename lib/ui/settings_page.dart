@@ -6,8 +6,10 @@ import 'package:path/path.dart' as p;
 import '../app_controller.dart';
 import '../services/playback_loop_mode.dart';
 import '../services/providers.dart';
+import '../services/subtitle_filter.dart';
 import '../services/ytdlp_service.dart';
 import '../theme.dart';
+import 'subtitle_profile_dialog.dart';
 import 'tool_manager_dialog.dart';
 import 'web_resolver_dialog.dart';
 import 'widgets.dart';
@@ -296,8 +298,8 @@ class _SettingsPageState extends State<SettingsPage> {
                               Expanded(
                                 child: Text(
                                   c.localTranslationEnabled
-                                      ? '已启用：字幕翻译优先使用本地模型'
-                                      : '已关闭：使用下方云端翻译配置',
+                                      ? '已启用：字幕翻译使用本地模型（也可在字幕工坊快速切换）'
+                                      : '已关闭：字幕翻译使用云端 API（也可在字幕工坊快速切换）',
                                   style: const TextStyle(
                                     fontSize: 12,
                                     color: LColors.muted,
@@ -645,6 +647,51 @@ class _SettingsPageState extends State<SettingsPage> {
                           Row(
                             children: [
                               const Icon(
+                                Icons.auto_fix_high_rounded,
+                                size: 18,
+                                color: LColors.accent,
+                              ),
+                              const SizedBox(width: 8),
+                              const Text(
+                                '字幕优化配置',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const Spacer(),
+                              LButton(
+                                label: '管理优化配置',
+                                icon: Icons.tune_rounded,
+                                height: 28,
+                                onTap: () => showSubtitleProfileDialog(
+                                  context,
+                                  widget.controller,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '当前：${widget.controller.subtitleProfileId == subtitleProfileAutoId ? '自动匹配场景（按文件名）' : '手动选择 ${widget.controller.subtitleProfileId}'} · ${widget.controller.subtitleProfiles.length} 个配置。一个场景一个 JSON，按识别 / 翻译 / 译后三阶段配置；支持按文件名关键词自动匹配，也可手动切换、导入 / 导出与删除。',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: LColors.muted2,
+                              height: 1.55,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    LPanel(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(
                                 Icons.extension_outlined,
                                 size: 18,
                                 color: LColors.accent,
@@ -807,7 +854,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           const SizedBox(height: 7),
                           const Text(
-                            '仅在关闭「本地翻译（离线）」时用于字幕工坊的整段翻译。API Key 保存在系统安全存储（Windows DPAPI / macOS Keychain），不写入 SQLite；未保存时回退到 LUMAREEL_OPENAI_API_KEY 环境变量。',
+                            '关闭本地翻译后，字幕工坊使用这里的云端配置进行整段翻译（也可在字幕工坊顶部快速切换本地 / 云端）。API Key 保存在系统安全存储（Windows DPAPI / macOS Keychain），不写入 SQLite；未保存时回退到 LUMAREEL_OPENAI_API_KEY 环境变量。',
                             style: TextStyle(
                               fontSize: 11,
                               color: LColors.muted2,
@@ -1110,7 +1157,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const SizedBox(height: 10),
                           const _InfoLine(
                             label: '版本',
-                            value: '0.37.9 · 自动场景匹配与分阶段 JSON 优化配置',
+                            value: '0.37.10 · 字幕工作台、任务模型标记与优化配置管理',
                           ),
                           const _InfoLine(
                             label: 'Flutter',

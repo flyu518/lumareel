@@ -54,6 +54,7 @@ class SubtitleOptimizationProfile {
     this.translationPromptSuffix = '',
     this.termRemaps = const [],
     this.builtin = false,
+    this.sourcePath,
   });
 
   final String id;
@@ -91,6 +92,11 @@ class SubtitleOptimizationProfile {
   final List<SubtitleTermRemap> termRemaps;
 
   final bool builtin;
+
+  /// Original JSON file on disk for user profiles (null for the built-in
+  /// profile). Export copies this file verbatim so comments-free formatting and
+  /// regex escaping stay exactly as the user wrote them.
+  final String? sourcePath;
 }
 
 const String subtitleDefaultProfileId = 'builtin.default';

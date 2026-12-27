@@ -9,6 +9,7 @@ import '../services/providers.dart';
 import '../services/subtitle_filter.dart';
 import '../services/subtitle_mode.dart';
 import '../theme.dart';
+import 'subtitle_profile_dialog.dart';
 import 'widgets.dart';
 
 // A calmer palette for the Studio tab: warm parchment for active work, muted
@@ -61,6 +62,8 @@ class _StudioPageState extends State<StudioPage> {
               : library.first);
     final isAutoProfile = c.subtitleProfileId == subtitleProfileAutoId;
     final resolvedProfile = c.subtitleProfileForPath(selected?.path ?? '');
+    final localAvailable = c.localTranslationAssets != null;
+    final cloudAvailable = c.cloudTranslationReady;
     final resolvedNote = resolvedProfile.description.trim().isNotEmpty
         ? resolvedProfile.description.trim()
         : (resolvedProfile.builtin ? '' : '私人配置 · ${resolvedProfile.id}');
@@ -223,11 +226,11 @@ class _StudioPageState extends State<StudioPage> {
                         ready
                             ? (translationReady
                                   ? (c.localTranslationEnabled
-                                        ? '字幕识别使用本地 Whisper，翻译使用本地 llama-server + GGUF，全程不需要云端 API；首次翻译会启动本地模型，可能稍慢。'
-                                        : '本地 Whisper 可直接识别原文；选择非「仅识别原文」的目标语言时会调用云端 API 翻译。')
+                                        ? '识别：本地 Whisper；翻译：本地 ${c.localTranslationAssets?.modelLabel ?? '模型'}（不消耗云端额度，首次使用需加载模型）。'
+                                        : '识别：本地 Whisper；翻译：云端 ${c.cloudModel}（按服务商计费，只会在选择「云端 API」时调用）。')
                                   : (c.localTranslationEnabled
-                                        ? '本地 Whisper 可生成原文字幕；未找到本地翻译运行时/模型，目标语言已默认并限制为「仅识别原文」。可在「设置 → 本地翻译」查看路径，或关闭本地翻译改用云端 API。'
-                                        : '本地 Whisper 可以直接生成原文字幕：目标语言已默认并限制为「仅识别原文（不翻译）」。在「设置 → 云端翻译」配置 API Key 后才可翻译成其他语言。'))
+                                        ? '识别：本地 Whisper；未找到本地翻译模型，当前只生成原文字幕。可在设置安装本地模型，或在上方切换到云端 API。'
+                                        : '识别：本地 Whisper；未配置云端 API，当前只生成原文字幕。可在设置保存 API Key，或在上方切换到本地模型。'))
                             : '未检测到可用的本地 Whisper。字幕识别始终需要本地 whisper-cli.exe 与 ggml-*.bin；云端 API 只负责翻译，不能替代语音识别。',
                         style: TextStyle(fontSize: 11, color: LColors.muted2),
                       ),
@@ -238,51 +241,84 @@ class _StudioPageState extends State<StudioPage> {
               const SizedBox(height: 8),
               Row(
                 children: [
-                  SizedBox(
-                    width: 310,
-                    child: _Selector(
-                      label: '优化配置',
-                      value: c.subtitleProfileId,
-                      items: [
-                        const DropdownMenuItem(
-                          value: subtitleProfileAutoId,
-                          child: Text(
-                            '自动匹配场景（按文件名）',
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12.5),
-                          ),
-                        ),
-                        for (final profile in c.subtitleProfiles)
-                          DropdownMenuItem(
-                            value: profile.id,
-                            child: Text(
-                              profile.builtin
-                                  ? profile.name
-                                  : '${profile.name}（私人）',
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 12.5),
-                            ),
-                          ),
-                      ],
-                      onChanged: (value) {
-                        if (value != null) c.setSubtitleProfile(value);
-                      },
-                    ),
+                  const Icon(
+                    Icons.swap_horiz_rounded,
+                    size: 15,
+                    color: LColors.muted,
                   ),
                   const SizedBox(width: 6),
-                  MiniIconButton(
-                    icon: Icons.refresh_rounded,
-                    tooltip: '重新加载优化配置（修改 JSON 后点这里）',
-                    onTap: () => c.reloadSubtitleProfiles(),
-                    size: 28,
-                    iconSize: 15,
+                  const Text(
+                    '翻译引擎',
+                    style: TextStyle(fontSize: 12, color: LColors.muted),
                   ),
-                  MiniIconButton(
-                    icon: Icons.folder_open_rounded,
-                    tooltip: '打开优化配置目录（可放入私人场景 JSON）',
-                    onTap: c.openSubtitleProfileFolder,
-                    size: 28,
-                    iconSize: 15,
+                  const SizedBox(width: 8),
+                  LButton(
+                    key: const ValueKey('engine-local'),
+                    label: '本地模型',
+                    height: 28,
+                    kind: c.localTranslationEnabled
+                        ? LButtonKind.primary
+                        : LButtonKind.quiet,
+                    tooltip: localAvailable
+                        ? '字幕翻译使用本机 llama-server + GGUF'
+                        : '未找到本地翻译模型；可在 设置 → 本地翻译 一键安装或手动放置',
+                    onTap: localAvailable
+                        ? () async {
+                            await c.setLocalTranslationEnabled(true);
+                            if (mounted) setState(() {});
+                          }
+                        : null,
+                  ),
+                  const SizedBox(width: 5),
+                  LButton(
+                    key: const ValueKey('engine-cloud'),
+                    label: '云端 API',
+                    height: 28,
+                    kind: !c.localTranslationEnabled
+                        ? LButtonKind.primary
+                        : LButtonKind.quiet,
+                    tooltip: cloudAvailable
+                        ? '字幕翻译使用已配置的云端 OpenAI 兼容接口（${c.cloudModel}，按服务商计费）'
+                        : '未配置云端翻译；可在 设置 → 云端翻译 保存 API Key',
+                    onTap: cloudAvailable
+                        ? () async {
+                            await c.setLocalTranslationEnabled(false);
+                            if (mounted) setState(() {});
+                          }
+                        : null,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      c.localTranslationEnabled
+                          ? (localAvailable
+                                ? '当前使用本地模型（不消耗云端额度）；切换影响之后开始或待翻译的任务'
+                                : '已启用本地翻译，但未找到本地模型')
+                          : (cloudAvailable
+                                ? '当前使用云端 API（${c.cloudModel}，按服务商计费）；切换影响之后开始或待翻译的任务'
+                                : '未配置云端 API，只能仅识别原文'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: LColors.muted2,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  const Icon(
+                    Icons.auto_fix_high_rounded,
+                    size: 15,
+                    color: LColors.muted,
+                  ),
+                  const SizedBox(width: 6),
+                  const Text(
+                    '优化配置',
+                    style: TextStyle(fontSize: 12, color: LColors.muted),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -292,18 +328,34 @@ class _StudioPageState extends State<StudioPage> {
                           : c.subtitleProfileIssues.join('\n'),
                       child: Text(
                         c.subtitleProfileIssues.isEmpty
-                            ? profileNote
+                            ? (isAutoProfile
+                                  ? (resolvedProfile.builtin
+                                        ? '自动匹配：未命中关键词 → 默认清理'
+                                        : '自动匹配 → ${resolvedProfile.name}')
+                                  : '手动选择：${resolvedProfile.name}')
                             : '配置问题：${c.subtitleProfileIssues.first}'
                                   '${c.subtitleProfileIssues.length > 1 ? '（另有 ${c.subtitleProfileIssues.length - 1} 条）' : ''}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 11.5,
                           color: c.subtitleProfileIssues.isEmpty
-                              ? LColors.muted2
+                              ? LColors.muted
                               : LColors.amber,
                         ),
                       ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  LButton(
+                    key: const ValueKey('subtitle-profile-manage'),
+                    label: '管理优化配置',
+                    icon: Icons.tune_rounded,
+                    height: 28,
+                    onTap: () => showSubtitleProfileDialog(
+                      context,
+                      c,
+                      mediaPath: selected?.path,
                     ),
                   ),
                 ],
@@ -342,6 +394,18 @@ class _StudioPageState extends State<StudioPage> {
                       dot: c.subtitleTasks.isNotEmpty,
                     ),
                     const Spacer(),
+                    if (c.subtitleTasks.any((task) => task.isCompleted)) ...[
+                      LButton(
+                        key: const ValueKey('clear-completed-subtitles'),
+                        label: '清理已完成',
+                        icon: Icons.cleaning_services_rounded,
+                        height: 26,
+                        kind: LButtonKind.quiet,
+                        tooltip: '只移除任务记录，不删除已导出的 SRT 文件',
+                        onTap: c.clearCompletedSubtitleTasks,
+                      ),
+                      const SizedBox(width: 8),
+                    ],
                     const Text(
                       '识别 / 翻译错开排队 · 重启可恢复',
                       style: TextStyle(fontSize: 11.5, color: LColors.muted2),
@@ -667,6 +731,37 @@ class _TaskCard extends StatelessWidget {
                         color: LColors.muted2,
                       ),
                     ),
+                    const SizedBox(height: 5),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        _TaskMetaChip(
+                          icon: Icons.graphic_eq_rounded,
+                          label: '识别：${task.asrModel ?? '未记录（旧任务）'}',
+                          color: LColors.muted,
+                        ),
+                        _TaskMetaChip(
+                          icon:
+                              task.translatorModel != null &&
+                                  task.translatorModel!.startsWith('云端')
+                              ? Icons.cloud_outlined
+                              : Icons.translate_rounded,
+                          label:
+                              '翻译：${task.translatorModel ?? (task.useTranslation ? '未记录（旧任务）' : '仅识别原文')}',
+                          color:
+                              task.translatorModel != null &&
+                                  task.translatorModel!.startsWith('云端')
+                              ? LColors.amber
+                              : _stSage,
+                        ),
+                        _TaskMetaChip(
+                          icon: Icons.tune_rounded,
+                          label: '优化：${task.optimizationProfile ?? '默认清理'}',
+                          color: LColors.muted,
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               ),
@@ -779,6 +874,55 @@ class _TaskCard extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _TaskMetaChip extends StatelessWidget {
+  const _TaskMetaChip({
+    required this.icon,
+    required this.label,
+    required this.color,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: label,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 430),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.06),
+            borderRadius: BorderRadius.circular(99),
+            border: Border.all(color: color.withValues(alpha: 0.14)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 11, color: color),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    color: color,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

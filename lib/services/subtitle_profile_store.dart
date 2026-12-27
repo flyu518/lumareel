@@ -15,6 +15,15 @@ class SubtitleProfileCatalog {
   final List<String> issues;
 }
 
+class SubtitleProfileException implements Exception {
+  const SubtitleProfileException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// Directory for private scenario profiles. Defaults to
 /// `<application support>/subtitle_profiles`; `LUMAREEL_SUBTITLE_PROFILES_DIR`
 /// overrides it (handy for tests and portable layouts).
@@ -86,7 +95,9 @@ const String _profileReadme = r'''Lumareel 字幕优化配置（私人 / 场景�
 - 新生成的字幕文件直接使用过滤后的文本；已有旧字幕在加载显示时也应用基础清理与 strip / drop / noise 规则（替换规则用于新生成或重试的任务）。
 ''';
 
-const String _profileExample = r'''{
+/// Public starter template used by the in-app guide and the generated
+/// example-profile.json.example file.
+const String subtitleProfileExampleTemplate = r'''{
   "version": 2,
   "id": "my-scene",
   "name": "我的场景配置",
@@ -129,7 +140,7 @@ Future<void> _ensureScaffold(Directory dir) async {
     if (!await readme.exists()) await readme.writeAsString(_profileReadme);
     final example = File(p.join(dir.path, 'example-profile.json.example'));
     if (!await example.exists()) {
-      await example.writeAsString(_profileExample);
+      await example.writeAsString(subtitleProfileExampleTemplate);
     }
   } catch (_) {
     // A read-only directory should not prevent loading built-in / existing
@@ -172,7 +183,12 @@ Future<SubtitleProfileCatalog> loadSubtitleProfileCatalog({
         issues.add('$fileName：顶层必须是 JSON 对象');
         continue;
       }
-      final profile = _parseProfile(raw, fileName, issues);
+      final profile = _parseProfile(
+        raw,
+        fileName,
+        issues,
+        sourcePath: entity.path,
+      );
       if (profile == null) continue;
       if (seen.contains(profile.id)) {
         issues.add('$fileName：id「${profile.id}」与已有配置重复');
@@ -190,7 +206,9 @@ Future<SubtitleProfileCatalog> loadSubtitleProfileCatalog({
 SubtitleOptimizationProfile? _parseProfile(
   Map<String, dynamic> raw,
   String fileName,
-  List<String> issues,
+  List<String> issues, {
+  String? sourcePath,
+}
 ) {
   final version = raw['version'];
   if (version != null && version != 1 && version != 2) {
@@ -318,6 +336,7 @@ SubtitleOptimizationProfile? _parseProfile(
     translationReplacements: translationReplacements,
     translationPromptSuffix: promptSuffix,
     termRemaps: termRemaps,
+    sourcePath: sourcePath,
   );
 }
 
@@ -346,6 +365,112 @@ SubtitleOptimizationProfile? matchSubtitleProfileByFilename(
     if (best == null || profile.priority > best.priority) best = profile;
   }
   return best;
+}
+
+/// Copies an imported JSON profile into the private profile directory after
+/// validating it with the same parser used at startup. Duplicate ids/files are
+/// rejected. Returns the imported profile id.
+Future<String> importSubtitleProfile(
+  String sourcePath, {
+  Directory? directory,
+}) async {
+  final source = File(sourcePath);
+  if (!await source.exists()) {
+    throw const SubtitleProfileException('找不到配置文件。');
+  }
+  dynamic decoded;
+  try {
+    decoded = jsonDecode(await source.readAsString());
+  } catch (exception) {
+    throw SubtitleProfileException('JSON 解析失败：$exception');
+  }
+  if (decoded is! Map<String, dynamic>) {
+    throw const SubtitleProfileException('配置顶层必须是 JSON 对象。');
+  }
+  final fileName = p.basename(source.path);
+  final issues = <String>[];
+  final profile = _parseProfile(decoded, fileName, issues);
+  if (profile == null) {
+    throw SubtitleProfileException(
+      issues.isEmpty ? '配置内容无效。' : issues.join('；'),
+    );
+  }
+  final dir = directory ?? await subtitleProfileDirectory();
+  await dir.create(recursive: true);
+  final catalog = await loadSubtitleProfileCatalog(directory: dir);
+  if (catalog.profiles.any((existing) => existing.id == profile.id)) {
+    throw SubtitleProfileException('已存在相同 id 的字幕优化配置：${profile.id}');
+  }
+  final safeName = profile.id.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+  final target = File(p.join(dir.path, '$safeName.json'));
+  if (await target.exists()) {
+    throw SubtitleProfileException(
+      '优化配置目录中已存在同名文件：${p.basename(target.path)}',
+    );
+  }
+  if (!p.equals(p.canonicalize(source.path), p.canonicalize(target.path))) {
+    await source.copy(target.path);
+  }
+  return profile.id;
+}
+
+/// Exports a user profile to [targetPath], preserving the original JSON file.
+/// Built-in cleanup and the virtual "auto" selector are not files and cannot be
+/// exported.
+Future<String> exportSubtitleProfile(
+  String id,
+  String targetPath, {
+  Directory? directory,
+}) async {
+  final catalog = await loadSubtitleProfileCatalog(directory: directory);
+  SubtitleOptimizationProfile? profile;
+  for (final candidate in catalog.profiles) {
+    if (candidate.id == id) profile = candidate;
+  }
+  if (profile == null) {
+    throw SubtitleProfileException('未找到字幕优化配置：$id');
+  }
+  if (profile.builtin) {
+    throw const SubtitleProfileException(
+      '「默认清理」是内置规则，没有可导出的自定义 JSON；可在配置目录查看 example-profile.json.example 模板。',
+    );
+  }
+  final sourcePath = profile.sourcePath;
+  final source = sourcePath == null ? null : File(sourcePath);
+  if (source == null || !await source.exists()) {
+    throw const SubtitleProfileException('配置文件不存在或已被移动。');
+  }
+  final target = File(targetPath);
+  if (!p.equals(p.canonicalize(source.path), p.canonicalize(target.path))) {
+    await target.parent.create(recursive: true);
+    await source.copy(target.path);
+  }
+  return target.path;
+}
+
+/// Deletes a user profile JSON file from the private profile directory. The
+/// built-in default profile cannot be removed.
+Future<String> removeSubtitleProfile(
+  String id, {
+  Directory? directory,
+}) async {
+  final catalog = await loadSubtitleProfileCatalog(directory: directory);
+  SubtitleOptimizationProfile? profile;
+  for (final candidate in catalog.profiles) {
+    if (candidate.id == id) profile = candidate;
+  }
+  if (profile == null) {
+    throw SubtitleProfileException('未找到字幕优化配置：$id');
+  }
+  if (profile.builtin) {
+    throw const SubtitleProfileException('内置「默认清理」不能删除。');
+  }
+  final sourcePath = profile.sourcePath;
+  if (sourcePath != null) {
+    final source = File(sourcePath);
+    if (await source.exists()) await source.delete();
+  }
+  return profile.id;
 }
 
 List<RegExp>? _compilePatterns(

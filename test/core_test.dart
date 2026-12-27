@@ -509,12 +509,18 @@ void main() {
       task.stage = SubtitleStage.waitingTranslation;
       task.progress = 0.66;
       task.originalPath = r'D:\videos\demo.lumareel.srt';
+      task.asrModel = '本地 Whisper · ggml-tiny.bin';
+      task.translatorModel = '本地 · translategemma-4b-it-Q4_K_M.gguf';
+      task.optimizationProfile = '私人场景';
       task.updatedAt = now + 20;
       db.upsertSubtitleTask(task);
       final waiting = db.loadSubtitleTasks().first;
       expect(waiting.stage, SubtitleStage.waitingTranslation);
       expect(waiting.originalPath, r'D:\videos\demo.lumareel.srt');
       expect(waiting.useTranslation, isTrue);
+      expect(waiting.asrModel, '本地 Whisper · ggml-tiny.bin');
+      expect(waiting.translatorModel, '本地 · translategemma-4b-it-Q4_K_M.gguf');
+      expect(waiting.optimizationProfile, '私人场景');
 
       db.deleteSubtitleTask('st-1');
       expect(db.loadSubtitleTasks(), isEmpty);
@@ -2686,6 +2692,85 @@ void main() {
           matchSubtitleProfileByFilename(catalog.profiles, 'unrelated.mp4'),
           isNull,
         );
+      } finally {
+        await temp.delete(recursive: true);
+      }
+    });
+
+    test('imports, exports and removes private subtitle profiles', () async {
+      final temp = await Directory.systemTemp.createTemp(
+        'lumareel_profile_io_test_',
+      );
+      try {
+        final sourceDir = Directory(p.join(temp.path, 'source'))
+          ..createSync(recursive: true);
+        final libraryDir = Directory(p.join(temp.path, 'library'))
+          ..createSync(recursive: true);
+        final raw = jsonEncode({
+          'version': 2,
+          'id': 'private.io',
+          'name': '导入导出测试',
+          'match': {
+            'filenameKeywords': ['io-test'],
+            'priority': 3,
+          },
+          'stages': {
+            'recognize': {
+              'stripPatterns': ['^◆\\s*'],
+            },
+            'translate': {
+              'promptSuffix': '保持自然语气。',
+            },
+          },
+        });
+        final sourceFile = File(p.join(sourceDir.path, 'my-private.json'));
+        await sourceFile.writeAsString(raw);
+
+        final importedId = await importSubtitleProfile(
+          sourceFile.path,
+          directory: libraryDir,
+        );
+        expect(importedId, 'private.io');
+        final importedFile = File(p.join(libraryDir.path, 'private.io.json'));
+        expect(await importedFile.exists(), isTrue);
+        expect(
+          jsonDecode(await importedFile.readAsString()),
+          containsPair('id', 'private.io'),
+        );
+
+        final exported = File(p.join(temp.path, 'exported', 'backup.json'));
+        await exportSubtitleProfile(
+          'private.io',
+          exported.path,
+          directory: libraryDir,
+        );
+        expect(await exported.exists(), isTrue);
+        expect(await exported.readAsString(), raw);
+
+        await expectLater(
+          importSubtitleProfile(sourceFile.path, directory: libraryDir),
+          throwsA(isA<SubtitleProfileException>()),
+        );
+        await expectLater(
+          exportSubtitleProfile(
+            subtitleDefaultProfileId,
+            exported.path,
+            directory: libraryDir,
+          ),
+          throwsA(isA<SubtitleProfileException>()),
+        );
+        await expectLater(
+          removeSubtitleProfile(
+            subtitleDefaultProfileId,
+            directory: libraryDir,
+          ),
+          throwsA(isA<SubtitleProfileException>()),
+        );
+
+        await removeSubtitleProfile('private.io', directory: libraryDir);
+        expect(await importedFile.exists(), isFalse);
+        final catalog = await loadSubtitleProfileCatalog(directory: libraryDir);
+        expect(catalog.profiles.any((profile) => profile.id == 'private.io'), isFalse);
       } finally {
         await temp.delete(recursive: true);
       }

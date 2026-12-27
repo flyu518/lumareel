@@ -38,6 +38,7 @@ ui/
   app_shell.dart         标题栏、侧边栏、页头、页面路由
   player_page.dart       播放舞台、字幕定位、控制条、字幕列表、文件信息、迷你置顶小窗
   subtitle_overlay.dart  字幕描边渲染组件（无背景卡片，内容定高）
+  subtitle_profile_dialog.dart 字幕优化配置管理弹窗（卡片、导入导出删除、说明与示例）
   library_page.dart      媒体库卡片与空状态
   lists_page.dart        视频列表 / 剧集页
   downloads_page.dart    链接解析、格式选择、下载队列
@@ -176,6 +177,13 @@ packaging/               便携版说明模板
   - 自动场景匹配：`SubtitleOptimizationProfile` 新增 `filenameKeywords`（小写）与 `priority`；新增纯函数 `matchSubtitleProfileByFilename(profiles, mediaPath)`：对媒体 basename 小写做关键词包含匹配，忽略内置配置与无关键词配置，多条命中取 priority 最大者，同优先级按 catalog 顺序（JSON 文件名排序）先到先得，未命中返回 null。控制器新增 `subtitleProfileAutoId = 'auto'`、`_subtitleProfileById()`、`subtitleProfileForPath(mediaPath)`；`subtitleProfileId` 默认改为 auto，读取旧设置时若保存了具体 profile id 则维持手选，启动 / 刷新时若手选 id 已不存在则回退 auto。`activeSubtitleProfile` 在 auto 模式下按当前媒体解析；`_loadSubtitleFor()`、`importSubtitleFor()`、识别 / 翻译 pipeline 与 `loadRecognizedSubtitle()` 均使用 `subtitleProfileForPath()` 解析各自媒体路径，防止切换当前视频导致错配或跨任务使用错误规则。
   - 界面：字幕工坊「优化配置」下拉新增「自动匹配场景（按文件名）」，按当前所选视频显示「自动匹配为 …」或「未命中文件名关键词，使用默认清理」；手动选具体配置仍优先。`--ui-shot studio` 可分别截取命中与未命中说明。
   - 测试与版本：`test/core_test.dart` 仍为 94 项（扩展私人配置测试，增加 v2 分阶段 / match 解析、v1 顶层关键词兼容、v2 规则生效、`matchSubtitleProfileByFilename` 命中 / 未命中 / 优先级验证）；`--subtitle-pipeline-smoke`（DB `subtitleProfile=auto`、v2 配置关键词 `pipeline_`）显示 `subtitleProfileSelection=auto`、`subtitleProfile=private.scene`、`overlapSeen=true`、3/3 完成、阶段耗时约 20.4 秒；`--subtitle-local-translate-smoke` / `--subtitle-local-smoke` / `--ui-shot subtitle-dialog` / `--ui-shot studio` 通过；主程序版本号 0.37.9+47。
+
+- 0.37.10 字幕工作台、任务模型快照、翻译引擎快切与配置管理：
+  - 任务模型快照：`SubtitleTask` 新增 `asrModel` / `translatorModel` / `optimizationProfile`；`lumareel_database.dart` 为 `subtitle_tasks` 增加 `asr_model` / `translator_model` / `optimization_profile` 列并将 `PRAGMA user_version` 提升到 12（旧库由 `_ensureColumn` 自动迁移）。`startSubtitleJob()` 写入计划模型与匹配配置；`_runSubtitleRecognition()` 记录实际 Whisper 模型并更新优化配置；`_runSubtitleTranslation()` 在解析出翻译器后写入实际本地 GGUF 或云端 `model（host）`，仅原文任务写「仅识别原文」；`_completeSubtitleTask()` / `_failSubtitleTask()` 保留快照。设置页 / 任务卡不依赖当前全局配置回显历史模型。
+  - 引擎快切：控制器已有 `localTranslationEnabled` / `setLocalTranslationEnabled()`（本地开启时只走 `_ensureLocalTranslator()`，关闭时才走 `cloudTranslator`；关闭时停止本应用启动的 llama-server）。字幕工坊新增「翻译引擎：本地模型 / 云端 API」按钮组，按 `localTranslationAssets != null` 与 `cloudTranslationReady` 决定可用性并给出费用 / 配置提示；设置页开关文案同步说明也可在字幕工坊切换。
+  - Studio 工作台：顶部说明收敛为当前识别 / 翻译模型与费用；优化配置行改为“自动匹配 / 手动结果 + 管理优化配置”；队列头新增 `clearCompletedSubtitleTasks()` 的「清理已完成」（只删任务记录，不删 SRT）；`_TaskCard` 增加 `_TaskMetaChip` 显示识别模型、翻译模型、优化配置快照，长文本悬停可看完整内容。
+  - 配置管理弹窗：新增 `ui/subtitle_profile_dialog.dart`，`showSubtitleProfileDialog()` 列出自动匹配 / 默认清理 / 私人配置卡片（关键词、优先级、阶段规则数量），提供使用、导入（`importSubtitleProfile()` 校验后复制到配置目录，拒绝重复 id / 同名文件）、导出（`exportSubtitleProfile()` 原样复制用户 JSON，内置配置拒绝）、删除（`removeSubtitleProfile()` 删除 JSON，需确认）、刷新、打开目录；`showSubtitleProfileGuideDialog()` 展示阶段字段与 `subtitleProfileExampleTemplate`，支持复制 JSON / 保存示例为 JSON / 打开配置目录。字幕工坊与设置页均有入口。
+  - 测试与版本：`flutter analyze` 0；`test/core_test.dart` 共 95 项（新增私人配置导入 / 导出 / 删除与重复拦截测试 1 项；任务表回读补充模型 / 配置字段断言）。`--subtitle-pipeline-smoke` 验证任务快照：`firstAsrModel=本地 Whisper · ggml-tiny.bin`、`firstTranslatorModel=本地 · translategemma-4b-it-Q4_K_M.gguf`、`firstOptimizationProfile=私人测试场景`，`overlapSeen=true`、3/3 完成（约 19.9 秒）；`--ui-shot studio / subtitle-profiles / subtitle-profile-guide` 校验界面；`--subtitle-local-translate-smoke`（约 8 秒）通过；主程序版本号 0.37.10+48。
 
 ## 2. 能力提供方（Provider）与可选组件包（Pack）
 

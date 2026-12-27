@@ -52,6 +52,7 @@ import 'ui/player_tools.dart';
 import 'ui/resolver_guide_dialog.dart';
 import 'ui/segments_dialog.dart';
 import 'ui/subtitle_dialog.dart';
+import 'ui/subtitle_profile_dialog.dart';
 import 'ui/url_resolve_flow.dart';
 import 'ui/video_list_detail_dialog.dart';
 import 'ui/web_resolver_dialog.dart';
@@ -3444,6 +3445,9 @@ Future<void> _runSubtitlePipelineSmoke(
           }
           result['${label}Stage'] = task?.stage.name;
           result['${label}Error'] = task?.error;
+          result['${label}AsrModel'] = task?.asrModel;
+          result['${label}TranslatorModel'] = task?.translatorModel;
+          result['${label}OptimizationProfile'] = task?.optimizationProfile;
           result['${label}OriginalExists'] = await exists(task?.originalPath);
           result['${label}TranslatedExists'] = await exists(
             task?.translatedPath,
@@ -4889,6 +4893,30 @@ Future<void> _runUiShot(LumareelController controller, String target) async {
         final navContext = _appNavigatorKey.currentContext;
         if (navContext != null) {
           unawaited(showSubtitleDialog(navContext, controller));
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 1400));
+      } else if (target == 'subtitle-profiles') {
+        controller.setSection(AppSection.studio);
+        await Future<void>.delayed(const Duration(milliseconds: 900));
+        result['profileCount'] = controller.subtitleProfiles.length;
+        result['profileSelection'] = controller.subtitleProfileId;
+        final navContext = _appNavigatorKey.currentContext;
+        if (navContext != null) {
+          unawaited(
+            showSubtitleProfileDialog(
+              navContext,
+              controller,
+              mediaPath: controller.current?.path,
+            ),
+          );
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 1400));
+      } else if (target == 'subtitle-profile-guide') {
+        controller.setSection(AppSection.studio);
+        await Future<void>.delayed(const Duration(milliseconds: 900));
+        final navContext = _appNavigatorKey.currentContext;
+        if (navContext != null) {
+          unawaited(showSubtitleProfileGuideDialog(navContext, controller));
         }
         await Future<void>.delayed(const Duration(milliseconds: 1400));
       } else if (target == 'library-series') {

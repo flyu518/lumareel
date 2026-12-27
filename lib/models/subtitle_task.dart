@@ -24,6 +24,9 @@ class SubtitleTask {
     this.originalPath,
     this.translatedPath,
     this.dualPath,
+    this.asrModel,
+    this.translatorModel,
+    this.optimizationProfile,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -39,6 +42,11 @@ class SubtitleTask {
   String? originalPath;
   String? translatedPath;
   String? dualPath;
+  /// Snapshot of the models / optimization profile used for this task, so
+  /// changing engines later does not rewrite history.
+  String? asrModel;
+  String? translatorModel;
+  String? optimizationProfile;
   final int createdAt;
   int updatedAt;
 
@@ -58,6 +66,9 @@ class SubtitleTask {
         'original_path': originalPath,
         'translated_path': translatedPath,
         'dual_path': dualPath,
+        'asr_model': asrModel,
+        'translator_model': translatorModel,
+        'optimization_profile': optimizationProfile,
         'created_at': createdAt,
         'updated_at': updatedAt,
       };
@@ -82,6 +93,9 @@ class SubtitleTask {
       originalPath: map['original_path'] as String?,
       translatedPath: map['translated_path'] as String?,
       dualPath: map['dual_path'] as String?,
+      asrModel: map['asr_model'] as String?,
+      translatorModel: map['translator_model'] as String?,
+      optimizationProfile: map['optimization_profile'] as String?,
       createdAt: (map['created_at'] as int?) ?? 0,
       updatedAt: (map['updated_at'] as int?) ?? 0,
     );
