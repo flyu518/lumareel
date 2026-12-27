@@ -314,7 +314,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           const SizedBox(height: 8),
                           const Text(
-                            '鼠标：双击画面进入 / 退出极简全屏 · 右键画面打开快捷菜单 · 滚轮调节音量 · 单击画面暂停 / 播放',
+                            '鼠标：双击画面进入 / 退出极简全屏 · 长按画面 2× 快进 · 右键画面打开快捷菜单 · 滚轮调节音量 · 单击画面暂停 / 播放',
                             style: TextStyle(
                               fontSize: 11,
                               color: LColors.muted2,
@@ -682,7 +682,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const SizedBox(height: 10),
                           const _InfoLine(
                             label: '版本',
-                            value: '0.20.0 · macOS 兼容收口',
+                            value: '0.21.0 · A-B 步骤条与长按倍速',
                           ),
                           const _InfoLine(
                             label: 'Flutter',
@@ -706,7 +706,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           const SizedBox(height: 8),
                           const Text(
-                            '本地/在线播放、字幕工坊与云端翻译配置、书签与字幕样式、音轨切换与逐帧步进、媒体库搜索筛选与排序、右键快捷菜单与鼠标手势、工具与模型下载管理、视频列表与剧集、下载、播放工具、剪贴板与快速打开、极简全屏、悬停帧预览、录制片段、系统托盘、睡眠定时、迷你置顶小窗、Windows 安装程序与视频文件“打开方式”注册均已接入。',
+                            '本地/在线播放、字幕工坊与云端翻译配置、书签与字幕样式、音轨切换与逐帧步进、媒体库搜索筛选与排序、右键快捷菜单与鼠标手势、A-B 步骤条与长按倍速、工具与模型下载管理、视频列表与剧集、下载、播放工具、剪贴板与快速打开、极简全屏、悬停帧预览、录制片段、系统托盘、睡眠定时、迷你置顶小窗、Windows 安装程序与视频文件“打开方式”注册均已接入。',
                             style: TextStyle(
                               fontSize: 12,
                               color: LColors.muted2,

@@ -96,6 +96,9 @@ class _Stage extends StatelessWidget {
                   behavior: HitTestBehavior.opaque,
                   onTap: () => unawaited(c.togglePlay()),
                   onDoubleTap: () => unawaited(c.setMinimalMode(!minimal)),
+                  onLongPressStart: (_) => unawaited(c.startSpeedHold()),
+                  onLongPressEnd: (_) => unawaited(c.endSpeedHold()),
+                  onLongPressCancel: () => unawaited(c.endSpeedHold()),
                   onSecondaryTapDown: (details) => unawaited(
                     _showStageContextMenu(
                       context,
@@ -161,6 +164,20 @@ class _Stage extends StatelessWidget {
               ),
             ),
 
+          if (media != null && c.holdingSpeed)
+            const Positioned(
+              top: 56,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: _GlassChip(
+                  label: '2.0× 快进中',
+                  accent: LColors.lime,
+                  dot: true,
+                ),
+              ),
+            ),
+
           if (media == null) _EmptyStage(controller: c),
 
           if (media != null && cue != null)
@@ -169,9 +186,10 @@ class _Stage extends StatelessWidget {
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final stageHeight = constraints.maxHeight;
+                    final loopExtra = c.loopAms != null ? 34.0 : 0.0;
                     final low = math.min(
-                      190.0,
-                      math.max(80.0, stageHeight * 0.42),
+                      190.0 + loopExtra,
+                      math.max(80.0, stageHeight * 0.42) + loopExtra,
                     );
                     final high = math.max(low + 20.0, stageHeight - 180.0);
                     final bottom =
@@ -645,6 +663,10 @@ class _PlayerControlsState extends State<_PlayerControls> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (c.loopAms != null) ...[
+            _LoopStepBar(controller: c),
+            const SizedBox(height: 7),
+          ],
           Row(
             children: [
               SizedBox(
@@ -1438,6 +1460,123 @@ Future<void> _showStageContextMenu(
   }
 }
 
+String _clockLabel(int ms) {
+  final total = ms < 0 ? 0 : ms ~/ 1000;
+  final h = total ~/ 3600;
+  final m = (total % 3600) ~/ 60;
+  final s = total % 60;
+  String two(int n) => n.toString().padLeft(2, '0');
+  return h > 0 ? '$h:${two(m)}:${two(s)}' : '${two(m)}:${two(s)}';
+}
+
+class _LoopStepBar extends StatelessWidget {
+  const _LoopStepBar({required this.controller});
+
+  final LumareelController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final a = c.loopAms;
+    if (a == null) return const SizedBox.shrink();
+    final b = c.loopBms;
+    return Row(
+      children: [
+        const Icon(Icons.repeat_rounded, size: 14, color: LColors.lime),
+        const SizedBox(width: 5),
+        const Text(
+          'A-B 循环',
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            color: LColors.lime,
+          ),
+        ),
+        const SizedBox(width: 8),
+        _LoopChip(
+          label: 'A ${_clockLabel(a)}',
+          onTap: c.setLoopPointA,
+          active: true,
+        ),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 4),
+          child: Icon(
+            Icons.arrow_forward_rounded,
+            size: 12,
+            color: LColors.muted2,
+          ),
+        ),
+        _LoopChip(
+          label: b == null ? '在此设 B 点' : 'B ${_clockLabel(b)}',
+          onTap: c.setLoopPointB,
+          active: b != null,
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            b == null ? '播放到结束位置后点「在此设 B 点」' : '播放到 B 点自动回到 A 点',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 10.5, color: LColors.muted),
+          ),
+        ),
+        LButton(
+          label: '清除',
+          height: 26,
+          kind: LButtonKind.quiet,
+          onTap: c.clearLoop,
+        ),
+      ],
+    );
+  }
+}
+
+class _LoopChip extends StatelessWidget {
+  const _LoopChip({
+    required this.label,
+    required this.onTap,
+    required this.active,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: active ? const Color(0x1FD4FF6A) : const Color(0x14FFFFFF),
+      borderRadius: BorderRadius.circular(6),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          height: 24,
+          padding: const EdgeInsets.symmetric(horizontal: 7),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(
+              color: active
+                  ? LColors.lime.withValues(alpha: 0.25)
+                  : LColors.line,
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+              color: active ? LColors.lime : LColors.muted,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Compact always-on-top window used by `LumareelController.miniMode`.
 class MiniPlayerPage extends StatelessWidget {
   const MiniPlayerPage({super.key, required this.controller});
@@ -1458,6 +1597,9 @@ class MiniPlayerPage extends StatelessWidget {
             behavior: HitTestBehavior.opaque,
             onTap: media == null ? c.openFilePicker : c.togglePlay,
             onDoubleTap: () => c.setMiniMode(false),
+            onLongPressStart: (_) => unawaited(c.startSpeedHold()),
+            onLongPressEnd: (_) => unawaited(c.endSpeedHold()),
+            onLongPressCancel: () => unawaited(c.endSpeedHold()),
             child: media != null
                 ? _VideoHost(controller: c)
                 : const ColoredBox(
@@ -1471,6 +1613,19 @@ class MiniPlayerPage extends StatelessWidget {
                     ),
                   ),
           ),
+          if (media != null && c.holdingSpeed)
+            const Positioned(
+              top: 42,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: _GlassChip(
+                  label: '2.0× 快进中',
+                  accent: LColors.lime,
+                  dot: true,
+                ),
+              ),
+            ),
           if (media != null && cue != null)
             Positioned.fill(
               child: IgnorePointer(
@@ -1822,6 +1977,43 @@ class _TimelineScrubberState extends State<_TimelineScrubber> {
                       ),
                     ),
                   ),
+                  if (total > 0 && c.loopAms != null && c.loopBms != null)
+                    Positioned(
+                      left: ((c.loopAms! / total).clamp(0.0, 1.0) * width)
+                          .toDouble(),
+                      width:
+                          (((c.loopBms! - c.loopAms!) / total).clamp(0.0, 1.0) *
+                                  width)
+                              .toDouble(),
+                      top: 8,
+                      height: 6,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: const Color(0x40D4FF6A),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                  if (total > 0 && c.loopAms != null)
+                    Positioned(
+                      left: ((c.loopAms! / total).clamp(0.0, 1.0) * width - 1.5)
+                          .clamp(0.0, math.max(0.0, width - 3))
+                          .toDouble(),
+                      top: 2,
+                      width: 3,
+                      height: 18,
+                      child: const ColoredBox(color: LColors.lime),
+                    ),
+                  if (total > 0 && c.loopBms != null)
+                    Positioned(
+                      left: ((c.loopBms! / total).clamp(0.0, 1.0) * width - 1.5)
+                          .clamp(0.0, math.max(0.0, width - 3))
+                          .toDouble(),
+                      top: 2,
+                      width: 3,
+                      height: 18,
+                      child: const ColoredBox(color: LColors.mint),
+                    ),
                   Positioned(
                     left: (x - 6).clamp(0.0, math.max(0.0, width - 12)),
                     top: 5,

@@ -75,6 +75,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
   bool screenshotWithSubtitles = false;
   double volume = 1.0;
   double speed = 1.0;
+  double? _speedBeforeHold;
   double _scrollVolumeAccumulator = 0;
   String? subtitleName;
   String? subtitlePath;
@@ -231,6 +232,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
         model: cloudModel,
       );
   bool get sleepActive => _sleepTimer != null || sleepAtEnd;
+  bool get holdingSpeed => _speedBeforeHold != null;
   Duration? get sleepRemaining {
     final ends = sleepEndsAt;
     if (ends == null) return null;
@@ -708,6 +710,10 @@ class LumareelController extends ChangeNotifier with TrayListener {
     required bool autoplay,
     bool switchSection = true,
   }) async {
+    if (_speedBeforeHold != null) {
+      speed = _speedBeforeHold!;
+      _speedBeforeHold = null;
+    }
     if (recording) unawaited(stopRecording());
     if (current != null && current!.path != item.path) {
       _syncCurrentPosition();
@@ -968,12 +974,37 @@ class LumareelController extends ChangeNotifier with TrayListener {
   }
 
   Future<void> cycleSpeed() async {
+    if (holdingSpeed) return;
     const speeds = [0.75, 1.0, 1.25, 1.5, 2.0];
     final index = speeds.indexOf(speed);
     speed = speeds[(index + 1) % speeds.length];
     await player.setRate(speed);
     unawaited(_saveSettings());
     _setNotice('播放速度：${speed}x');
+  }
+
+  /// Long-press on the video temporarily speeds playback to 2× without
+  /// persisting it; [endSpeedHold] restores the previous speed.
+  Future<void> startSpeedHold() async {
+    if (current == null || _speedBeforeHold != null) return;
+    _speedBeforeHold = speed;
+    speed = 2.0;
+    try {
+      await player.setRate(speed);
+    } catch (_) {}
+    _notify();
+  }
+
+  Future<void> endSpeedHold() async {
+    final previous = _speedBeforeHold;
+    if (previous == null) return;
+    _speedBeforeHold = null;
+    speed = previous;
+    try {
+      await player.setRate(speed);
+    } catch (_) {}
+    _notify();
+    _setNotice('已恢复 ${speed}x');
   }
 
   void toggleSubtitles() {

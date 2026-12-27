@@ -26,6 +26,10 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
 
 ![工具与模型管理](docs/screenshots/tool_manager.png)
 
+![A-B 循环步骤条与时间轴区间标记](docs/screenshots/ab_loop.png)
+
+![长按画面 2.0× 快进](docs/screenshots/long_press_speed.png)
+
 ## 当前进度
 
 - [x] 完整功能方案与自查清单 — [docs/PRODUCT_PLAN.md](docs/PRODUCT_PLAN.md)
@@ -161,6 +165,11 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
   - `AppDelegate.swift` + `MainFlutterWindow.swift` + Dart `MethodChannel("lumareel/open_files")`：Finder / `open -a Lumareel <file>` 打开文件转发到 `controller.openPath()`，启动前事件排队
   - `main.dart` 仅在 Windows 调用 `setAsFrameless()`；`ffmpegPath()` 增加 PATH 回退；Whisper 本地运行时发现同时支持 `whisper-cli` / `whisper` / `main`（无 `.exe`）与 Windows 名称
   - 新增 [docs/MACOS.md](docs/MACOS.md)：构建步骤、外部工具、Keychain、签名/公证参考与 Mac 实机验收清单
+- [x] **第二十四阶段（A-B 步骤条与长按倍速）**
+  - 设置 A 点后，播放控制条时间轴上方出现内联 A-B 步骤条：`A 时间` / `在此设 B 点`（或 `B 时间`）/ 操作提示 / `清除`；无需回到工具面板
+  - 时间轴显示 A 点（青柠）与 B 点（鼠尾草）竖线，以及 A-B 区间高亮底色；字幕位置在步骤条出现时自动上移避让
+  - 长按播放画面 2.0× 快进，松开或取消手势自动恢复原速度（不写入设置）；画面顶部显示「2.0× 快进中」；迷你小窗同样支持
+  - 设置页鼠标提示与 Windows 说明同步更新
 - [ ] 能力提供方 / 可选组件包、云端 ASR 与模型管理器
 - [ ] 代码签名、最终许可证确认与 macOS 实机验证/打包
 
@@ -200,9 +209,9 @@ pwsh -File tool\package_windows.ps1 -SkipBuild -NoInstaller
 
 输出：
 
-- 暂存目录：`build\package\Lumareel-0.20.0-windows-x64\`
-- 安装程序：`dist\Lumareel-0.20.0-windows-x64-setup.exe`
-- 便携压缩包：`dist\Lumareel-0.20.0-windows-x64-portable.zip`
+- 暂存目录：`build\package\Lumareel-0.21.0-windows-x64\`
+- 安装程序：`dist\Lumareel-0.21.0-windows-x64-setup.exe`
+- 便携压缩包：`dist\Lumareel-0.21.0-windows-x64-portable.zip`
 
 生成安装程序需要本机有 Inno Setup 6（`ISCC.exe` 在 PATH 中，或默认位于 `%LOCALAPPDATA%\Programs\Inno Setup 6` / `Program Files (x86)\Inno Setup 6`）；找不到时只跳过安装程序并给出警告，仍会生成便携 ZIP。安装程序默认按当前用户安装、卸载保留用户数据；安装向导目前为英文界面。便携包默认不包含 ffmpeg / yt-dlp / whisper.cpp / 模型（见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）；压缩包内提供 `tool\fetch_tools.ps1` 与 `Install-Lumareel.ps1`。个人便携备份可用 `-IncludeTools` 把本机 `tools\` 一起打进包。
 
@@ -245,6 +254,7 @@ flutter test
 - 媒体库搜索/筛选/排序的过滤逻辑已有单元测试覆盖；界面已用实际运行截图检查，但搜索框输入、下拉排序等点击交互尚未做人工/CUA 验收。筛选不包含“已看完/来源”等尚未持久化的状态；标题搜索不检索字幕文本。
 - 右键画面菜单、滚轮音量、单击播放/暂停与双击极简全屏已通过编译、单元逻辑与代码走查；尚未做人工/CUA 鼠标事件验收。长按倍速、A-B 步骤条与睡眠定时在菜单中的直接入口尚未加入。
 - 工具与模型管理已验证：真实应用内模型重新下载、SHA-256 校验与状态刷新通过；管理面板已通过真实左键点击打开并截图检查。yt-dlp 与 ffmpeg 的自动下载/校验未在本机完整重下（本机已安装），仅验证了状态快照、官方校验地址可达与代码路径；ffmpeg 解压与删除流程未做真实下载回归。macOS 上仅 Whisper 模型支持自动下载，yt-dlp/ffmpeg 需手动安装。
+- A-B 步骤条已通过真实右键菜单操作验证（设 A → 设 B、时间轴 A/B 标记与区间高亮、字幕避让）；长按 2× 已通过真实鼠标按住/松开验证（2.0× 芯片与速度标签、恢复 1.0x、不修改持久化 speed）。步骤条上的「清除」按钮与循环回跳时机未单独用鼠标验收（循环逻辑此前已实现）；macOS 上未验证。
 - 无边框窗口的边缘缩放、系统托盘、全局快捷键与桌面录屏尚未实现；拖动窗口的通知抑制依赖 window_manager 的移动事件与 1.4 秒兜底定时器。
 - macOS 兼容配置已补齐（Podfile、entitlements、Info.plist 文档类型、Finder 打开文件转发、ffmpeg PATH 回退、Whisper 非 .exe 查找，详见 [docs/MACOS.md](docs/MACOS.md)），但尚未在 Mac 实机上执行 `pod install`、构建、运行、签名与公证；Swift 文件打开通道、nativeapi 窗口/托盘行为与 Keychain CLI 均需实机验证。
 - 便携包未做代码签名，首次运行可能触发 SmartScreen；应用自身许可证待定，第三方组件与再分发注意点见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
