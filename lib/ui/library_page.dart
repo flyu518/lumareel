@@ -4,56 +4,355 @@ import 'package:flutter/material.dart';
 
 import '../app_controller.dart';
 import '../models/media_item.dart';
+import '../services/library_filter.dart';
 import '../theme.dart';
 import 'widgets.dart';
 
-class LibraryPage extends StatelessWidget {
+class LibraryPage extends StatefulWidget {
   const LibraryPage({super.key, required this.controller});
 
   final LumareelController controller;
 
   @override
+  State<LibraryPage> createState() => _LibraryPageState();
+}
+
+class _LibraryPageState extends State<LibraryPage> {
+  late final TextEditingController _searchController;
+
+  LumareelController get c => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _searchController = TextEditingController(text: c.libraryQuery);
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _onQueryChanged(String value) {
+    c.setLibraryQuery(value);
+    setState(() {});
+  }
+
+  Future<void> _clearFilters() async {
+    _searchController.clear();
+    await c.resetLibraryFilters();
+    if (mounted) setState(() {});
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final items = controller.libraryItems;
-    if (items.isEmpty) return _LibraryEmpty(controller: controller);
+    final items = c.libraryItems;
+    if (items.isEmpty) return _LibraryEmpty(controller: c);
+    final filtered = filterAndSortLibrary(
+      items,
+      query: c.libraryQuery,
+      filter: c.libraryFilter,
+      durationFilter: c.libraryDurationFilter,
+      sort: c.librarySort,
+    );
+    final hasFilters =
+        c.libraryQuery.trim().isNotEmpty ||
+        c.libraryFilter != libraryFilterAll ||
+        c.libraryDurationFilter != libraryDurationAll;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            const Text('全部作品', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+            const Text(
+              '全部作品',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
             const SizedBox(width: 8),
-            Text('${items.length} 部 · 最近播放优先', style: const TextStyle(fontSize: 12, color: LColors.muted)),
+            Text(
+              hasFilters
+                  ? '筛选结果 ${filtered.length} / ${items.length} 部'
+                  : '${items.length} 部 · ${librarySortLabel(c.librarySort)}',
+              style: const TextStyle(fontSize: 12, color: LColors.muted),
+            ),
             const Spacer(),
             const LTag(label: '进度与字幕自动保存', color: LColors.mint, dot: true),
           ],
         ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: SizedBox(
+                height: 36,
+                child: TextField(
+                  controller: _searchController,
+                  onChanged: _onQueryChanged,
+                  style: const TextStyle(fontSize: 12.5),
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    hintText: '搜索标题或文件名…',
+                    hintStyle: const TextStyle(
+                      fontSize: 12,
+                      color: LColors.muted2,
+                    ),
+                    prefixIcon: const Icon(
+                      Icons.search_rounded,
+                      size: 17,
+                      color: LColors.muted2,
+                    ),
+                    prefixIconConstraints: const BoxConstraints(
+                      minWidth: 34,
+                      minHeight: 32,
+                    ),
+                    suffixIcon: c.libraryQuery.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 15),
+                            tooltip: '清除搜索',
+                            padding: EdgeInsets.zero,
+                            onPressed: () {
+                              _searchController.clear();
+                              _onQueryChanged('');
+                            },
+                          ),
+                    suffixIconConstraints: const BoxConstraints(
+                      minWidth: 32,
+                      minHeight: 32,
+                    ),
+                    filled: true,
+                    fillColor: LColors.panelSoft,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 9,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(color: LColors.line),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(color: LColors.line),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(
+                        color: LColors.lime.withValues(alpha: 0.5),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            _SortMenu(controller: c, onChanged: () => setState(() {})),
+          ],
+        ),
+        const SizedBox(height: 9),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            for (final key in libraryFilterKeys)
+              LFilterChip(
+                label: libraryFilterLabels[key]!,
+                selected: c.libraryFilter == key,
+                onTap: () async {
+                  await c.setLibraryFilter(key);
+                  if (mounted) setState(() {});
+                },
+              ),
+            Container(width: 1, height: 18, color: LColors.line),
+            for (final key in libraryDurationFilterKeys)
+              LFilterChip(
+                label: libraryDurationFilterLabels[key]!,
+                selected: c.libraryDurationFilter == key,
+                onTap: () async {
+                  await c.setLibraryDurationFilter(key);
+                  if (mounted) setState(() {});
+                },
+              ),
+            if (hasFilters)
+              LButton(
+                label: '清除筛选',
+                icon: Icons.filter_alt_off_outlined,
+                height: 30,
+                kind: LButtonKind.quiet,
+                onTap: _clearFilters,
+              ),
+          ],
+        ),
         const SizedBox(height: 12),
         Expanded(
-          child: GridView.builder(
-            padding: const EdgeInsets.only(bottom: 8),
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 285,
-              mainAxisExtent: 232,
-              crossAxisSpacing: 14,
-              mainAxisSpacing: 14,
-            ),
-            itemCount: items.length,
-            itemBuilder: (context, index) => _LibraryCard(
-              controller: controller,
-              item: items[index],
-              variant: index,
-            ),
-          ),
+          child: filtered.isEmpty
+              ? _LibraryNoResults(onClear: _clearFilters)
+              : GridView.builder(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 285,
+                    mainAxisExtent: 232,
+                    crossAxisSpacing: 14,
+                    mainAxisSpacing: 14,
+                  ),
+                  itemCount: filtered.length,
+                  itemBuilder: (context, index) {
+                    final item = filtered[index];
+                    final originalIndex = items.indexWhere(
+                      (candidate) => candidate.path == item.path,
+                    );
+                    return _LibraryCard(
+                      controller: c,
+                      item: item,
+                      variant: originalIndex < 0 ? index : originalIndex,
+                    );
+                  },
+                ),
         ),
       ],
     );
   }
 }
 
+class _SortMenu extends StatelessWidget {
+  const _SortMenu({required this.controller, required this.onChanged});
+
+  final LumareelController controller;
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<String>(
+      tooltip: '排序方式',
+      position: PopupMenuPosition.under,
+      color: LColors.panel,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: const BorderSide(color: LColors.line),
+      ),
+      onSelected: (value) async {
+        await controller.setLibrarySort(value);
+        onChanged();
+      },
+      itemBuilder: (context) => [
+        for (final key in librarySortKeys)
+          PopupMenuItem<String>(
+            value: key,
+            height: 34,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 16,
+                  child: key == controller.librarySort
+                      ? const Icon(
+                          Icons.check_rounded,
+                          size: 14,
+                          color: LColors.lime,
+                        )
+                      : null,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  librarySortLabels[key]!,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: key == controller.librarySort
+                        ? LColors.lime
+                        : LColors.text,
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+      child: Container(
+        height: 36,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: LColors.panelSoft,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: LColors.line),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.sort_rounded, size: 16, color: LColors.muted),
+            const SizedBox(width: 5),
+            Text(
+              librarySortLabel(controller.librarySort),
+              style: const TextStyle(fontSize: 12, color: LColors.text),
+            ),
+            const SizedBox(width: 1),
+            const Icon(
+              Icons.keyboard_arrow_down_rounded,
+              size: 16,
+              color: LColors.muted,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LibraryNoResults extends StatelessWidget {
+  const _LibraryNoResults({required this.onClear});
+
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              color: LColors.panel,
+              shape: BoxShape.circle,
+              border: Border.all(color: LColors.line),
+            ),
+            child: const Icon(
+              Icons.search_off_rounded,
+              size: 24,
+              color: LColors.muted,
+            ),
+          ),
+          const SizedBox(height: 13),
+          const Text(
+            '没有符合条件的作品',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 5),
+          const Text(
+            '试试其他关键词，或清除搜索与筛选条件。',
+            style: TextStyle(fontSize: 12.5, color: LColors.muted),
+          ),
+          const SizedBox(height: 13),
+          LButton(
+            label: '清除搜索与筛选',
+            icon: Icons.filter_alt_off_outlined,
+            height: 34,
+            onTap: onClear,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _LibraryCard extends StatelessWidget {
-  const _LibraryCard({required this.controller, required this.item, required this.variant});
+  const _LibraryCard({
+    required this.controller,
+    required this.item,
+    required this.variant,
+  });
 
   final LumareelController controller;
   final MediaItem item;
@@ -74,7 +373,11 @@ class _LibraryCard extends StatelessWidget {
         child: Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: isCurrent ? LColors.lime.withValues(alpha: 0.28) : LColors.line),
+            border: Border.all(
+              color: isCurrent
+                  ? LColors.lime.withValues(alpha: 0.28)
+                  : LColors.line,
+            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -90,7 +393,10 @@ class _LibraryCard extends StatelessWidget {
                         gradient: LinearGradient(
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
-                          colors: [Colors.transparent, Colors.black.withValues(alpha: 0.42)],
+                          colors: [
+                            Colors.transparent,
+                            Colors.black.withValues(alpha: 0.42),
+                          ],
                           stops: const [0.4, 1],
                         ),
                       ),
@@ -98,7 +404,10 @@ class _LibraryCard extends StatelessWidget {
                     Positioned(
                       left: 11,
                       top: 11,
-                      child: _PosterBadge(label: isCurrent ? '正在播放' : '本地', accent: isCurrent ? LColors.lime : null),
+                      child: _PosterBadge(
+                        label: isCurrent ? '正在播放' : '本地',
+                        accent: isCurrent ? LColors.lime : null,
+                      ),
                     ),
                     Positioned(
                       right: 8,
@@ -111,7 +420,15 @@ class _LibraryCard extends StatelessWidget {
                           clipBehavior: Clip.antiAlias,
                           child: InkWell(
                             onTap: () => controller.removeFromLibrary(item),
-                            child: const SizedBox(width: 28, height: 28, child: Icon(Icons.close_rounded, size: 15, color: Color(0xCCFFFFFF))),
+                            child: const SizedBox(
+                              width: 28,
+                              height: 28,
+                              child: Icon(
+                                Icons.close_rounded,
+                                size: 15,
+                                color: Color(0xCCFFFFFF),
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -123,11 +440,21 @@ class _LibraryCard extends StatelessWidget {
                       child: Row(
                         children: [
                           if (item.subtitlePath != null)
-                            const _PosterBadge(label: '字幕已挂载', accent: LColors.mint, minWidth: 0),
+                            const _PosterBadge(
+                              label: '字幕已挂载',
+                              accent: LColors.mint,
+                              minWidth: 0,
+                            ),
                           const Spacer(),
                           Text(
-                            item.lastPositionMs > 1000 ? '已看 ${(progress * 100).round()}%' : '未开始',
-                            style: const TextStyle(fontSize: 11, color: Color(0xE6FFFFFF), fontWeight: FontWeight.w500),
+                            item.lastPositionMs > 1000
+                                ? '已看 ${(progress * 100).round()}%'
+                                : '未开始',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Color(0xE6FFFFFF),
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
                         ],
                       ),
@@ -141,21 +468,54 @@ class _LibraryCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                      Text(
+                        item.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                       const SizedBox(height: 3),
-                      Text(item.fileName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: LColors.muted2)),
+                      Text(
+                        item.fileName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: LColors.muted2,
+                        ),
+                      ),
                       const Spacer(),
                       Row(
                         children: [
-                          Icon(isCurrent ? Icons.graphic_eq_rounded : Icons.play_circle_outline_rounded, size: 14, color: isCurrent ? LColors.lime : LColors.muted),
+                          Icon(
+                            isCurrent
+                                ? Icons.graphic_eq_rounded
+                                : Icons.play_circle_outline_rounded,
+                            size: 14,
+                            color: isCurrent ? LColors.lime : LColors.muted,
+                          ),
                           const SizedBox(width: 5),
                           Text(
-                            item.durationMs > 0 ? _formatDuration(item.durationMs) : '时长读取中',
-                            style: const TextStyle(fontSize: 11.5, color: LColors.muted),
+                            item.durationMs > 0
+                                ? _formatDuration(item.durationMs)
+                                : '时长读取中',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: LColors.muted,
+                            ),
                           ),
                           const Spacer(),
                           if (item.lastPositionMs > 1000)
-                            Text('续播 ${_formatDuration(item.lastPositionMs)}', style: const TextStyle(fontSize: 11.5, color: LColors.mint)),
+                            Text(
+                              '续播 ${_formatDuration(item.lastPositionMs)}',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: LColors.mint,
+                              ),
+                            ),
                         ],
                       ),
                       const SizedBox(height: 7),
@@ -165,7 +525,9 @@ class _LibraryCard extends StatelessWidget {
                           value: item.lastPositionMs > 1000 ? progress : 0,
                           minHeight: 3,
                           backgroundColor: const Color(0x14FFFFFF),
-                          valueColor: AlwaysStoppedAnimation<Color>(isCurrent ? LColors.lime : LColors.mint),
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            isCurrent ? LColors.lime : LColors.mint,
+                          ),
                         ),
                       ),
                     ],
@@ -211,10 +573,22 @@ class _PosterBadge extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (accent != null) ...[
-            Container(width: 4, height: 4, decoration: BoxDecoration(color: accent, shape: BoxShape.circle)),
+            Container(
+              width: 4,
+              height: 4,
+              decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
+            ),
             const SizedBox(width: 4),
           ],
-          Text(label, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, letterSpacing: 0.3, color: color.withValues(alpha: 0.95))),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.3,
+              color: color.withValues(alpha: 0.95),
+            ),
+          ),
         ],
       ),
     );
@@ -240,12 +614,22 @@ class _LibraryEmpty extends StatelessWidget {
               shape: BoxShape.circle,
               border: Border.all(color: LColors.lime.withValues(alpha: 0.18)),
             ),
-            child: const Icon(Icons.video_library_outlined, color: LColors.lime, size: 28),
+            child: const Icon(
+              Icons.video_library_outlined,
+              color: LColors.lime,
+              size: 28,
+            ),
           ),
           const SizedBox(height: 16),
-          const Text('媒体库还是空的', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w600)),
+          const Text(
+            '媒体库还是空的',
+            style: TextStyle(fontSize: 19, fontWeight: FontWeight.w600),
+          ),
           const SizedBox(height: 6),
-          const Text('打开本地视频后，会记住播放进度、字幕和列表位置。', style: TextStyle(fontSize: 13, color: LColors.muted)),
+          const Text(
+            '打开本地视频后，会记住播放进度、字幕和列表位置。',
+            style: TextStyle(fontSize: 13, color: LColors.muted),
+          ),
           const SizedBox(height: 18),
           LButton(
             label: '打开本地视频',
@@ -255,7 +639,10 @@ class _LibraryEmpty extends StatelessWidget {
             onTap: controller.openFilePicker,
           ),
           const SizedBox(height: 10),
-          const Text('下一步：视频列表、剧集列表与下载队列', style: TextStyle(fontSize: 12, color: LColors.muted2)),
+          const Text(
+            '支持按标题搜索，以及按字幕状态、观看进度与时长筛选',
+            style: TextStyle(fontSize: 12, color: LColors.muted2),
+          ),
         ],
       ),
     );

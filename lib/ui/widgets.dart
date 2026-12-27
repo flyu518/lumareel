@@ -53,12 +53,19 @@ class LButton extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        hoverColor: kind == LButtonKind.primary ? const Color(0x22000000) : const Color(0x0FFFFFFF),
+        hoverColor: kind == LButtonKind.primary
+            ? const Color(0x22000000)
+            : const Color(0x0FFFFFFF),
         highlightColor: Colors.transparent,
         child: Container(
           height: height,
-          padding: EdgeInsets.symmetric(horizontal: kind == LButtonKind.quiet ? 9 : 13),
-          decoration: BoxDecoration(border: border, borderRadius: BorderRadius.circular(10)),
+          padding: EdgeInsets.symmetric(
+            horizontal: kind == LButtonKind.quiet ? 9 : 13,
+          ),
+          decoration: BoxDecoration(
+            border: border,
+            borderRadius: BorderRadius.circular(10),
+          ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -71,7 +78,9 @@ class LButton extends StatelessWidget {
                 style: TextStyle(
                   color: foreground,
                   fontSize: 13,
-                  fontWeight: kind == LButtonKind.primary ? FontWeight.w700 : FontWeight.w500,
+                  fontWeight: kind == LButtonKind.primary
+                      ? FontWeight.w700
+                      : FontWeight.w500,
                   letterSpacing: 0.01,
                 ),
               ),
@@ -86,7 +95,12 @@ class LButton extends StatelessWidget {
 }
 
 class LTag extends StatelessWidget {
-  const LTag({super.key, required this.label, this.color = LColors.muted, this.dot = false});
+  const LTag({
+    super.key,
+    required this.label,
+    this.color = LColors.muted,
+    this.dot = false,
+  });
 
   final String label;
   final Color color;
@@ -114,7 +128,12 @@ class LTag extends StatelessWidget {
           ],
           Text(
             label,
-            style: TextStyle(color: color, fontSize: 11.5, fontWeight: FontWeight.w600, letterSpacing: 0.02),
+            style: TextStyle(
+              color: color,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.02,
+            ),
           ),
         ],
       ),
@@ -122,8 +141,57 @@ class LTag extends StatelessWidget {
   }
 }
 
+class LFilterChip extends StatelessWidget {
+  const LFilterChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? LColors.limeSoft : LColors.panelSoft,
+      borderRadius: BorderRadius.circular(9),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(
+              color: selected
+                  ? LColors.lime.withValues(alpha: 0.24)
+                  : LColors.line,
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+              color: selected ? LColors.lime : LColors.muted,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class LPanel extends StatelessWidget {
-  const LPanel({super.key, required this.child, this.padding = const EdgeInsets.all(16), this.radius = 16});
+  const LPanel({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(16),
+    this.radius = 16,
+  });
 
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -174,7 +242,11 @@ class MiniIconButton extends StatelessWidget {
         child: SizedBox(
           width: size,
           height: size,
-          child: Icon(icon, size: iconSize, color: onTap == null ? LColors.muted2 : color),
+          child: Icon(
+            icon,
+            size: iconSize,
+            color: onTap == null ? LColors.muted2 : color,
+          ),
         ),
       ),
     );
@@ -238,7 +310,14 @@ class LumareelPosterPainter extends CustomPainter {
       ..shader = const LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [Color(0xFF07131E), Color(0xFF102B38), Color(0xFF3E4A4D), Color(0xFFA36049), Color(0xFFE39A61), Color(0xFFEEB27C)],
+        colors: [
+          Color(0xFF07131E),
+          Color(0xFF102B38),
+          Color(0xFF3E4A4D),
+          Color(0xFFA36049),
+          Color(0xFFE39A61),
+          Color(0xFFEEB27C),
+        ],
         stops: [0, 0.34, 0.6, 0.76, 0.9, 1],
       ).createShader(Rect.fromLTWH(0, 0, w, h * 0.7));
     canvas.drawRect(Rect.fromLTWH(0, 0, w, h * 0.7), sky);
@@ -246,11 +325,20 @@ class LumareelPosterPainter extends CustomPainter {
     final sunCenter = Offset(w * 0.69, h * 0.41);
     final glow = Paint()
       ..shader = RadialGradient(
-        colors: [const Color(0xFFFFF3C8), const Color(0xFFFFE09D), const Color(0x88FFB36D), const Color(0x00FF8A4D)],
+        colors: [
+          const Color(0xFFFFF3C8),
+          const Color(0xFFFFE09D),
+          const Color(0x88FFB36D),
+          const Color(0x00FF8A4D),
+        ],
         stops: const [0, 0.24, 0.55, 1],
       ).createShader(Rect.fromCircle(center: sunCenter, radius: h * 0.42));
     canvas.drawCircle(sunCenter, h * 0.42, glow);
-    canvas.drawCircle(sunCenter, h * 0.082, Paint()..color = const Color(0xFFFFE8B7));
+    canvas.drawCircle(
+      sunCenter,
+      h * 0.082,
+      Paint()..color = const Color(0xFFFFE8B7),
+    );
 
     final far = Path()
       ..moveTo(0, h * 0.52)
@@ -268,7 +356,10 @@ class LumareelPosterPainter extends CustomPainter {
       ..lineTo(w, h * 0.66)
       ..lineTo(0, h * 0.66)
       ..close();
-    canvas.drawPath(far, Paint()..color = const Color(0xFF1A2D38).withValues(alpha: 0.92));
+    canvas.drawPath(
+      far,
+      Paint()..color = const Color(0xFF1A2D38).withValues(alpha: 0.92),
+    );
 
     final mid = Path()
       ..moveTo(0, h * 0.60)
@@ -286,13 +377,21 @@ class LumareelPosterPainter extends CustomPainter {
       ..lineTo(0, h * 0.69)
       ..close();
     canvas.drawPath(mid, Paint()..color = const Color(0xFF10252F));
-    canvas.drawRect(Rect.fromLTWH(0, h * 0.66, w, h * 0.09), Paint()..color = const Color(0xFF091A21));
+    canvas.drawRect(
+      Rect.fromLTWH(0, h * 0.66, w, h * 0.09),
+      Paint()..color = const Color(0xFF091A21),
+    );
 
     final water = Paint()
       ..shader = const LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [Color(0xFFD69560), Color(0xFF435658), Color(0xFF162B33), Color(0xFF071014)],
+        colors: [
+          Color(0xFFD69560),
+          Color(0xFF435658),
+          Color(0xFF162B33),
+          Color(0xFF071014),
+        ],
         stops: [0, 0.15, 0.42, 1],
       ).createShader(Rect.fromLTWH(0, h * 0.67, w, h * 0.33));
     canvas.drawRect(Rect.fromLTWH(0, h * 0.67, w, h * 0.33), water);
@@ -302,14 +401,29 @@ class LumareelPosterPainter extends CustomPainter {
       final y = h * (0.70 + i * 0.025);
       final width = w * (0.20 - i * 0.03);
       canvas.drawRRect(
-        RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(w * 0.69, y), width: width, height: math.max(1, h * 0.006)), const Radius.circular(99)),
-        reflection..color = const Color(0x88FFD193).withValues(alpha: 0.45 - i * 0.07),
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(
+            center: Offset(w * 0.69, y),
+            width: width,
+            height: math.max(1, h * 0.006),
+          ),
+          const Radius.circular(99),
+        ),
+        reflection
+          ..color = const Color(0x88FFD193).withValues(alpha: 0.45 - i * 0.07),
       );
     }
     final mist = Paint()
       ..color = const Color(0x33FFE6C6)
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 14);
-    canvas.drawOval(Rect.fromCenter(center: Offset(w * 0.48, h * 0.67), width: w * 0.95, height: h * 0.06), mist);
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(w * 0.48, h * 0.67),
+        width: w * 0.95,
+        height: h * 0.06,
+      ),
+      mist,
+    );
 
     final foreground = Path()
       ..moveTo(0, h)
@@ -333,18 +447,41 @@ class LumareelPosterPainter extends CustomPainter {
       ..shader = const LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [Color(0xFF102633), Color(0xFF263E4A), Color(0xFF695C5D), Color(0xFF17191D)],
+        colors: [
+          Color(0xFF102633),
+          Color(0xFF263E4A),
+          Color(0xFF695C5D),
+          Color(0xFF17191D),
+        ],
       ).createShader(Offset.zero & s);
     canvas.drawRect(Offset.zero & s, sky);
 
     final moonGlow = Paint()
-      ..shader = RadialGradient(
-        colors: [const Color(0xFFF5E7CA), const Color(0x44F5E7CA), Colors.transparent],
-        stops: const [0, 0.36, 1],
-      ).createShader(Rect.fromCircle(center: Offset(w * 0.29, h * 0.33), radius: h * 0.34));
+      ..shader =
+          RadialGradient(
+            colors: [
+              const Color(0xFFF5E7CA),
+              const Color(0x44F5E7CA),
+              Colors.transparent,
+            ],
+            stops: const [0, 0.36, 1],
+          ).createShader(
+            Rect.fromCircle(
+              center: Offset(w * 0.29, h * 0.33),
+              radius: h * 0.34,
+            ),
+          );
     canvas.drawCircle(Offset(w * 0.29, h * 0.33), h * 0.34, moonGlow);
-    canvas.drawCircle(Offset(w * 0.29, h * 0.33), h * 0.13, Paint()..color = const Color(0xFFF5E7CA));
-    canvas.drawCircle(Offset(w * 0.69, h * 0.56), h * 0.075, Paint()..color = const Color(0x99E5D4B5));
+    canvas.drawCircle(
+      Offset(w * 0.29, h * 0.33),
+      h * 0.13,
+      Paint()..color = const Color(0xFFF5E7CA),
+    );
+    canvas.drawCircle(
+      Offset(w * 0.69, h * 0.56),
+      h * 0.075,
+      Paint()..color = const Color(0x99E5D4B5),
+    );
 
     final hills = Path()
       ..moveTo(0, h)
@@ -358,8 +495,14 @@ class LumareelPosterPainter extends CustomPainter {
       ..lineTo(w, h * 0.64)
       ..lineTo(w, h)
       ..close();
-    canvas.drawPath(hills, Paint()..color = const Color(0xFF0A1317).withValues(alpha: 0.9));
-    canvas.drawRect(Rect.fromLTWH(0, h * 0.86, w, h * 0.14), Paint()..color = const Color(0x99060B0E));
+    canvas.drawPath(
+      hills,
+      Paint()..color = const Color(0xFF0A1317).withValues(alpha: 0.9),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(0, h * 0.86, w, h * 0.14),
+      Paint()..color = const Color(0x99060B0E),
+    );
   }
 
   void _paintGlass(Canvas canvas, Size s) {
@@ -369,7 +512,14 @@ class LumareelPosterPainter extends CustomPainter {
       ..shader = const LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [Color(0xFF0C3B42), Color(0xFF2D7E82), Color(0xFF9FB9AD), Color(0xFFD6B49C), Color(0xFF0D1C20), Color(0xFF091215)],
+        colors: [
+          Color(0xFF0C3B42),
+          Color(0xFF2D7E82),
+          Color(0xFF9FB9AD),
+          Color(0xFFD6B49C),
+          Color(0xFF0D1C20),
+          Color(0xFF091215),
+        ],
         stops: [0, 0.45, 0.66, 0.74, 0.76, 1],
       ).createShader(Offset.zero & s);
     canvas.drawRect(Offset.zero & s, sky);
@@ -378,18 +528,55 @@ class LumareelPosterPainter extends CustomPainter {
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 26);
     canvas.drawCircle(Offset(w * 0.78, h * 0.38), h * 0.20, glow);
 
-    void sheet(double left, double top, double width, double height, double angle, Color borderColor, Color fill) {
+    void sheet(
+      double left,
+      double top,
+      double width,
+      double height,
+      double angle,
+      Color borderColor,
+      Color fill,
+    ) {
       canvas.save();
       canvas.translate(w * left, h * top);
       canvas.rotate(angle);
-      final r = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset.zero, width: w * width, height: h * height), const Radius.circular(8));
+      final r = RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset.zero,
+          width: w * width,
+          height: h * height,
+        ),
+        const Radius.circular(8),
+      );
       canvas.drawRRect(r, Paint()..color = fill);
-      canvas.drawRRect(r, Paint()..style = PaintingStyle.stroke..strokeWidth = 1.2..color = borderColor);
+      canvas.drawRRect(
+        r,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2
+          ..color = borderColor,
+      );
       canvas.restore();
     }
 
-    sheet(0.36, 0.42, 0.24, 0.40, -0.15, const Color(0x77EBFFF5), const Color(0x22DAFFF0));
-    sheet(0.64, 0.46, 0.15, 0.29, 0.19, const Color(0x55FFEFD6), const Color(0x14FFE9C8));
+    sheet(
+      0.36,
+      0.42,
+      0.24,
+      0.40,
+      -0.15,
+      const Color(0x77EBFFF5),
+      const Color(0x22DAFFF0),
+    );
+    sheet(
+      0.64,
+      0.46,
+      0.15,
+      0.29,
+      0.19,
+      const Color(0x55FFEFD6),
+      const Color(0x14FFE9C8),
+    );
     final bottom = Paint()
       ..shader = const LinearGradient(
         begin: Alignment.topCenter,
@@ -406,16 +593,35 @@ class LumareelPosterPainter extends CustomPainter {
       ..shader = const LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [Color(0xFF0D2A20), Color(0xFF234B37), Color(0xFF6E7E56), Color(0xFF101A13)],
+        colors: [
+          Color(0xFF0D2A20),
+          Color(0xFF234B37),
+          Color(0xFF6E7E56),
+          Color(0xFF101A13),
+        ],
       ).createShader(Offset.zero & s);
     canvas.drawRect(Offset.zero & s, sky);
     final glow = Paint()
-      ..shader = RadialGradient(
-        colors: [const Color(0xDDE4FFA6), const Color(0x44E4FFA6), Colors.transparent],
-        stops: const [0, 0.32, 1],
-      ).createShader(Rect.fromCircle(center: Offset(w * 0.72, h * 0.30), radius: h * 0.28));
+      ..shader =
+          RadialGradient(
+            colors: [
+              const Color(0xDDE4FFA6),
+              const Color(0x44E4FFA6),
+              Colors.transparent,
+            ],
+            stops: const [0, 0.32, 1],
+          ).createShader(
+            Rect.fromCircle(
+              center: Offset(w * 0.72, h * 0.30),
+              radius: h * 0.28,
+            ),
+          );
     canvas.drawCircle(Offset(w * 0.72, h * 0.30), h * 0.28, glow);
-    canvas.drawCircle(Offset(w * 0.72, h * 0.30), h * 0.06, Paint()..color = const Color(0xFFE7FFAD));
+    canvas.drawCircle(
+      Offset(w * 0.72, h * 0.30),
+      h * 0.06,
+      Paint()..color = const Color(0xFFE7FFAD),
+    );
 
     final hills = Path()
       ..moveTo(0, h)
@@ -424,7 +630,10 @@ class LumareelPosterPainter extends CustomPainter {
       ..quadraticBezierTo(w * 0.68, h * 0.52, w, h * 0.7)
       ..lineTo(w, h)
       ..close();
-    canvas.drawPath(hills, Paint()..color = const Color(0xFF0B1B14).withValues(alpha: 0.92));
+    canvas.drawPath(
+      hills,
+      Paint()..color = const Color(0xFF0B1B14).withValues(alpha: 0.92),
+    );
 
     final pine = Paint()
       ..color = const Color(0xFF08130E)
@@ -433,12 +642,25 @@ class LumareelPosterPainter extends CustomPainter {
     for (var i = 0; i < 14; i++) {
       final x = w * (0.06 + i * 0.068);
       final top = h * (0.38 + ((i * 37) % 23) / 100);
-      canvas.drawLine(Offset(x, h * 0.9), Offset(x, top), pine..strokeWidth = math.max(1.0, w * 0.006));
-      canvas.drawLine(Offset(x, top + h * 0.08), Offset(x - w * 0.025, top + h * 0.16), pine);
-      canvas.drawLine(Offset(x, top + h * 0.06), Offset(x + w * 0.025, top + h * 0.15), pine);
+      canvas.drawLine(
+        Offset(x, h * 0.9),
+        Offset(x, top),
+        pine..strokeWidth = math.max(1.0, w * 0.006),
+      );
+      canvas.drawLine(
+        Offset(x, top + h * 0.08),
+        Offset(x - w * 0.025, top + h * 0.16),
+        pine,
+      );
+      canvas.drawLine(
+        Offset(x, top + h * 0.06),
+        Offset(x + w * 0.025, top + h * 0.15),
+        pine,
+      );
     }
   }
 
   @override
-  bool shouldRepaint(covariant LumareelPosterPainter oldDelegate) => oldDelegate.variant != variant;
+  bool shouldRepaint(covariant LumareelPosterPainter oldDelegate) =>
+      oldDelegate.variant != variant;
 }

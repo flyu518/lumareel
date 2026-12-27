@@ -12,6 +12,7 @@ import 'package:lumareel/models/media_item.dart';
 import 'package:lumareel/models/playback_segments.dart';
 import 'package:lumareel/models/subtitle_task.dart';
 import 'package:lumareel/services/lumareel_database.dart';
+import 'package:lumareel/services/library_filter.dart';
 import 'package:lumareel/services/providers.dart';
 import 'package:lumareel/services/recording.dart';
 import 'package:lumareel/services/series_parser.dart';
@@ -770,6 +771,194 @@ void main() {
       final result = await empty.testConnection();
       expect(result.ok, isFalse);
       expect(result.message, contains('API Key'));
+    });
+  });
+
+  group('library filter and sort', () {
+    MediaItem item(
+      String path,
+      String title, {
+      int durationMs = 0,
+      int lastPositionMs = 0,
+      int lastPlayedAt = 0,
+      int addedAt = 0,
+      String? subtitlePath,
+    }) => MediaItem(
+      path: path,
+      title: title,
+      durationMs: durationMs,
+      lastPositionMs: lastPositionMs,
+      lastPlayedAt: lastPlayedAt,
+      addedAt: addedAt,
+      subtitlePath: subtitlePath,
+    );
+
+    final items = [
+      item(
+        r'D:\v\North Road S01E01.mp4',
+        'North Road S01E01',
+        durationMs: 45 * 60 * 1000,
+        lastPositionMs: 10 * 60 * 1000,
+        lastPlayedAt: 300,
+        addedAt: 1,
+        subtitlePath: r'D:\v\a.srt',
+      ),
+      item(
+        r'D:\v\Holiday 2026.mp4',
+        'Holiday 2026',
+        durationMs: 5 * 60 * 1000,
+        addedAt: 3,
+      ),
+      item(
+        r'D:\v\North Road S01E02.mp4',
+        'North Road S01E02',
+        durationMs: 2 * 60 * 60 * 1000,
+        lastPositionMs: 30 * 60 * 1000,
+        lastPlayedAt: 200,
+        addedAt: 2,
+        subtitlePath: r'D:\v\b.srt',
+      ),
+      item(
+        r'D:\v\Unstarted Long Film.MP4',
+        'Unstarted Long Film',
+        durationMs: 70 * 60 * 1000,
+        lastPlayedAt: 100,
+        addedAt: 4,
+      ),
+    ];
+
+    test(
+      'searches title and file name with case-insensitive multi-term queries',
+      () {
+        expect(
+          filterAndSortLibrary(
+            items,
+            query: 'north',
+          ).map((entry) => entry.title),
+          ['North Road S01E01', 'North Road S01E02'],
+        );
+        expect(
+          filterAndSortLibrary(items, query: 'road 02').single.title,
+          'North Road S01E02',
+        );
+        expect(
+          filterAndSortLibrary(items, query: 'HOLIDAY').single.title,
+          'Holiday 2026',
+        );
+        expect(filterAndSortLibrary(items, query: '  mp4  '), hasLength(4));
+        expect(filterAndSortLibrary(items, query: 'missing'), isEmpty);
+      },
+    );
+
+    test('filters by subtitle state, progress and duration buckets', () {
+      expect(
+        filterAndSortLibrary(
+          items,
+          filter: 'subtitles',
+        ).map((entry) => entry.fileName),
+        ['North Road S01E01.mp4', 'North Road S01E02.mp4'],
+      );
+      expect(
+        filterAndSortLibrary(
+          items,
+          filter: 'noSubtitles',
+        ).map((entry) => entry.fileName),
+        ['Unstarted Long Film.MP4', 'Holiday 2026.mp4'],
+      );
+      expect(
+        filterAndSortLibrary(
+          items,
+          filter: 'inProgress',
+        ).map((entry) => entry.fileName),
+        ['North Road S01E01.mp4', 'North Road S01E02.mp4'],
+      );
+      expect(
+        filterAndSortLibrary(
+          items,
+          filter: 'unstarted',
+        ).map((entry) => entry.fileName),
+        ['Unstarted Long Film.MP4', 'Holiday 2026.mp4'],
+      );
+      expect(
+        filterAndSortLibrary(items, durationFilter: 'short').single.title,
+        'Holiday 2026',
+      );
+      expect(
+        filterAndSortLibrary(items, durationFilter: 'medium').single.title,
+        'North Road S01E01',
+      );
+      expect(
+        filterAndSortLibrary(
+          items,
+          durationFilter: 'long',
+        ).map((entry) => entry.fileName),
+        ['North Road S01E02.mp4', 'Unstarted Long Film.MP4'],
+      );
+    });
+
+    test('sorts by recent added, title, duration and progress', () {
+      expect(
+        filterAndSortLibrary(
+          items,
+          sort: 'recentAdded',
+        ).map((entry) => entry.fileName),
+        [
+          'Unstarted Long Film.MP4',
+          'Holiday 2026.mp4',
+          'North Road S01E02.mp4',
+          'North Road S01E01.mp4',
+        ],
+      );
+      expect(
+        filterAndSortLibrary(
+          items,
+          sort: 'title',
+        ).map((entry) => entry.fileName),
+        [
+          'Holiday 2026.mp4',
+          'North Road S01E01.mp4',
+          'North Road S01E02.mp4',
+          'Unstarted Long Film.MP4',
+        ],
+      );
+      expect(
+        filterAndSortLibrary(
+          items,
+          sort: 'duration',
+        ).map((entry) => entry.fileName),
+        [
+          'North Road S01E02.mp4',
+          'Unstarted Long Film.MP4',
+          'North Road S01E01.mp4',
+          'Holiday 2026.mp4',
+        ],
+      );
+      expect(
+        filterAndSortLibrary(
+          items,
+          sort: 'progress',
+        ).map((entry) => entry.fileName),
+        [
+          'North Road S01E02.mp4',
+          'North Road S01E01.mp4',
+          'Unstarted Long Film.MP4',
+          'Holiday 2026.mp4',
+        ],
+      );
+    });
+
+    test('combines query, filters and sort', () {
+      final result = filterAndSortLibrary(
+        items,
+        query: 'north',
+        filter: 'subtitles',
+        durationFilter: 'medium',
+        sort: 'title',
+      );
+      expect(result.single.title, 'North Road S01E01');
+      expect(libraryFilterLabels, hasLength(5));
+      expect(libraryDurationFilterLabels, hasLength(4));
+      expect(librarySortLabel('unknown'), '最近播放');
     });
   });
 

@@ -26,6 +26,7 @@ import 'models/playback_segments.dart';
 import 'models/subtitle_cue.dart';
 import 'models/subtitle_task.dart';
 import 'services/lumareel_database.dart';
+import 'services/library_filter.dart';
 import 'services/providers.dart';
 import 'services/recording.dart';
 import 'services/secret_store.dart';
@@ -49,6 +50,10 @@ class LumareelController extends ChangeNotifier with TrayListener {
 
   final List<MediaItem> _library = [];
   final List<SubtitleCue> _cues = [];
+  String libraryFilter = libraryFilterAll;
+  String libraryDurationFilter = libraryDurationAll;
+  String librarySort = librarySortRecentPlayed;
+  String libraryQuery = '';
 
   List<VideoList> videoLists = [];
   List<Series> allSeries = [];
@@ -159,6 +164,42 @@ class LumareelController extends ChangeNotifier with TrayListener {
       return b.addedAt.compareTo(a.addedAt);
     });
     return items;
+  }
+
+  Future<void> setLibraryFilter(String value) async {
+    if (!libraryFilterKeys.contains(value) || libraryFilter == value) return;
+    libraryFilter = value;
+    await _saveSettings();
+    _notify();
+  }
+
+  Future<void> setLibraryDurationFilter(String value) async {
+    if (!libraryDurationFilterKeys.contains(value) ||
+        libraryDurationFilter == value) {
+      return;
+    }
+    libraryDurationFilter = value;
+    await _saveSettings();
+    _notify();
+  }
+
+  Future<void> setLibrarySort(String value) async {
+    if (!librarySortKeys.contains(value) || librarySort == value) return;
+    librarySort = value;
+    await _saveSettings();
+    _notify();
+  }
+
+  void setLibraryQuery(String value) {
+    libraryQuery = value;
+  }
+
+  Future<void> resetLibraryFilters() async {
+    libraryFilter = libraryFilterAll;
+    libraryDurationFilter = libraryDurationAll;
+    libraryQuery = '';
+    await _saveSettings();
+    _notify();
   }
 
   List<SubtitleCue> get cues => List.unmodifiable(_cues);
@@ -290,6 +331,19 @@ class LumareelController extends ChangeNotifier with TrayListener {
             .clamp(0, 100)
             .toDouble();
     subtitleOutline = settings['subtitleOutline'] as bool? ?? true;
+    final savedLibraryFilter = settings['libraryFilter'] as String?;
+    libraryFilter = libraryFilterKeys.contains(savedLibraryFilter)
+        ? savedLibraryFilter!
+        : libraryFilterAll;
+    final savedDurationFilter = settings['libraryDurationFilter'] as String?;
+    libraryDurationFilter =
+        libraryDurationFilterKeys.contains(savedDurationFilter)
+        ? savedDurationFilter!
+        : libraryDurationAll;
+    final savedLibrarySort = settings['librarySort'] as String?;
+    librarySort = librarySortKeys.contains(savedLibrarySort)
+        ? savedLibrarySort!
+        : librarySortRecentPlayed;
     cloudBaseUrl = normalizeOpenAiBaseUrl(
       (settings['cloudBaseUrl'] as String?) ??
           Platform.environment['LUMAREEL_OPENAI_BASE_URL'],
@@ -2747,6 +2801,9 @@ class LumareelController extends ChangeNotifier with TrayListener {
         'closeToTray': closeToTray,
         'cloudBaseUrl': cloudBaseUrl,
         'cloudModel': cloudModel,
+        'libraryFilter': libraryFilter,
+        'libraryDurationFilter': libraryDurationFilter,
+        'librarySort': librarySort,
       });
     } catch (_) {}
   }

@@ -20,6 +20,8 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
 
 ![迷你置顶小窗](docs/screenshots/mini_player.png)
 
+![媒体库：搜索、筛选与排序](docs/screenshots/library.png)
+
 ## 当前进度
 
 - [x] 完整功能方案与自查清单 — [docs/PRODUCT_PLAN.md](docs/PRODUCT_PLAN.md)
@@ -130,6 +132,12 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
   - 不修改用户当前默认播放器（实测 `.mp4` 默认值保持 `TransubPlayer.mp4` 不变）；用户可在右键「打开方式」中选择 Lumareel；卸载时移除全部应用/ProgID/OpenWith 注册项
   - 新增 `tool/sign_windows.ps1`：可选 Authenticode 签名脚本，支持证书指纹或 PFX + 密码、SHA256 时间戳，默认签 Release exe 与 `dist\Lumareel-*-setup.exe`（仓库不包含证书）
   - 真实验证：9 个扩展名 `OpenWithProgids` 全部写入、默认关联未被修改、安装/卸载后注册表干净
+- [x] **第二十阶段（媒体库搜索、筛选与排序）**
+  - 媒体库新增搜索框：按标题或文件名匹配，忽略大小写，支持多个空格分隔关键词同时匹配
+  - 筛选：字幕状态（全部 / 有字幕 / 无字幕）、观看状态（观看中 / 未开始）、时长区间（全部时长 / <10 分钟 / 10–60 分钟 / >60 分钟）
+  - 排序：最近播放、最近添加、标题 A–Z、时长（长→短）、观看进度；筛选与排序写入本地设置跨重启保留，搜索词在本次会话内保留
+  - 无匹配结果时显示空状态与「清除搜索与筛选」；筛选/排序变化时海报配色保持稳定（基于媒体原顺序）
+  - 纯函数 `filterAndSortLibrary()` 与 4 项筛选/排序测试
 - [ ] 能力提供方 / 可选组件包、云端 ASR 与模型管理器
 - [ ] 代码签名、最终许可证确认与 macOS 实机验证/打包
 
@@ -169,9 +177,9 @@ pwsh -File tool\package_windows.ps1 -SkipBuild -NoInstaller
 
 输出：
 
-- 暂存目录：`build\package\Lumareel-0.16.0-windows-x64\`
-- 安装程序：`dist\Lumareel-0.16.0-windows-x64-setup.exe`
-- 便携压缩包：`dist\Lumareel-0.16.0-windows-x64-portable.zip`
+- 暂存目录：`build\package\Lumareel-0.17.0-windows-x64\`
+- 安装程序：`dist\Lumareel-0.17.0-windows-x64-setup.exe`
+- 便携压缩包：`dist\Lumareel-0.17.0-windows-x64-portable.zip`
 
 生成安装程序需要本机有 Inno Setup 6（`ISCC.exe` 在 PATH 中，或默认位于 `%LOCALAPPDATA%\Programs\Inno Setup 6` / `Program Files (x86)\Inno Setup 6`）；找不到时只跳过安装程序并给出警告，仍会生成便携 ZIP。安装程序默认按当前用户安装、卸载保留用户数据；安装向导目前为英文界面。便携包默认不包含 ffmpeg / yt-dlp / whisper.cpp / 模型（见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）；压缩包内提供 `tool\fetch_tools.ps1` 与 `Install-Lumareel.ps1`。个人便携备份可用 `-IncludeTools` 把本机 `tools\` 一起打进包。
 
@@ -195,7 +203,7 @@ flutter analyze
 flutter test
 ```
 
-当前 32 项测试覆盖 SRT 解析、剧集文件名识别、SQLite 媒体/剧集/多列表/下载任务/字幕任务/片头片尾/书签、数据库重开、yt-dlp 格式/进度解析、剪贴板 URL 提取、字幕格式化、字幕延迟计算与格式化、睡眠定时剩余时间格式化、音轨显示名格式化、云端 Base URL/模型归一化与 Provider 就绪检查、真实 ffmpeg 字幕流水线，以及录制参数构建与真实 MP4 / GIF / 字幕烧录导出。
+当前 36 项测试覆盖 SRT 解析、剧集文件名识别、SQLite 媒体/剧集/多列表/下载任务/字幕任务/片头片尾/书签、数据库重开、yt-dlp 格式/进度解析、剪贴板 URL 提取、字幕格式化、字幕延迟计算与格式化、睡眠定时剩余时间格式化、音轨显示名格式化、云端 Base URL/模型归一化与 Provider 就绪检查、媒体库多关键词搜索/状态筛选/时长筛选/5 种排序、真实 ffmpeg 字幕流水线，以及录制参数构建与真实 MP4 / GIF / 字幕烧录导出。
 
 ## 当前限制
 
@@ -211,6 +219,7 @@ flutter test
 - 音轨切换与逐帧步进已在 Windows 上通过 `--audio-smoke` / `--frame-smoke` 自动化验证，工具面板界面也已截图检查；尚未做人工点击级验收，macOS 上尚未验证。音轨选择不跨重启保存；“精确跳转”提供 ±0.1 秒微调而非任意毫秒输入。
 - 云端翻译配置已通过 `--cloud-smoke` 验证 DPAPI 加密写入/读取/清除、密钥不落 SQLite 及测试连接失败路径；没有真实 API Key，因此未验证真实云端翻译成功响应（仅验证了无 Key 与连接失败的报错路径）。macOS Keychain 后备路径与设置页云端表单尚未人工点击验收。
 - Windows 安装程序已真实完成静默安装 → 启动冒烟 → 静默卸载验证，并验证了 9 种视频格式的「打开方式」注册与卸载清理；但安装包尚未做代码签名（SmartScreen 可能提示），`tool/sign_windows.ps1` 仅验证了无证书/缺少 PFX 的参数校验，尚未用真实证书签名；安装向导为英文，未强制设置默认播放器，未注册右键菜单，卸载默认保留用户数据。macOS 安装包与公证尚未进行。
+- 媒体库搜索/筛选/排序的过滤逻辑已有单元测试覆盖；界面已用实际运行截图检查，但搜索框输入、下拉排序等点击交互尚未做人工/CUA 验收。筛选不包含“已看完/来源”等尚未持久化的状态；标题搜索不检索字幕文本。
 - 无边框窗口的边缘缩放、系统托盘、全局快捷键与桌面录屏尚未实现；拖动窗口的通知抑制依赖 window_manager 的移动事件与 1.4 秒兜底定时器。
 - macOS 运行器已生成，但尚未在 Mac 上构建验证。
 - 便携包未做代码签名，首次运行可能触发 SmartScreen；应用自身许可证待定，第三方组件与再分发注意点见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
