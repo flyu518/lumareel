@@ -53,6 +53,8 @@ const Set<String> _devInvocationFlags = {
   '--cover-smoke',
   '--series-smoke',
   '--playlist-loop-smoke',
+  '--cover-freeze-smoke',
+  '--loop-context-smoke',
   '--remote-smoke',
   '--ui-shot',
   '--record-clip',
@@ -284,6 +286,12 @@ Future<void> main(List<String> args) async {
   if (args.contains('--playlist-loop-smoke')) {
     unawaited(_runPlaylistLoopSmoke(controller));
   }
+  if (args.contains('--cover-freeze-smoke')) {
+    unawaited(_runCoverFreezeSmoke(controller));
+  }
+  if (args.contains('--loop-context-smoke')) {
+    unawaited(_runLoopContextSmoke(controller));
+  }
   final remoteSmokeIndex = args.indexOf('--remote-smoke');
   if (remoteSmokeIndex >= 0) {
     final url = remoteSmokeIndex + 1 < args.length
@@ -356,7 +364,9 @@ Future<void> main(List<String> args) async {
     controller: controller,
     navigatorKey: _appNavigatorKey,
   );
-  final screenshotMode = args.contains('--loop-edit-shot') ||
+  final screenshotMode =
+      args.contains('--loop-edit-shot') ||
+      args.contains('--cover-freeze-smoke') ||
       (Platform.environment['LUMAREEL_SHOT_PATH'] ?? '').trim().isNotEmpty;
   runApp(
     screenshotMode
@@ -1262,6 +1272,265 @@ Future<void> _runPlaylistLoopSmoke(LumareelController controller) async {
     result['error'] = exception.toString();
   }
   await _writeSmokeResult('lumareel_playlist_loop_smoke.txt', result);
+  await controller.quitFromTray();
+}
+
+/// Verifies that a playing playlist thumbnail stays frozen while the progress
+/// bucket advances, and only refreshes after pausing. Run with two local demo
+/// clips (the opened file plus a sibling `demo_multi_audio.mp4`). The
+/// screenshots in `build/screens/cover_freeze_*.png` are compared externally.
+Future<void> _runCoverFreezeSmoke(LumareelController controller) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  final outDir = Directory(p.join(Directory.current.path, 'build', 'screens'));
+  try {
+    await _waitForMediaReady(controller);
+    final firstPath = controller.current?.path;
+    if (firstPath == null) {
+      result['error'] = 'no media opened';
+    } else {
+      final secondPath = p.join(p.dirname(firstPath), 'demo_multi_audio.mp4');
+      if (await File(secondPath).exists()) {
+        await controller.openPath(secondPath, autoplay: false);
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+      }
+      final first = controller.mediaAtPath(firstPath);
+      final second = await File(secondPath).exists()
+          ? controller.mediaAtPath(secondPath)
+          : null;
+      if (first == null) {
+        result['error'] = 'first demo file is not in the library';
+      } else {
+        // Start from the beginning so the only thumbnail shown while playing
+        // is the configured cover (not a progress frame carried over from a
+        // previous run), and keep the whole probe inside the short demo clip.
+        first.lastPositionMs = 0;
+        final coverPath = await controller.coverFor(first);
+        result['coverReady'] = coverPath != null;
+        final list = await controller.createVideoList(
+          '缩略图测试列表',
+          description: '验证播放时列表缩略图不随进度变化',
+        );
+        await controller.setMediaLists(first.path, {list.id});
+        if (second != null) {
+          await controller.setMediaLists(second.path, {list.id});
+        }
+        await controller.setLoopPlaylist(false);
+        VideoList? createdList;
+        for (final candidate in controller.videoLists) {
+          if (candidate.id == list.id) createdList = candidate;
+        }
+        if (createdList == null) {
+          result['error'] = 'list not found';
+        } else {
+          controller.setSection(AppSection.player);
+          await controller.playVideoList(createdList);
+          await _waitForMediaReady(controller);
+          result['startedAtFirst'] = controller.current?.path == first.path;
+          result['listItemCount'] = createdList.paths.length;
+          result['durationMs'] = controller.duration.inMilliseconds;
+
+          Future<bool> waitForPosition(int targetMs) async {
+            final deadline = DateTime.now().add(const Duration(seconds: 20));
+            while (DateTime.now().isBefore(deadline)) {
+              if (controller.position.inMilliseconds >= targetMs) return true;
+              await Future<void>.delayed(const Duration(milliseconds: 100));
+            }
+            return false;
+          }
+
+          Future<void> shot(String name) async {
+            final target = p.join(outDir.path, 'cover_freeze_$name.png');
+            final saved = await _captureAppScreenshot(target);
+            result[name] = <String, Object?>{
+              'shotSaved': saved,
+              'positionMs': controller.position.inMilliseconds,
+              'playing': controller.playing,
+              'sameMedia': controller.current?.path == first.path,
+            };
+          }
+
+          // 1) Playing from the start: the current playlist thumbnail shows
+          //    the configured cover and must not change when the progress
+          //    bucket advances (capture at ~1.5s and ~5.7s).
+          await waitForPosition(1300);
+          await shot('play_a');
+          await waitForPosition(5500);
+          await shot('play_b');
+
+          // 2) Pause: the current item may catch up with the paused position.
+          await controller.pause();
+          await Future<void>.delayed(const Duration(milliseconds: 1300));
+          await shot('paused');
+
+          // 3) Resume: the paused progress frame is frozen; it must stay put
+          //    while playback continues into later buckets.
+          await controller.togglePlay();
+          await Future<void>.delayed(const Duration(milliseconds: 350));
+          await shot('resume_a');
+          final resumeA = result['resume_a'] as Map<String, Object?>;
+          await waitForPosition((resumeA['positionMs'] as int) + 2200);
+          await shot('resume_b');
+
+          // 4) Pause again: the thumbnail catches up with the new position.
+          await controller.pause();
+          await Future<void>.delayed(const Duration(milliseconds: 1300));
+          await shot('paused_again');
+          await controller.pause();
+
+          final playA = result['play_a'] as Map<String, Object?>;
+          final playB = result['play_b'] as Map<String, Object?>;
+          final resumeB = result['resume_b'] as Map<String, Object?>;
+          final totalMs = controller.duration.inMilliseconds;
+          int bucketOf(int positionMs) {
+            final bucket = totalMs > 0 && totalMs <= 30000 ? 1000 : 5000;
+            return positionMs ~/ bucket;
+          }
+
+          result['playPositionsMs'] = [
+            playA['positionMs'],
+            playB['positionMs'],
+          ];
+          result['resumePositionsMs'] = [
+            resumeA['positionMs'],
+            resumeB['positionMs'],
+          ];
+          result['progressBucketAdvancedWhilePlaying'] =
+              bucketOf(playB['positionMs'] as int) >
+              bucketOf(playA['positionMs'] as int);
+          result['resumeBucketAdvanced'] =
+              bucketOf(resumeB['positionMs'] as int) >
+              bucketOf(resumeA['positionMs'] as int);
+          result['playShotsWerePlaying'] =
+              playA['playing'] == true && playB['playing'] == true;
+          result['resumeShotsWerePlaying'] =
+              resumeA['playing'] == true && resumeB['playing'] == true;
+          result['error'] = controller.error;
+        }
+      }
+    }
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  await _writeSmokeResult('lumareel_cover_freeze_smoke.txt', result);
+  await controller.quitFromTray();
+}
+
+/// Verifies that list-loop follows the playlist shown in the player side panel
+/// even when the queue did not come from "play all": a video opened from the
+/// media library should advance/wrap through the library, and picking an item
+/// from the side panel should keep the list queue (next wraps to the first
+/// item) instead of replaying the current video forever.
+Future<void> _runLoopContextSmoke(LumareelController controller) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  try {
+    await _waitForMediaReady(controller);
+    final firstPath = controller.current?.path;
+    if (firstPath == null) {
+      result['error'] = 'no media opened';
+    } else {
+      final secondPath = p.join(p.dirname(firstPath), 'demo_multi_audio.mp4');
+      if (!await File(secondPath).exists()) {
+        result['error'] = 'need two local demo clips';
+      } else {
+        await controller.openPath(secondPath, autoplay: false);
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        final first = controller.mediaAtPath(firstPath);
+        final second = controller.mediaAtPath(secondPath);
+        if (first == null || second == null) {
+          result['error'] = 'demo clips missing from library';
+        } else {
+          await controller.setLoopPlaylist(true);
+
+          Future<void> finishCurrent() async {
+            final total = controller.duration.inMilliseconds;
+            final target = total > 2000
+                ? total - 900
+                : (total > 200 ? total - 100 : 0);
+            await controller.seekTo(Duration(milliseconds: target));
+            if (!controller.playing) await controller.togglePlay();
+          }
+
+          Future<bool> waitForCurrent(
+            String path, {
+            int seconds = 12,
+          }) async {
+            final deadline = DateTime.now().add(Duration(seconds: seconds));
+            while (DateTime.now().isBefore(deadline)) {
+              if (controller.current?.path == path) return true;
+              await Future<void>.delayed(const Duration(milliseconds: 200));
+            }
+            return controller.current?.path == path;
+          }
+
+          // A) No video list exists: the side panel shows the media library,
+          //    so list-loop must advance to the next library video and wrap.
+          await controller.openPath(first.path, autoplay: true);
+          await _waitForMediaReady(controller);
+          result['libraryQueueNextIsSecond'] =
+              controller.queuedNextItem?.path == second.path;
+          result['libraryQueueHasNoList'] = controller.activeQueueList == null;
+          await Future<void>.delayed(const Duration(milliseconds: 400));
+          await finishCurrent();
+          final advanced = await waitForCurrent(second.path);
+          result['libraryAdvancedToSecond'] = advanced;
+          if (advanced) {
+            await _waitForMediaReady(controller);
+            await finishCurrent();
+            result['libraryWrappedToFirst'] = await waitForCurrent(first.path);
+          }
+
+          // B) Picking an item in the side panel of a video list must keep the
+          //    list queue, so the next item wraps back to the first.
+          final list = await controller.createVideoList(
+            '循环上下文测试列表',
+            description: '验证侧栏点击后仍按列表循环',
+          );
+          await controller.setMediaLists(first.path, {list.id});
+          await controller.setMediaLists(second.path, {list.id});
+          VideoList? createdList;
+          for (final candidate in controller.videoLists) {
+            if (candidate.id == list.id) createdList = candidate;
+          }
+          if (createdList == null) {
+            result['error'] = 'list not found';
+          } else {
+            await controller.playVideoList(createdList, startIndex: 0);
+            await _waitForMediaReady(controller);
+            await Future<void>.delayed(const Duration(milliseconds: 500));
+            await controller.playPlaylistItem(second);
+            await _waitForMediaReady(controller);
+            result['panelClickStayedOnSecond'] =
+                controller.current?.path == second.path;
+            result['panelClickKeptListQueue'] =
+                controller.queuedNextItem?.path == first.path;
+            result['panelClickActiveList'] =
+                controller.activeQueueList?.id == list.id;
+            await Future<void>.delayed(const Duration(milliseconds: 500));
+            await finishCurrent();
+            result['panelClickWrappedToFirst'] = await waitForCurrent(first.path);
+
+            // C) Opening a list member from the library card should seed the
+            //    same list queue the side panel shows.
+            await controller.openPath(second.path, autoplay: true);
+            await _waitForMediaReady(controller);
+            result['listMemberOpenUsesListQueue'] =
+                controller.queuedNextItem?.path == first.path &&
+                controller.activeQueueList?.id == list.id;
+            await Future<void>.delayed(const Duration(milliseconds: 500));
+            await finishCurrent();
+            result['listMemberOpenWrappedToFirst'] =
+                await waitForCurrent(first.path);
+          }
+          await controller.pause();
+        }
+      }
+    }
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  await _writeSmokeResult('lumareel_loop_context_smoke.txt', result);
   await controller.quitFromTray();
 }
 

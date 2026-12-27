@@ -15,7 +15,8 @@ import 'package:lumareel/services/lumareel_database.dart';
 import 'package:lumareel/services/library_filter.dart';
 import 'package:lumareel/services/loop_range.dart';
 import 'package:lumareel/services/download_utils.dart';
-import 'package:lumareel/services/media_cover.dart' show progressFrameMsFor;
+import 'package:lumareel/services/media_cover.dart'
+    show displayedProgressFrameMs, progressFrameMsFor;
 import 'package:lumareel/services/playlist_queue.dart';
 import 'package:lumareel/services/providers.dart';
 import 'package:lumareel/services/player_gestures.dart';
@@ -1420,6 +1421,99 @@ void main() {
             durationMs: 0,
             lastPositionMs: 5000,
           ),
+        ),
+        isNull,
+      );
+    });
+
+    test('freezes the current thumbnail while playing and catches up on pause', () {
+      final item = MediaItem(
+        path: r'D:\videos\long.mp4',
+        title: 'long',
+        durationMs: 60000,
+        lastPositionMs: 12000,
+      );
+      // Paused: the thumbnail follows the saved position bucket.
+      expect(
+        displayedProgressFrameMs(
+          item: item,
+          isCurrent: true,
+          isPlaying: false,
+          frozenMs: null,
+        ),
+        10000,
+      );
+      // Playing: keep the frame that was already on screen.
+      expect(
+        displayedProgressFrameMs(
+          item: item,
+          isCurrent: true,
+          isPlaying: true,
+          frozenMs: 10000,
+        ),
+        10000,
+      );
+      // ...even after playback has moved into later progress buckets.
+      item.lastPositionMs = 23000;
+      expect(
+        displayedProgressFrameMs(
+          item: item,
+          isCurrent: true,
+          isPlaying: true,
+          frozenMs: 10000,
+        ),
+        10000,
+      );
+      // Starting playback before a progress frame was rendered keeps the
+      // configured cover instead of switching mid-playback.
+      expect(
+        displayedProgressFrameMs(
+          item: item,
+          isCurrent: true,
+          isPlaying: true,
+          frozenMs: null,
+        ),
+        isNull,
+      );
+      // Pausing catches the thumbnail up with the paused position.
+      expect(
+        displayedProgressFrameMs(
+          item: item,
+          isCurrent: true,
+          isPlaying: false,
+          frozenMs: 10000,
+        ),
+        20000,
+      );
+      // Non-current playlist entries still show their own saved progress.
+      expect(
+        displayedProgressFrameMs(
+          item: item,
+          isCurrent: false,
+          isPlaying: true,
+          frozenMs: 10000,
+        ),
+        20000,
+      );
+      // Finished videos fall back to the configured cover.
+      item.lastPositionMs = 59500;
+      expect(
+        displayedProgressFrameMs(
+          item: item,
+          isCurrent: false,
+          isPlaying: true,
+          frozenMs: 10000,
+        ),
+        isNull,
+      );
+      // The local-only opt-out still disables progress frames entirely.
+      expect(
+        displayedProgressFrameMs(
+          item: item,
+          isCurrent: false,
+          isPlaying: false,
+          frozenMs: null,
+          useProgressFrame: false,
         ),
         isNull,
       );

@@ -1808,18 +1808,25 @@ class _PlayerSidePanel extends StatelessWidget {
     var listTitle = '媒体库';
     var playlistItems = <MediaItem>[];
     if (series == null) {
-      for (final list in c.videoLists) {
-        if (list.paths.contains(media.path)) {
+      final queued = c.queuedItems;
+      if (queued.any((item) => item.path == media.path)) {
+        // Show the active queue order so looping through a list or the media
+        // library does not reshuffle the panel as each item starts.
+        listTitle = c.activeQueueList?.title ?? '媒体库';
+        playlistItems = queued;
+      } else {
+        for (final list in c.videoLists) {
+          if (!list.paths.contains(media.path)) continue;
           listTitle = list.title;
-          final paths = list.paths.toSet();
-          playlistItems = c.libraryItems
-              .where((item) => paths.contains(item.path))
-              .toList();
+          for (final path in list.paths) {
+            final listItem = c.mediaAtPath(path);
+            if (listItem != null) playlistItems.add(listItem);
+          }
           break;
         }
-      }
-      if (playlistItems.isEmpty) {
-        playlistItems = List<MediaItem>.of(c.libraryItems);
+        if (playlistItems.isEmpty) {
+          playlistItems = List<MediaItem>.of(c.libraryItems);
+        }
       }
     }
     final items = series?.episodes ?? playlistItems;
@@ -1958,7 +1965,7 @@ class _PlayerSidePanel extends StatelessWidget {
                           if (series != null) {
                             unawaited(c.playSeriesEpisode(item));
                           } else {
-                            unawaited(c.openPath(item.path));
+                            unawaited(c.playPlaylistItem(item));
                           }
                         },
                       );

@@ -198,6 +198,9 @@ class LumareelController extends ChangeNotifier with TrayListener {
 
   List<String>? _playQueue;
   int _queueIndex = 0;
+  /// Video list that seeded the active queue, or null when the queue follows
+  /// the series or the whole media library.
+  String? _queueListId;
 
   // ---------------------------------------------------------------------------
   // Getters
@@ -348,6 +351,31 @@ class LumareelController extends ChangeNotifier with TrayListener {
     return null;
   }
 
+  /// Items of the active playback queue, in queue order.
+  List<MediaItem> get queuedItems {
+    final queue = _playQueue;
+    if (queue == null || queue.isEmpty) return const [];
+    final items = <MediaItem>[];
+    for (final path in queue) {
+      final item = mediaAtPath(path);
+      if (item != null) items.add(item);
+    }
+    return List.unmodifiable(items);
+  }
+
+  /// The video list that seeded the active queue, when it still exists and
+  /// still contains the current media.
+  VideoList? get activeQueueList {
+    final id = _queueListId;
+    if (id == null) return null;
+    for (final list in videoLists) {
+      if (list.id != id) continue;
+      if (current == null || !list.paths.contains(current!.path)) return null;
+      return list;
+    }
+    return null;
+  }
+
   bool _isPathPlayable(String path) {
     final item = mediaAtPath(path);
     if (item?.isRemote == true) return true;
@@ -460,7 +488,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
         _library.where((item) => File(item.path).existsSync()).toList()
           ..sort((a, b) => b.lastPlayedAt.compareTo(a.lastPlayedAt));
     if (existing.isNotEmpty) {
-      _setQueueForSeries(existing.first);
+      _setQueueForItem(existing.first);
       await _openMedia(existing.first, autoplay: false, switchSection: false);
     }
     _startClipboardWatch();
@@ -526,7 +554,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
       _db.upsertMedia(media);
       _db.cleanupOrphanSeries();
       _reloadCollections();
-      if (current?.path == media.path) _setQueueForSeries(media);
+      if (current?.path == media.path) _setQueueForItem(media);
       _notify();
       _setNotice('已将「${media.title}」从剧集移除');
       return;
@@ -560,7 +588,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     media.episodeNumber = (episodeNumber ?? 1).clamp(1, 9999).toInt();
     _db.upsertMedia(media);
     _reloadCollections();
-    if (current?.path == media.path) _setQueueForSeries(media);
+    if (current?.path == media.path) _setQueueForItem(media);
     _notify();
     _setNotice(
       '已将「${media.title}」加入剧集「$title」· 第 ${media.episodeNumber} 集',
@@ -572,16 +600,48 @@ class LumareelController extends ChangeNotifier with TrayListener {
     videoLists = _db.loadVideoLists();
   }
 
-  void _setQueueForSeries(MediaItem item) {
+  /// Keeps the playback queue in sync with the playlist the player side panel
+  /// shows for [item]: series episodes, else the first video list containing
+  /// the item, else the whole media library. Without the list/library fallback
+  /// list-loop would find no queue and replay the current video instead.
+  void _setQueueForItem(MediaItem item) {
     final episodes = episodesForSeries(item.seriesId);
-    if (episodes.isEmpty) {
-      _playQueue = null;
-      _queueIndex = 0;
+    if (episodes.isNotEmpty) {
+      final index = episodes.indexWhere((episode) => episode.path == item.path);
+      _playQueue = episodes.map((episode) => episode.path).toList();
+      _queueIndex = index < 0 ? 0 : index;
+      _queueListId = null;
       return;
     }
-    final index = episodes.indexWhere((episode) => episode.path == item.path);
-    _playQueue = episodes.map((episode) => episode.path).toList();
+    for (final list in videoLists) {
+      if (!list.paths.contains(item.path)) continue;
+      final paths = <String>[];
+      for (final path in list.paths) {
+        if (mediaAtPath(path) == null || !_isPathPlayable(path)) continue;
+        paths.add(path);
+      }
+      if (paths.isEmpty) continue;
+      _playQueue = paths;
+      final index = paths.indexOf(item.path);
+      _queueIndex = index < 0 ? 0 : index;
+      _queueListId = list.id;
+      return;
+    }
+    final libraryPaths = <String>[];
+    for (final libraryItem in libraryItems) {
+      if (!_isPathPlayable(libraryItem.path)) continue;
+      libraryPaths.add(libraryItem.path);
+    }
+    _playQueue = libraryPaths.isEmpty ? null : libraryPaths;
+    final index = libraryPaths.indexOf(item.path);
     _queueIndex = index < 0 ? 0 : index;
+    _queueListId = null;
+  }
+
+  void _reseedQueueForCurrent() {
+    final media = current;
+    if (media == null || media.transient) return;
+    _setQueueForItem(media);
   }
 
   void _bindStreams() {
@@ -757,9 +817,17 @@ class LumareelController extends ChangeNotifier with TrayListener {
     }
     if (loopPlaylist) {
       if (await _advanceQueue(wrap: true)) return;
-      if (_playQueue == null && media != null) {
-        await _replayCurrent();
-        return;
+      if (media != null) {
+        if (!media.transient) {
+          // Rebuild a missing queue from the playlist shown in the side panel
+          // instead of silently degrading list-loop into replaying this video.
+          _setQueueForItem(media);
+          if (await _advanceQueue(wrap: true)) return;
+        }
+        if (_playQueue == null || _playQueue!.isEmpty) {
+          await _replayCurrent();
+          return;
+        }
       }
     }
     if (playing) {
@@ -842,7 +910,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
   Future<void> _openPathInternal(
     String path, {
     required bool autoplay,
-    bool setQueueFromSeries = true,
+    bool seedQueue = true,
     int? startAtMs,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -859,7 +927,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     if (remoteItem != null && remoteItem.isRemote) {
       remoteItem.lastPlayedAt = now;
       _db.upsertMedia(remoteItem);
-      if (setQueueFromSeries) _setQueueForSeries(remoteItem);
+      if (seedQueue) _setQueueForItem(remoteItem);
       await _openRemoteItem(
         remoteItem,
         autoplay: autoplay,
@@ -883,7 +951,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     }
     _db.upsertMedia(item);
     if (collectionsChanged) _reloadCollections();
-    if (setQueueFromSeries) _setQueueForSeries(item);
+    if (seedQueue) _setQueueForItem(item);
     await _openMedia(item, autoplay: autoplay, startAtMs: startAtMs);
   }
 
@@ -930,7 +998,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
       await _openPathInternal(
         media.path,
         autoplay: wasPlaying,
-        setQueueFromSeries: false,
+        seedQueue: false,
         startAtMs: resumeMs,
       );
     }
@@ -993,8 +1061,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     }
     _db.upsertMedia(item);
     _reloadCollections();
-    _playQueue = null;
-    _queueIndex = 0;
+    _setQueueForItem(item);
     await _openMedia(item, autoplay: true, streamUrl: direct);
     if (error == null) _setNotice('在线播放：${item.title}（已加入媒体库）');
   }
@@ -1434,6 +1501,12 @@ class LumareelController extends ChangeNotifier with TrayListener {
   Future<void> setLoopPlaylist(bool value) async {
     if (loopPlaylist == value) return;
     loopPlaylist = value;
+    if (value) {
+      final queue = _playQueue;
+      if (queue == null || queue.isEmpty || !queue.contains(current?.path)) {
+        _reseedQueueForCurrent();
+      }
+    }
     await _saveSettings();
     _notify();
     _setNotice(
@@ -2328,7 +2401,7 @@ final args = <String>[
       await _openPathInternal(
         path,
         autoplay: true,
-        setQueueFromSeries: false,
+        seedQueue: false,
       );
       return true;
     }
@@ -2357,6 +2430,7 @@ final args = <String>[
       loading = false;
       _playQueue = null;
       _queueIndex = 0;
+      _queueListId = null;
     }
     _library.removeWhere((entry) => entry.path == item.path);
     _db.deleteMedia(item.path);
@@ -2394,6 +2468,7 @@ final args = <String>[
   Future<void> deleteVideoList(String listId) async {
     _db.deleteVideoList(listId);
     _reloadCollections();
+    _reseedQueueForCurrent();
     _setNotice('已删除视频列表');
   }
 
@@ -2407,6 +2482,7 @@ final args = <String>[
       }
     }
     _reloadCollections();
+    _reseedQueueForCurrent();
     _setNotice('已从视频列表移除');
   }
 
@@ -2424,6 +2500,7 @@ final args = <String>[
     }
     _db.setMediaLists(path, ids);
     _reloadCollections();
+    _reseedQueueForCurrent();
     _setNotice(ids.isEmpty ? '已从所有视频列表移除' : '已更新视频列表归属');
     _notify();
   }
@@ -2437,10 +2514,11 @@ final args = <String>[
     final safeIndex = startIndex.clamp(0, paths.length - 1);
     _playQueue = paths;
     _queueIndex = safeIndex;
+    _queueListId = list.id;
     await _openPathInternal(
       paths[safeIndex],
       autoplay: true,
-      setQueueFromSeries: false,
+      seedQueue: false,
     );
   }
 
@@ -2450,11 +2528,26 @@ final args = <String>[
     final index = episodes.indexWhere((item) => item.path == episode.path);
     _playQueue = episodes.map((item) => item.path).toList();
     _queueIndex = index < 0 ? 0 : index;
+    _queueListId = null;
     await _openPathInternal(
       episode.path,
       autoplay: true,
-      setQueueFromSeries: false,
+      seedQueue: false,
     );
+  }
+
+  /// Plays an item picked from the playlist shown in the player side panel.
+  /// Keeps the current queue (and its order) when the item belongs to it, so
+  /// list-loop and the next-up item continue through the list being viewed.
+  Future<void> playPlaylistItem(MediaItem item) async {
+    final queue = _playQueue;
+    final index = queue?.indexOf(item.path) ?? -1;
+    if (index >= 0) {
+      _queueIndex = index;
+      await _openPathInternal(item.path, autoplay: true, seedQueue: false);
+      return;
+    }
+    await openPath(item.path);
   }
 
   Future<void> importVideoList() async {
@@ -3121,6 +3214,7 @@ final args = <String>[
     }
     _playQueue = null;
     _queueIndex = 0;
+    _queueListId = null;
     final item = MediaItem(
       path: path,
       title: '${task.title}（下载中）',

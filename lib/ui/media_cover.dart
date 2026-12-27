@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../app_controller.dart';
 import '../models/media_item.dart';
-import '../services/media_cover.dart' show progressFrameMsFor;
+import '../services/media_cover.dart' show displayedProgressFrameMs;
 import 'widgets.dart';
 
 /// Shows the real frame extracted from a local video, with the old generated
@@ -39,6 +39,10 @@ class _MediaCoverState extends State<MediaCover> {
   String _key = '';
   int _revision = -1;
   int _token = 0;
+  /// Progress frame currently displayed by this thumbnail. It is kept while
+  /// the current video plays so the picture stays still instead of switching
+  /// to a freshly extracted frame on every progress bucket.
+  int? _progressMs;
 
   @override
   void initState() {
@@ -49,7 +53,11 @@ class _MediaCoverState extends State<MediaCover> {
   @override
   void didUpdateWidget(covariant MediaCover oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final key = _keyFor(widget.item);
+    if (oldWidget.item.path != widget.item.path) {
+      _progressMs = null;
+    }
+    final progressMs = _displayedProgressMs(widget.item);
+    final key = _keyFor(widget.item, progressMs);
     if (key != _key ||
         widget.controller.coverRevision != _revision ||
         oldWidget.item.path != widget.item.path ||
@@ -58,19 +66,29 @@ class _MediaCoverState extends State<MediaCover> {
     }
   }
 
-  String _keyFor(MediaItem item) {
-    final progressMs = widget.useProgressFrame ? progressFrameMsFor(item) : null;
+  int? _displayedProgressMs(MediaItem item) {
+    final controller = widget.controller;
+    return displayedProgressFrameMs(
+      item: item,
+      isCurrent: controller.current?.path == item.path,
+      isPlaying: controller.playing,
+      frozenMs: _progressMs,
+      useProgressFrame: widget.useProgressFrame,
+    );
+  }
+
+  String _keyFor(MediaItem item, int? progressMs) {
     return '${item.path}|${item.coverMs}|${item.durationMs}|${item.transient}|${progressMs ?? 'cover'}';
   }
 
   Future<void> _load() async {
     final item = widget.item;
     final revision = widget.controller.coverRevision;
-    final key = _keyFor(item);
-    final progressMs =
-        widget.useProgressFrame ? progressFrameMsFor(item) : null;
+    final progressMs = _displayedProgressMs(item);
+    final key = _keyFor(item, progressMs);
     _key = key;
     _revision = revision;
+    _progressMs = progressMs;
     final token = ++_token;
     if (item.isRemote || item.transient) {
       if (mounted) setState(() => _path = null);

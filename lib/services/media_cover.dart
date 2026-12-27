@@ -21,6 +21,26 @@ int? progressFrameMsFor(MediaItem item) {
   return bucketed.clamp(0, math.max(0, item.durationMs - 100)).toInt();
 }
 
+/// Progress frame timestamp a thumbnail should show right now.
+///
+/// While the current video is playing, its thumbnail stays frozen at
+/// [frozenMs] (or keeps the configured cover when [frozenMs] is null). Without
+/// this, every progress bucket would extract another frame and the playlist /
+/// library thumbnail would keep changing and fading while the user watches.
+/// Paused, finished or non-current videos follow [progressFrameMsFor] again;
+/// unplayed and finished items return null so their configured cover is shown.
+int? displayedProgressFrameMs({
+  required MediaItem item,
+  required bool isCurrent,
+  required bool isPlaying,
+  required int? frozenMs,
+  bool useProgressFrame = true,
+}) {
+  if (!useProgressFrame) return null;
+  if (isCurrent && isPlaying) return frozenMs;
+  return progressFrameMsFor(item);
+}
+
 /// Generates and caches real video-frame covers with ffmpeg.
 ///
 /// A media item without [MediaItem.coverMs] uses the middle frame of the
