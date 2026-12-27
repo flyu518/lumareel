@@ -176,20 +176,25 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
     required this.apiKey,
     required this.baseUrl,
     required this.model,
+    this.local = false,
   });
 
   @override
-  String get id => 'openai-compatible';
+  String get id => local ? 'local-llama-server' : 'openai-compatible';
   @override
-  String get displayName => '云端翻译（OpenAI 兼容）';
+  String get displayName =>
+      local ? '本地翻译（llama-server）' : '云端翻译（OpenAI 兼容）';
   @override
-  bool get isLocal => false;
+  bool get isLocal => local;
   @override
-  bool get isAvailable => apiKey.trim().isNotEmpty;
+  bool get isAvailable => local
+      ? baseUrl.trim().isNotEmpty && model.trim().isNotEmpty
+      : apiKey.trim().isNotEmpty;
 
   final String apiKey;
   final String baseUrl;
   final String model;
+  final bool local;
 
   factory OpenAiCompatibleTranslationProvider.fromEnvironment() {
     final env = Platform.environment;
@@ -203,7 +208,12 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
   /// Sends a minimal chat completion request to verify the endpoint, API key
   /// and model. Returns a user-facing message without exposing the key.
   Future<({bool ok, String message})> testConnection() async {
-    if (!isAvailable) return (ok: false, message: '请先填写并保存 API Key');
+    if (!isAvailable) {
+      return (
+        ok: false,
+        message: local ? '本地翻译服务地址或模型为空' : '请先填写并保存 API Key',
+      );
+    }
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 12);
     try {
@@ -213,9 +223,16 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
       final request = await client
           .postUrl(endpoint)
           .timeout(const Duration(seconds: 12));
-      request.headers
-        ..set(HttpHeaders.authorizationHeader, 'Bearer ${apiKey.trim()}')
-        ..set(HttpHeaders.contentTypeHeader, 'application/json; charset=utf-8');
+      request.headers.set(
+        HttpHeaders.contentTypeHeader,
+        'application/json; charset=utf-8',
+      );
+      if (apiKey.trim().isNotEmpty) {
+        request.headers.set(
+          HttpHeaders.authorizationHeader,
+          'Bearer ${apiKey.trim()}',
+        );
+      }
       request.add(
         utf8.encode(
           jsonEncode({
@@ -239,7 +256,7 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
             return (
               ok: true,
               message:
-                  '连接成功 · HTTP ${response.statusCode} · 模型 ${effectiveOpenAiModel(model)}',
+                  '${local ? '本地翻译服务连接成功' : '连接成功'} · HTTP ${response.statusCode} · 模型 ${local ? model : effectiveOpenAiModel(model)}',
             );
           }
         } catch (_) {}
@@ -255,7 +272,10 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
             'HTTP ${response.statusCode}${clipped.isEmpty ? '' : '：$clipped'}',
       );
     } on TimeoutException {
-      return (ok: false, message: '连接超时，请检查 Base URL 或网络');
+      return (
+        ok: false,
+        message: local ? '连接超时，请稍后重试（本地模型首次加载可能较慢）' : '连接超时，请检查 Base URL 或网络',
+      );
     } catch (exception) {
       return (ok: false, message: '连接失败：$exception');
     } finally {
@@ -268,62 +288,120 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
     List<String> texts, {
     required String targetLanguage,
   }) async {
-    if (!isAvailable) throw const FormatException('未配置云端翻译 API 密钥。');
+    if (!isAvailable) {
+      throw FormatException(
+        local ? '本地翻译服务未就绪。' : '未配置云端翻译 API 密钥。',
+      );
+    }
+    if (texts.isEmpty) return const [];
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 20);
     try {
       final endpoint = Uri.parse(
         '${normalizeOpenAiBaseUrl(baseUrl)}/chat/completions',
       );
-      final request = await client
-          .postUrl(endpoint)
-          .timeout(const Duration(seconds: 20));
-      request.headers
-        ..set(HttpHeaders.authorizationHeader, 'Bearer $apiKey')
-        ..set(HttpHeaders.contentTypeHeader, 'application/json; charset=utf-8');
-      final payload = {
-        'model': model,
-        'temperature': 0.2,
-        'messages': [
-          {
-            'role': 'system',
-            'content':
-                'You translate subtitle lines into $targetLanguage. Return ONLY a JSON array of strings, one translated item per input item, preserving order and count. Do not add commentary.',
-          },
-          {'role': 'user', 'content': jsonEncode(texts)},
-        ],
-      };
-      request.add(utf8.encode(jsonEncode(payload)));
-      final response = await request.close().timeout(
-        const Duration(seconds: 90),
-      );
-      final body = await utf8.decoder.bind(response).join();
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw FormatException(
-          '云端翻译失败（${response.statusCode}）：${body.substring(0, body.length.clamp(0, 260))}',
-        );
-      }
-      final decoded = jsonDecode(body) as Map<String, dynamic>;
-      final content =
-          (((decoded['choices'] as List?)?.first as Map?)?['message']
-                  as Map?)?['content']
-              ?.toString() ??
-          '';
-      final cleaned = content
-          .replaceAll('```json', '')
-          .replaceAll('```', '')
-          .trim();
-      final start = cleaned.indexOf('[');
-      final end = cleaned.lastIndexOf(']');
-      if (start >= 0 && end > start) {
-        final list = jsonDecode(cleaned.substring(start, end + 1));
-        if (list is List && list.length == texts.length) {
-          return list.map((entry) => entry.toString().trim()).toList();
+      final batchLimit = local ? 20 : 40;
+      final maxChars = local ? 1800 : 3600;
+      final results = <String>[];
+      var index = 0;
+      while (index < texts.length) {
+        final batch = <String>[];
+        var chars = 0;
+        while (index < texts.length && batch.length < batchLimit) {
+          final item = texts[index];
+          if (batch.isNotEmpty && chars + item.length > maxChars) break;
+          batch.add(item);
+          chars += item.length;
+          index++;
         }
+        results.addAll(await _translateBatch(client, endpoint, batch, targetLanguage));
       }
-      throw const FormatException('云端翻译返回格式不正确。');
+      return results;
     } finally {
       client.close(force: true);
     }
   }
+
+  Future<List<String>> _translateBatch(
+    HttpClient client,
+    Uri endpoint,
+    List<String> texts,
+    String targetLanguage,
+  ) async {
+    final request = await client
+        .postUrl(endpoint)
+        .timeout(const Duration(seconds: 20));
+    request.headers.set(
+      HttpHeaders.contentTypeHeader,
+      'application/json; charset=utf-8',
+    );
+    if (apiKey.trim().isNotEmpty) {
+      request.headers.set(
+        HttpHeaders.authorizationHeader,
+        'Bearer ${apiKey.trim()}',
+      );
+    }
+    final payload = {
+      'model': model,
+      'temperature': 0.2,
+      'messages': [
+        {
+          'role': 'system',
+          'content':
+              'You translate subtitle lines into $targetLanguage. Return ONLY a JSON array of strings, one translated item per input item, preserving order and count. Do not add commentary.',
+        },
+        {'role': 'user', 'content': jsonEncode(texts)},
+      ],
+    };
+    request.add(utf8.encode(jsonEncode(payload)));
+    final response = await request.close().timeout(
+      Duration(seconds: local ? 240 : 90),
+    );
+    final body = await utf8.decoder.bind(response).join();
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw FormatException(
+        '${local ? '本地翻译' : '云端翻译'}失败（${response.statusCode}）：${body.substring(0, body.length.clamp(0, 260))}',
+      );
+    }
+    final decoded = jsonDecode(body) as Map<String, dynamic>;
+    final message =
+        ((decoded['choices'] as List?)?.first as Map?)?['message'] as Map?;
+    final content = message?['content']?.toString() ?? '';
+    final parsed = parseTranslatedBatch(content, texts.length);
+    if (parsed != null) return parsed;
+    throw FormatException(
+      '${local ? '本地翻译' : '云端翻译'}返回格式不正确。',
+    );
+  }
+}
+
+/// Removes markdown fences and optional reasoning blocks emitted by some local
+/// chat models before parsing the translated JSON array.
+String cleanTranslationContent(String content) {
+  var cleaned = content;
+  cleaned = cleaned.replaceAll(
+    RegExp(r'<think>[\s\S]*?</think>', caseSensitive: false),
+    '',
+  );
+  cleaned = cleaned.replaceAll(
+    RegExp(r'\[think\][\s\S]*?\[/think\]', caseSensitive: false),
+    '',
+  );
+  return cleaned.replaceAll('```json', '').replaceAll('```', '').trim();
+}
+
+/// Extracts a JSON array of exactly [expected] translated strings. Returns null
+/// when the model did not follow the requested JSON-array contract.
+List<String>? parseTranslatedBatch(String content, int expected) {
+  final cleaned = cleanTranslationContent(content);
+  final start = cleaned.indexOf('[');
+  final end = cleaned.lastIndexOf(']');
+  if (start < 0 || end <= start) return null;
+  try {
+    final list = jsonDecode(cleaned.substring(start, end + 1));
+    if (list is List && list.length == expected) {
+      return list.map((entry) => entry.toString().trim()).toList();
+    }
+  } catch (_) {}
+  return null;
 }

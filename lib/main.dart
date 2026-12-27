@@ -12,9 +12,13 @@ import 'package:flutter/gestures.dart'
     show
         PointerAddedEvent,
         PointerDeviceKind,
+        PointerDownEvent,
         PointerHoverEvent,
+        PointerMoveEvent,
         PointerScrollEvent,
-        PointerRemovedEvent;
+        PointerRemovedEvent,
+        PointerUpEvent,
+        kPrimaryButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -86,8 +90,10 @@ const Set<String> _devInvocationFlags = {
   '--download-concurrency-smoke',
   '--library-first-play-smoke',
   '--subtitle-local-smoke',
+  '--subtitle-local-translate-smoke',
   '--saved-file-smoke',
   '--segments-skip-smoke',
+  '--segments-inline-smoke',
   '--same-playback-smoke',
   '--mini-end-smoke',
   '--auto-refresh-smoke',
@@ -402,6 +408,18 @@ Future<void> main(List<String> args) async {
       ),
     );
   }
+  final subtitleLocalTranslateSmokeIndex = args.indexOf(
+    '--subtitle-local-translate-smoke',
+  );
+  if (subtitleLocalTranslateSmokeIndex >= 0 &&
+      subtitleLocalTranslateSmokeIndex + 1 < args.length) {
+    unawaited(
+      _runSubtitleLocalTranslateSmoke(
+        controller,
+        args[subtitleLocalTranslateSmokeIndex + 1],
+      ),
+    );
+  }
   final savedFileSmokeIndex = args.indexOf('--saved-file-smoke');
   if (savedFileSmokeIndex >= 0 && savedFileSmokeIndex + 1 < args.length) {
     unawaited(
@@ -415,6 +433,16 @@ Future<void> main(List<String> args) async {
       _runSegmentsSkipSmoke(
         controller,
         args[segmentsSkipSmokeIndex + 1],
+      ),
+    );
+  }
+  final segmentsInlineSmokeIndex = args.indexOf('--segments-inline-smoke');
+  if (segmentsInlineSmokeIndex >= 0 &&
+      segmentsInlineSmokeIndex + 1 < args.length) {
+    unawaited(
+      _runSegmentsInlineSmoke(
+        controller,
+        args[segmentsInlineSmokeIndex + 1],
       ),
     );
   }
@@ -544,6 +572,12 @@ Future<void> main(List<String> args) async {
           .trim()
           .isNotEmpty ||
       (Platform.environment['LUMAREEL_SHOT_PATH_SLEEP'] ?? '')
+          .trim()
+          .isNotEmpty ||
+      (Platform.environment['LUMAREEL_SHOT_PATH_INLINE_HOVER'] ?? '')
+          .trim()
+          .isNotEmpty ||
+      (Platform.environment['LUMAREEL_SHOT_PATH_INLINE_TRACK'] ?? '')
           .trim()
           .isNotEmpty;
   runApp(
@@ -2970,6 +3004,100 @@ Future<void> _runSubtitleLocalSmoke(
   await controller.quitFromTray();
 }
 
+/// Verifies fully local subtitle translation: Whisper transcribes locally and
+/// the discovered llama-server + translation GGUF translates into Simplified
+/// Chinese without any cloud API key. Also checks that translated/dual SRTs are
+/// written and attached to the media item.
+Future<void> _runSubtitleLocalTranslateSmoke(
+  LumareelController controller,
+  String path,
+) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  final startedAt = DateTime.now();
+  try {
+    final target = path.trim();
+    if (target.isEmpty || !File(target).existsSync()) {
+      result['error'] = 'no existing video path supplied';
+    } else {
+      if (controller.current?.path != target) {
+        await controller.openPath(target, autoplay: false);
+      }
+      final media = controller.current;
+      result['localTranslationEnabled'] = controller.localTranslationEnabled;
+      result['localAssetsFound'] = controller.localTranslationReady;
+      result['translationEngine'] = controller.translationEngineLabel;
+      result['localServerPath'] = controller.localTranslationServerPath;
+      result['localModelPath'] = controller.localTranslationModelPath;
+      result['cloudTranslationReady'] = controller.cloudTranslationReady;
+      if (media == null) {
+        result['error'] = 'no media opened';
+      } else {
+        await controller.startSubtitleJob(
+          media: media,
+          targetLanguage: '简体中文',
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        final task = controller.subtitleTasks.isEmpty
+            ? null
+            : controller.subtitleTasks.first;
+        result['taskCreated'] = task != null;
+        if (task != null) {
+          result['targetLanguage'] = task.targetLanguage;
+          result['useTranslation'] = task.useTranslation;
+          final deadline = DateTime.now().add(const Duration(seconds: 300));
+          while (DateTime.now().isBefore(deadline) &&
+              !task.isCompleted &&
+              !task.isFailed) {
+            await Future<void>.delayed(const Duration(milliseconds: 500));
+          }
+          result['stage'] = task.stage.name;
+          result['error'] = task.error;
+          result['elapsedSec'] = DateTime.now().difference(startedAt).inSeconds;
+          final translated = task.translatedPath;
+          final dual = task.dualPath;
+          result['originalPathExists'] =
+              task.originalPath != null &&
+              await File(task.originalPath!).exists();
+          result['translatedPathExists'] =
+              translated != null && await File(translated).exists();
+          result['dualPathExists'] = dual != null && await File(dual).exists();
+          if (translated != null && await File(translated).exists()) {
+            final text = await File(translated).readAsString();
+            result['translatedContainsChinese'] = RegExp(
+              r'[\u4e00-\u9fff]',
+            ).hasMatch(text);
+            final plain = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+            result['translatedPreview'] = plain.length > 180
+                ? '${plain.substring(0, 180)}…'
+                : plain;
+          }
+          if (dual != null && await File(dual).exists()) {
+            final text = await File(dual).readAsString();
+            result['dualContainsChinese'] = RegExp(
+              r'[\u4e00-\u9fff]',
+            ).hasMatch(text);
+          }
+          final mediaNow = controller.mediaAtPath(target);
+          result['subtitleAttached'] =
+              mediaNow?.subtitlePath != null &&
+              await File(mediaNow!.subtitlePath!).exists();
+          result['attachedPathIsTranslatedOrDual'] =
+              mediaNow?.subtitlePath == dual ||
+              mediaNow?.subtitlePath == translated;
+        }
+      }
+    }
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  await _writeSmokeResult(
+    'lumareel_subtitle_local_translate_smoke.txt',
+    result,
+  );
+  await controller.quitFromTray();
+}
+
 /// Verifies that a saved screenshot / recording produces a clickable notice
 /// (file path + action label) and keeps the recent files available for Player
 /// Tools. Does not actually launch Explorer or a viewer from automation.
@@ -3028,6 +3156,264 @@ Future<void> _runSavedFileSmoke(
     result['error'] = exception.toString();
   }
   await _writeSmokeResult('lumareel_saved_file_smoke.txt', result);
+  await controller.quitFromTray();
+}
+
+RenderBox? _findRenderBoxByKey(Key key) {
+  RenderBox? found;
+  void visit(Element element) {
+    if (found != null) return;
+    if (element.widget.key == key) {
+      final object = element.findRenderObject();
+      if (object is RenderBox && object.hasSize) {
+        found = object;
+        return;
+      }
+    }
+    element.visitChildren(visit);
+  }
+  final root = WidgetsBinding.instance.rootElement;
+  root?.visitChildren(visit);
+  if (found == null && root != null && root.widget.key == key) {
+    final object = root.findRenderObject();
+    if (object is RenderBox && object.hasSize) found = object;
+  }
+  return found;
+}
+
+Future<bool> _dispatchPointerDrag(Key key, double dx) async {
+  final box = _findRenderBoxByKey(key);
+  if (box == null) return false;
+  final binding = WidgetsBinding.instance;
+  final start = box.localToGlobal(box.size.center(Offset.zero));
+  const pointer = 9431;
+  binding.handlePointerEvent(
+    PointerAddedEvent(
+      pointer: pointer,
+      position: start,
+      kind: PointerDeviceKind.mouse,
+    ),
+  );
+  binding.handlePointerEvent(
+    PointerHoverEvent(
+      pointer: pointer,
+      position: start,
+      kind: PointerDeviceKind.mouse,
+    ),
+  );
+  await Future<void>.delayed(const Duration(milliseconds: 160));
+  binding.handlePointerEvent(
+    PointerDownEvent(
+      pointer: pointer,
+      position: start,
+      kind: PointerDeviceKind.mouse,
+      buttons: kPrimaryButton,
+    ),
+  );
+  const steps = 10;
+  for (var i = 1; i <= steps; i++) {
+    final position = start + Offset(dx * i / steps, 0);
+    binding.handlePointerEvent(
+      PointerMoveEvent(
+        pointer: pointer,
+        position: position,
+        delta: Offset(dx / steps, 0),
+        kind: PointerDeviceKind.mouse,
+        buttons: kPrimaryButton,
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+  }
+  binding.handlePointerEvent(
+    PointerUpEvent(
+      pointer: pointer,
+      position: start + Offset(dx, 0),
+      kind: PointerDeviceKind.mouse,
+    ),
+  );
+  binding.handlePointerEvent(PointerRemovedEvent(pointer: pointer));
+  await Future<void>.delayed(const Duration(milliseconds: 650));
+  return true;
+}
+
+/// Verifies the real-timeline intro/outro editor: handles and hover frame
+/// previews are hit-tested with synthetic pointer events, dragged, and saved.
+Future<void> _runSegmentsInlineSmoke(
+  LumareelController controller,
+  String path,
+) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  try {
+    final target = path.trim();
+    if (target.isEmpty || !File(target).existsSync()) {
+      result['error'] = 'no existing video path supplied';
+    } else {
+      if (controller.current?.path != target) {
+        await controller.openPath(target, autoplay: false);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      final media = controller.current;
+      final total = controller.duration.inMilliseconds > 0
+          ? controller.duration.inMilliseconds
+          : (media?.durationMs ?? 0);
+      result['totalMs'] = total;
+      if (media == null || total < 5000) {
+        result['error'] = 'no usable local media';
+      } else {
+        await controller.setLoopPlaylist(false);
+        await controller.saveSegmentsFor(
+          media,
+          PlaybackSegments(
+            introStartMs: 0,
+            introEndMs: 3000,
+            outroStartMs: total - 4000,
+            outroEndMs: 0,
+            outroDurationMs: 4000,
+            skipIntro: true,
+            skipOutro: true,
+          ),
+        );
+        await controller.openPath(target, autoplay: false);
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        controller.setSection(AppSection.player);
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        await controller.beginSegmentEditing();
+        await Future<void>.delayed(const Duration(milliseconds: 1300));
+        result['editingStarted'] = controller.segmentEditing;
+        result['initialIntroMs'] = controller.segmentDraftIntroEndMs;
+        result['initialOutroDurationMs'] =
+            controller.segmentDraftOutroDurationMs;
+        result['inlineTimelineFound'] =
+            _findRenderBoxByKey(
+              const ValueKey('segment-inline-timeline'),
+            ) !=
+            null;
+        final introBox = _findRenderBoxByKey(
+          const ValueKey('segment-inline-handle-intro'),
+        );
+        result['introHandleFound'] = introBox != null;
+        if (introBox != null) {
+          final center = introBox.localToGlobal(
+            introBox.size.center(Offset.zero),
+          );
+          const hoverPointer = 9432;
+          WidgetsBinding.instance.handlePointerEvent(
+            PointerAddedEvent(
+              pointer: hoverPointer,
+              position: center,
+              kind: PointerDeviceKind.mouse,
+            ),
+          );
+          WidgetsBinding.instance.handlePointerEvent(
+            PointerHoverEvent(
+              pointer: hoverPointer,
+              position: center,
+              kind: PointerDeviceKind.mouse,
+            ),
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 800));
+          final hoverShot =
+              (Platform.environment['LUMAREEL_SHOT_PATH_INLINE_HOVER'] ?? '')
+                  .trim();
+          if (hoverShot.isNotEmpty) {
+            result['hoverShotSaved'] = await _captureAppScreenshot(hoverShot);
+          }
+          WidgetsBinding.instance.handlePointerEvent(
+            PointerRemovedEvent(pointer: hoverPointer),
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        }
+
+        final introBefore = controller.segmentDraftIntroEndMs;
+        result['introDragDispatched'] = await _dispatchPointerDrag(
+          const ValueKey('segment-inline-handle-intro'),
+          60,
+        );
+        result['introBeforeMs'] = introBefore;
+        result['introAfterDragMs'] = controller.segmentDraftIntroEndMs;
+        result['introDragIncreased'] =
+            controller.segmentDraftIntroEndMs > introBefore;
+        result['positionAfterIntroDragMs'] =
+            controller.position.inMilliseconds;
+
+        final timelineBox = _findRenderBoxByKey(
+          const ValueKey('segment-inline-timeline'),
+        );
+        if (timelineBox != null) {
+          final hoverAt = timelineBox.localToGlobal(
+            Offset(
+              timelineBox.size.width * 0.56,
+              timelineBox.size.height * 0.72,
+            ),
+          );
+          const trackPointer = 9433;
+          WidgetsBinding.instance.handlePointerEvent(
+            PointerAddedEvent(
+              pointer: trackPointer,
+              position: hoverAt,
+              kind: PointerDeviceKind.mouse,
+            ),
+          );
+          WidgetsBinding.instance.handlePointerEvent(
+            PointerHoverEvent(
+              pointer: trackPointer,
+              position: hoverAt,
+              kind: PointerDeviceKind.mouse,
+            ),
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 800));
+          final trackShot =
+              (Platform.environment['LUMAREEL_SHOT_PATH_INLINE_TRACK'] ?? '')
+                  .trim();
+          if (trackShot.isNotEmpty) {
+            result['trackShotSaved'] = await _captureAppScreenshot(trackShot);
+          }
+          WidgetsBinding.instance.handlePointerEvent(
+            PointerRemovedEvent(pointer: trackPointer),
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        }
+
+        final outroBefore = controller.segmentDraftOutroDurationMs;
+        result['outroDragDispatched'] = await _dispatchPointerDrag(
+          const ValueKey('segment-inline-handle-outro'),
+          -60,
+        );
+        result['outroBeforeMs'] = outroBefore;
+        result['outroAfterDragMs'] =
+            controller.segmentDraftOutroDurationMs;
+        result['outroDragIncreased'] =
+            controller.segmentDraftOutroDurationMs > outroBefore;
+        result['draftSumFits'] =
+            controller.segmentDraftIntroEndMs +
+                    controller.segmentDraftOutroDurationMs <=
+                total;
+        result['editingStillActive'] = controller.segmentEditing;
+        result['positionAfterOutroDragMs'] =
+            controller.position.inMilliseconds;
+
+        final draftIntro = controller.segmentDraftIntroEndMs;
+        final draftOutro = controller.segmentDraftOutroDurationMs;
+        await controller.commitSegmentEditing();
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        final saved = controller.segmentsFor(media);
+        result['editingCommitted'] = !controller.segmentEditing;
+        result['savedIntroMs'] = saved.introEndMs;
+        result['savedOutroDurationMs'] = saved.outroDurationMs;
+        result['savedMatchesDraft'] =
+            saved.introEndMs == draftIntro &&
+            saved.outroDurationMs == draftOutro &&
+            saved.skipIntro &&
+            saved.skipOutro;
+        result['error'] = controller.error;
+        await controller.pause();
+      }
+    }
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  await _writeSmokeResult('lumareel_segments_inline_smoke.txt', result);
   await controller.quitFromTray();
 }
 
@@ -3876,6 +4262,26 @@ Future<void> _runUiShot(LumareelController controller, String target) async {
           unawaited(showCoverPickerDialog(navContext, controller, current));
         }
         await Future<void>.delayed(const Duration(milliseconds: 2000));
+      } else if (target == 'segments-inline') {
+        final media = controller.mediaAtPath(first.path) ?? first;
+        await controller.saveSegmentsFor(
+          media,
+          PlaybackSegments(
+            introStartMs: 0,
+            introEndMs: 3000,
+            outroStartMs: 11000,
+            outroEndMs: 0,
+            outroDurationMs: 4000,
+            skipIntro: true,
+            skipOutro: true,
+          ),
+        );
+        await controller.openPath(media.path, autoplay: false);
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        controller.setSection(AppSection.player);
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        await controller.beginSegmentEditing();
+        await Future<void>.delayed(const Duration(milliseconds: 1600));
       } else if (target == 'segments') {
         final media = controller.mediaAtPath(first.path) ?? first;
         final advanced =
@@ -3992,6 +4398,9 @@ Future<void> _runUiShot(LumareelController controller, String target) async {
       } else if (target == 'studio') {
         controller.setSection(AppSection.studio);
         await Future<void>.delayed(const Duration(milliseconds: 1400));
+      } else if (target == 'translation-settings') {
+        controller.setSection(AppSection.settings);
+        await Future<void>.delayed(const Duration(milliseconds: 1600));
       } else if (target == 'download-settings') {
         controller.setSection(AppSection.settings);
         await Future<void>.delayed(const Duration(milliseconds: 1200));

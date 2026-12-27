@@ -39,7 +39,6 @@ import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 import 'package:lumareel/theme.dart';
 import 'package:lumareel/ui/loop_timeline.dart';
-import 'package:lumareel/ui/segments_timeline.dart';
 import 'package:lumareel/ui/widgets.dart';
 
 void main() {
@@ -2333,87 +2332,44 @@ void main() {
     });
   });
 
-  group('segment timeline picker', () {
-    testWidgets('drag handles set intro/outro lengths without crossing', (
-      tester,
-    ) async {
-      var intro = 10000;
-      var outro = 80000;
-      final seeks = <int>[];
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: SizedBox(
-                width: 400,
-                child: StatefulBuilder(
-                  builder: (context, setState) {
-                    return SegmentTimelinePicker(
-                      totalMs: 100000,
-                      introEndMs: intro,
-                      outroStartMs: outro,
-                      currentMs: 30000,
-                      onChanged: (a, b) => setState(() {
-                        intro = a;
-                        outro = b;
-                      }),
-                      onSeek: seeks.add,
-                    );
-                  },
-                ),
-              ),
-            ),
-          ),
+  group('local translation provider', () {
+    test('local provider needs no API key while cloud remains key-gated', () {
+      final local = OpenAiCompatibleTranslationProvider(
+        apiKey: '',
+        baseUrl: 'http://127.0.0.1:39281/v1',
+        model: 'hymt',
+        local: true,
+      );
+      expect(local.isLocal, isTrue);
+      expect(local.isAvailable, isTrue);
+      expect(local.id, 'local-llama-server');
+      final cloud = OpenAiCompatibleTranslationProvider(
+        apiKey: '',
+        baseUrl: 'https://api.openai.com/v1',
+        model: 'gpt-4o-mini',
+      );
+      expect(cloud.isLocal, isFalse);
+      expect(cloud.isAvailable, isFalse);
+    });
+
+    test('parses translated JSON arrays and strips reasoning/fences', () {
+      expect(
+        parseTranslatedBatch('```json\n["你好", "世界"]\n```', 2),
+        ['你好', '世界'],
+      );
+      expect(
+        parseTranslatedBatch(
+          ' thinking\nreasoning here\n</think>\n```json\n["第一句", "第二句"]\n```',
+          2,
         ),
+        ['第一句', '第二句'],
       );
-      expect(
-        find.byKey(const ValueKey('segment-handle-intro')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('segment-handle-outro')),
-        findsOneWidget,
-      );
-
-      await tester.drag(
-        find.byKey(const ValueKey('segment-handle-intro')),
-        const Offset(80, 0),
-      );
-      await tester.pumpAndSettle();
-      expect(intro, 30000);
-      expect(outro, 80000);
-
-      await tester.drag(
-        find.byKey(const ValueKey('segment-handle-outro')),
-        const Offset(-160, 0),
-      );
-      await tester.pumpAndSettle();
-      expect(intro, 30000);
-      expect(outro, 40000);
-
-      await tester.drag(
-        find.byKey(const ValueKey('segment-handle-intro')),
-        const Offset(400, 0),
-      );
-      await tester.pumpAndSettle();
-      expect(intro, 40000);
-      expect(outro, 40000);
-
-      await tester.drag(
-        find.byKey(const ValueKey('segment-handle-outro')),
-        const Offset(-400, 0),
-      );
-      await tester.pumpAndSettle();
-      expect(outro, 40000);
-
-      final track = find.byKey(const ValueKey('segment-timeline-track'));
-      expect(track, findsOneWidget);
-      final topLeft = tester.getTopLeft(track);
-      await tester.tapAt(topLeft + const Offset(100, 20));
-      await tester.pump();
-      expect(seeks.last, 25000);
+      expect(parseTranslatedBatch('["只有一条"]', 2), isNull);
+      expect(parseTranslatedBatch('没有 JSON', 1), isNull);
+      expect(cleanTranslationContent('  译文  '), '译文');
     });
   });
+
 }
 
 class _FakeAsr implements AsrProvider {

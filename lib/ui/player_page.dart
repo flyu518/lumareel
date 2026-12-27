@@ -14,6 +14,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import '../app_controller.dart';
 import '../models/download_task.dart';
 import '../models/media_item.dart';
+import '../models/playback_segments.dart';
 import '../models/subtitle_cue.dart';
 import '../services/download_utils.dart';
 import '../services/playback_buffer.dart';
@@ -367,12 +368,14 @@ class _Stage extends StatelessWidget {
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final stageHeight = constraints.maxHeight;
-                    final loopExtra = c.loopEditing
+                    final controlExtra = c.segmentEditing
+                        ? 118.0
+                        : c.loopEditing
                         ? 82.0
                         : (c.loopAms != null ? 34.0 : 0.0);
                     final low = math.min(
-                      190.0 + loopExtra,
-                      math.max(80.0, stageHeight * 0.42) + loopExtra,
+                      190.0 + controlExtra,
+                      math.max(80.0, stageHeight * 0.42) + controlExtra,
                     );
                     final high = math.max(low + 20.0, stageHeight - 180.0);
                     final bottom =
@@ -1041,7 +1044,10 @@ class _PlayerControlsState extends State<_PlayerControls> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (c.loopEditing) ...[
+          if (c.segmentEditing) ...[
+            _SegmentInlineEditorBar(controller: c),
+            const SizedBox(height: 2),
+          ] else if (c.loopEditing) ...[
             _LoopInlineEditorBar(controller: c),
             const SizedBox(height: 2),
           ] else if (c.loopAms != null) ...[
@@ -1062,15 +1068,18 @@ class _PlayerControlsState extends State<_PlayerControls> {
                 ),
               ),
               Expanded(
-                child: _TimelineScrubber(
-                  controller: c,
-                  dragValue: _dragValue,
-                  onChanged: (value) => setState(() => _dragValue = value),
-                  onChangeEnd: (value) {
-                    setState(() => _dragValue = null);
-                    widget.controller.seekToFraction(value);
-                  },
-                ),
+                child: c.segmentEditing
+                    ? _SegmentInlineTimeline(controller: c)
+                    : _TimelineScrubber(
+                        controller: c,
+                        dragValue: _dragValue,
+                        onChanged: (value) =>
+                            setState(() => _dragValue = value),
+                        onChangeEnd: (value) {
+                          setState(() => _dragValue = null);
+                          widget.controller.seekToFraction(value);
+                        },
+                      ),
               ),
               SizedBox(
                 width: 56,
@@ -1847,7 +1856,7 @@ Future<void> _showStageContextMenu(
       if (context.mounted) await showSubtitleDialog(context, c);
     case 'segments':
       if (context.mounted && c.current != null) {
-        await showSegmentsDialog(context, c, c.current!);
+        unawaited(beginSegmentsInline(c, c.current!));
       }
     case 'media_settings':
       if (context.mounted && c.current != null) {
@@ -2014,6 +2023,229 @@ class _LoopInlineEditorBar extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Inline intro/outro editor strip shown above the real player timeline. Two
+/// handles are dragged directly on the timeline while the video stays visible;
+/// this bar exposes the relative lengths, skip toggles and save/cancel actions.
+class _SegmentInlineEditorBar extends StatelessWidget {
+  const _SegmentInlineEditorBar({required this.controller});
+
+  final LumareelController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final media = c.current;
+    final total = c.duration.inMilliseconds > 0
+        ? c.duration.inMilliseconds
+        : (media?.durationMs ?? 0);
+    final intro = c.segmentDraftIntroEndMs
+        .clamp(0, total > 0 ? total : 0)
+        .toInt();
+    final outro = c.segmentDraftOutroDurationMs
+        .clamp(0, total > 0 ? total : 0)
+        .toInt();
+    final outroStart = total > 0
+        ? math.max(intro, total - outro).toInt()
+        : 0;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
+      decoration: BoxDecoration(
+        color: const Color(0xE8161A1F),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: LColors.accent.withValues(alpha: 0.32)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.content_cut_rounded,
+                size: 15,
+                color: LColors.accent,
+              ),
+              const SizedBox(width: 6),
+              const Text(
+                '片头片尾调整',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: LColors.accent,
+                ),
+              ),
+              const SizedBox(width: 10),
+              _LoopChip(
+                label: '片头前 ${_clockLabel(intro)}',
+                color: LColors.amber,
+                tooltip: '跳到片头结束点',
+                onTap: () => unawaited(c.seekTo(Duration(milliseconds: intro))),
+                active: true,
+              ),
+              const SizedBox(width: 5),
+              _LoopChip(
+                label: '片尾最后 ${_clockLabel(outro)}',
+                color: LColors.mint,
+                tooltip: '跳到片尾开始点',
+                onTap: () =>
+                    unawaited(c.seekTo(Duration(milliseconds: outroStart))),
+                active: true,
+              ),
+              const Spacer(),
+              LButton(
+                key: const ValueKey('segment-edit-more'),
+                label: '精确时间…',
+                height: 28,
+                kind: LButtonKind.quiet,
+                tooltip: '打开精确时间 / 高级四点设置',
+                onTap: () {
+                  final currentMedia = c.current;
+                  if (currentMedia == null) return;
+                  final totalNow = c.duration.inMilliseconds > 0
+                      ? c.duration.inMilliseconds
+                      : currentMedia.durationMs;
+                  final draft = PlaybackSegments(
+                    introStartMs: 0,
+                    introEndMs: c.segmentDraftIntroEndMs,
+                    outroStartMs:
+                        totalNow > 0 && c.segmentDraftOutroDurationMs > 0
+                        ? totalNow - c.segmentDraftOutroDurationMs
+                        : 0,
+                    outroEndMs: 0,
+                    outroDurationMs: c.segmentDraftOutroDurationMs,
+                    skipIntro: c.segmentDraftSkipIntro,
+                    skipOutro: c.segmentDraftSkipOutro,
+                  );
+                  c.cancelSegmentEditing(silent: true);
+                  unawaited(
+                    showSegmentsDialog(
+                      context,
+                      c,
+                      currentMedia,
+                      initial: draft,
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(width: 5),
+              LButton(
+                key: const ValueKey('segment-edit-cancel'),
+                label: '取消',
+                height: 28,
+                kind: LButtonKind.quiet,
+                tooltip: '放弃本次片头片尾调整',
+                onTap: () => c.cancelSegmentEditing(),
+              ),
+              const SizedBox(width: 5),
+              LButton(
+                key: const ValueKey('segment-edit-done'),
+                label: '保存',
+                icon: Icons.check_rounded,
+                height: 28,
+                kind: LButtonKind.primary,
+                tooltip: '按片头前 N 秒 / 片尾最后 N 秒保存',
+                onTap: () => unawaited(c.commitSegmentEditing()),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Row(
+            children: [
+              _SegmentDraftToggle(
+                label: '跳过片头',
+                value: c.segmentDraftSkipIntro,
+                onChanged: (value) =>
+                    c.updateSegmentDraft(skipIntro: value),
+              ),
+              const SizedBox(width: 5),
+              _SegmentDraftToggle(
+                label: '跳过片尾',
+                value: c.segmentDraftSkipOutro,
+                onChanged: (value) =>
+                    c.updateSegmentDraft(skipOutro: value),
+              ),
+              const SizedBox(width: 8),
+              const Icon(
+                Icons.touch_app_rounded,
+                size: 12,
+                color: LColors.muted2,
+              ),
+              const SizedBox(width: 5),
+              const Expanded(
+                child: Text(
+                  '拖动时间轴上的「头 / 尾」，画面悬停与拖动时显示对应帧预览；片头从 00:00 起、片尾到视频结尾。',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    color: LColors.muted,
+                    height: 1.35,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SegmentDraftToggle extends StatelessWidget {
+  const _SegmentDraftToggle({
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String label;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: value ? LColors.accentSoft : const Color(0x0DFFFFFF),
+      borderRadius: BorderRadius.circular(7),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        mouseCursor: SystemMouseCursors.click,
+        onTap: () => onChanged(!value),
+        child: Container(
+          height: 26,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(7),
+            border: Border.all(
+              color: value
+                  ? LColors.accent.withValues(alpha: 0.25)
+                  : LColors.line,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                value ? Icons.check_circle_rounded : Icons.circle_outlined,
+                size: 13,
+                color: value ? LColors.accent : LColors.muted2,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: value ? FontWeight.w600 : FontWeight.w500,
+                  color: value ? LColors.accent : LColors.muted,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -3508,6 +3740,529 @@ class _MiniPlaybackNotice extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Real player-timeline intro/outro editor: two draggable handles ("头" = intro
+/// end, "尾" = outro start) on the actual progress bar while the video stays
+/// visible. Hovering or dragging a handle shows the generated frame preview,
+/// and dragging seeks the real player so the user is never picking times
+/// blindly. Values are relative durations (intro from 00:00, outro from end).
+enum _SegmentInlineHandle { intro, outro }
+
+class _SegmentInlineTimeline extends StatefulWidget {
+  const _SegmentInlineTimeline({required this.controller});
+
+  final LumareelController controller;
+
+  @override
+  State<_SegmentInlineTimeline> createState() => _SegmentInlineTimelineState();
+}
+
+class _SegmentInlineTimelineState extends State<_SegmentInlineTimeline> {
+  double? _hoverRatio;
+  int? _hoverMs;
+  String? _previewLabel;
+  String? _previewPath;
+  bool _loading = false;
+  _SegmentInlineHandle? _dragging;
+  _SegmentInlineHandle? _hoveringHandle;
+  int _dragStartMs = 0;
+  double _dragDx = 0;
+  Timer? _debounce;
+  Timer? _previewSeekTimer;
+  int? _pendingPreviewSeekMs;
+  int _token = 0;
+  final Map<int, String> _cache = {};
+
+  int get _totalMs {
+    final c = widget.controller;
+    return c.duration.inMilliseconds > 0
+        ? c.duration.inMilliseconds
+        : (c.current?.durationMs ?? 0);
+  }
+
+  int _introEnd() {
+    final total = _totalMs;
+    return widget.controller.segmentDraftIntroEndMs
+        .clamp(0, total > 0 ? total : 0)
+        .toInt();
+  }
+
+  int _outroStart() {
+    final total = _totalMs;
+    if (total <= 0) return 0;
+    final outro = widget.controller.segmentDraftOutroDurationMs
+        .clamp(0, total)
+        .toInt();
+    final start = total - outro;
+    final intro = _introEnd();
+    return start < intro ? intro : start;
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _previewSeekTimer?.cancel();
+    super.dispose();
+  }
+
+  void _showPreview({required int ms, required double ratio, String? label}) {
+    final total = _totalMs;
+    if (total <= 0) return;
+    final seconds = (ms ~/ 1000).clamp(0, total ~/ 1000);
+    final cached = _cache[seconds];
+    _debounce?.cancel();
+    final token = ++_token;
+    setState(() {
+      _hoverRatio = ratio.clamp(0.0, 1.0).toDouble();
+      _hoverMs = ms;
+      _previewLabel = label ?? _clockLabel(ms);
+      _previewPath = cached;
+      _loading = cached == null;
+    });
+    if (cached != null) return;
+    _debounce = Timer(const Duration(milliseconds: 140), () async {
+      final path = await widget.controller.previewFrameAt(seconds);
+      if (!mounted || token != _token) return;
+      if (path != null) _cache[seconds] = path;
+      setState(() {
+        _previewPath = path;
+        _loading = false;
+      });
+    });
+  }
+
+  void _clearPreview() {
+    _debounce?.cancel();
+    _token++;
+    if (_hoverRatio == null &&
+        _hoverMs == null &&
+        _previewLabel == null &&
+        _previewPath == null) {
+      return;
+    }
+    setState(() {
+      _hoverRatio = null;
+      _hoverMs = null;
+      _previewLabel = null;
+      _previewPath = null;
+      _loading = false;
+    });
+  }
+
+  void _onHover(double dx, double width) {
+    if (_dragging != null || _hoveringHandle != null || width <= 0) return;
+    final total = _totalMs;
+    if (total <= 0) return;
+    final ratio = (dx / width).clamp(0.0, 1.0).toDouble();
+    _showPreview(ms: (ratio * total).round(), ratio: ratio);
+  }
+
+  void _onExit() {
+    if (_dragging != null || _hoveringHandle != null) return;
+    _clearPreview();
+  }
+
+  void _seekAt(double dx, double width) {
+    final total = _totalMs;
+    if (total <= 0 || width <= 0) return;
+    final ratio = (dx / width).clamp(0.0, 1.0).toDouble();
+    unawaited(
+      widget.controller.seekTo(
+        Duration(milliseconds: (ratio * total).round()),
+      ),
+    );
+  }
+
+  void _showHandlePreview(_SegmentInlineHandle handle) {
+    final total = _totalMs;
+    if (total <= 0) return;
+    if (handle == _SegmentInlineHandle.intro) {
+      final ms = _introEnd();
+      _showPreview(
+        ms: ms,
+        ratio: ms / total,
+        label: '片头前 ${_clockLabel(ms)}',
+      );
+    } else {
+      final ms = _outroStart();
+      final outro = widget.controller.segmentDraftOutroDurationMs
+          .clamp(0, total)
+          .toInt();
+      _showPreview(
+        ms: ms,
+        ratio: ms / total,
+        label: '片尾最后 ${_clockLabel(outro)}',
+      );
+    }
+  }
+
+  void _handleHoverStart(_SegmentInlineHandle handle) {
+    if (_dragging != null) return;
+    _hoveringHandle = handle;
+    _showHandlePreview(handle);
+  }
+
+  void _handleHoverEnd(_SegmentInlineHandle handle) {
+    if (_hoveringHandle != handle) return;
+    _hoveringHandle = null;
+    if (_dragging == null) _clearPreview();
+  }
+
+  void _handleTap(_SegmentInlineHandle handle) {
+    final ms = handle == _SegmentInlineHandle.intro
+        ? _introEnd()
+        : _outroStart();
+    unawaited(widget.controller.seekTo(Duration(milliseconds: ms)));
+  }
+
+  void _schedulePreviewSeek(int ms) {
+    _pendingPreviewSeekMs = ms;
+    if (_previewSeekTimer != null) return;
+    _previewSeekTimer = Timer(const Duration(milliseconds: 60), () {
+      _previewSeekTimer = null;
+      final target = _pendingPreviewSeekMs;
+      _pendingPreviewSeekMs = null;
+      if (target != null && mounted) {
+        unawaited(widget.controller.seekTo(Duration(milliseconds: target)));
+      }
+    });
+  }
+
+  void _handleDragStart(_SegmentInlineHandle handle) {
+    final c = widget.controller;
+    if (_totalMs <= 0) return;
+    _dragging = handle;
+    _dragStartMs = handle == _SegmentInlineHandle.intro
+        ? _introEnd()
+        : _outroStart();
+    _dragDx = 0;
+    _hoveringHandle = null;
+    if (c.playing) unawaited(c.pause());
+    _showHandlePreview(handle);
+  }
+
+  void _handleDragUpdate(
+    _SegmentInlineHandle handle,
+    double dx,
+    double width,
+  ) {
+    if (_dragging != handle) return;
+    final c = widget.controller;
+    final total = _totalMs;
+    if (total <= 0 || width <= 0) return;
+    _dragDx += dx;
+    final deltaMs = (_dragDx / width * total).round();
+    final target = (_dragStartMs + deltaMs).clamp(0, total).toInt();
+    if (handle == _SegmentInlineHandle.intro) {
+      c.updateSegmentDraft(introEndMs: target);
+    } else {
+      c.updateSegmentDraft(outroDurationMs: total - target);
+    }
+    _showHandlePreview(handle);
+    final actual = handle == _SegmentInlineHandle.intro
+        ? _introEnd()
+        : _outroStart();
+    _schedulePreviewSeek(actual);
+  }
+
+  void _handleDragEnd(_SegmentInlineHandle handle) {
+    _previewSeekTimer?.cancel();
+    _previewSeekTimer = null;
+    _dragging = null;
+    final actual = handle == _SegmentInlineHandle.intro
+        ? _introEnd()
+        : _outroStart();
+    final target = _pendingPreviewSeekMs ?? actual;
+    _pendingPreviewSeekMs = null;
+    unawaited(widget.controller.seekTo(Duration(milliseconds: target)));
+    if (mounted) {
+      _hoveringHandle = null;
+      _clearPreview();
+    }
+  }
+
+  Widget _handle({
+    required Key key,
+    required _SegmentInlineHandle handle,
+    required double centerX,
+    required double width,
+    required Color color,
+    required String label,
+    required String semantics,
+    required int ms,
+  }) {
+    const boxWidth = 30.0;
+    final left = (centerX - boxWidth / 2).clamp(0.0, width - boxWidth);
+    final active = _dragging == handle;
+    return Positioned(
+      left: left,
+      top: 0,
+      width: boxWidth,
+      height: 64,
+      child: Semantics(
+        label: semantics,
+        value: _clockLabel(ms),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.resizeLeftRight,
+          onEnter: (_) => _handleHoverStart(handle),
+          onExit: (_) => _handleHoverEnd(handle),
+          child: GestureDetector(
+            key: key,
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _handleTap(handle),
+            onHorizontalDragStart: (_) => _handleDragStart(handle),
+            onHorizontalDragUpdate: (details) =>
+                _handleDragUpdate(handle, details.delta.dx, width),
+            onHorizontalDragEnd: (_) => _handleDragEnd(handle),
+            onHorizontalDragCancel: () => _handleDragEnd(handle),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned(
+                  left: boxWidth / 2 - 1,
+                  top: 36,
+                  width: 2,
+                  height: 22,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: color,
+                      borderRadius: BorderRadius.circular(2),
+                      boxShadow: [
+                        BoxShadow(
+                          color: color.withValues(alpha: active ? 0.65 : 0.32),
+                          blurRadius: active ? 10 : 5,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 3,
+                  top: 16,
+                  width: 24,
+                  height: 22,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 120),
+                    decoration: BoxDecoration(
+                      color: color,
+                      borderRadius: BorderRadius.circular(7),
+                      border: Border.all(
+                        color: Colors.white.withValues(
+                          alpha: active ? 0.9 : 0.4,
+                        ),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: color.withValues(alpha: active ? 0.55 : 0.3),
+                          blurRadius: active ? 16 : 8,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      label,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: LColors.onAccent,
+                        height: 1,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    final total = _totalMs;
+    const height = 64.0;
+    const trackTop = 44.0;
+    const trackHeight = 5.0;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        if (total <= 0 || width <= 0) {
+          return SizedBox(
+            height: height,
+            child: Center(
+              child: Text(
+                '正在读取视频时长…',
+                style: TextStyle(fontSize: 11, color: LColors.muted),
+              ),
+            ),
+          );
+        }
+        final introEnd = _introEnd();
+        final outroStart = _outroStart();
+        final introX = introEnd / total * width;
+        final outroX = outroStart / total * width;
+        final ratio = (c.progress).clamp(0.0, 1.0).toDouble();
+        final x = ratio * width;
+        final previewLeft = (((_hoverRatio ?? 0.0) * width) - 88)
+            .clamp(0.0, math.max(0.0, width - 176))
+            .toDouble();
+        return MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onHover: (event) => _onHover(event.localPosition.dx, width),
+          onExit: (_) => _onExit(),
+          child: GestureDetector(
+            key: const ValueKey('segment-inline-timeline'),
+            behavior: HitTestBehavior.opaque,
+            onTapUp: (details) {
+              if (_dragging != null) return;
+              _seekAt(details.localPosition.dx, width);
+            },
+            onHorizontalDragStart: (details) {
+              if (_dragging != null) return;
+              _clearPreview();
+            },
+            onHorizontalDragUpdate: (details) {
+              if (_dragging != null) return;
+              _seekAt(details.localPosition.dx, width);
+            },
+            child: SizedBox(
+              height: height,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: trackTop,
+                    height: trackHeight,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: const Color(0x4DFFFFFF),
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    ),
+                  ),
+                  if (introEnd > 0)
+                    Positioned(
+                      left: 0,
+                      width: introX,
+                      top: trackTop - 3,
+                      height: trackHeight + 6,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: LColors.amber.withValues(alpha: 0.46),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ),
+                    ),
+                  if (outroStart > introEnd)
+                    Positioned(
+                      left: introX,
+                      width: (outroX - introX).clamp(0.0, width),
+                      top: trackTop,
+                      height: trackHeight,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: LColors.accent.withValues(alpha: 0.30),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
+                    ),
+                  if (outroStart < total)
+                    Positioned(
+                      left: outroX,
+                      width: (width - outroX).clamp(0.0, width),
+                      top: trackTop - 3,
+                      height: trackHeight + 6,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: LColors.mint.withValues(alpha: 0.42),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ),
+                    ),
+                  Positioned(
+                    left: (x - 1).clamp(0.0, math.max(0.0, width - 2)),
+                    top: trackTop - 9,
+                    width: 2,
+                    height: 23,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: const Color(0xE6FFFFFF),
+                          borderRadius: BorderRadius.circular(2),
+                          boxShadow: const [
+                            BoxShadow(color: Color(0x66000000), blurRadius: 4),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: (x - 5).clamp(0.0, math.max(0.0, width - 10)),
+                    top: trackTop - 5,
+                    width: 10,
+                    height: 10,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: LColors.accent,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: const Color(0x33000000),
+                          ),
+                          boxShadow: const [
+                            BoxShadow(color: Color(0x446FBAFF), blurRadius: 8),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  _handle(
+                    key: const ValueKey('segment-inline-handle-intro'),
+                    handle: _SegmentInlineHandle.intro,
+                    centerX: introX,
+                    width: width,
+                    color: LColors.amber,
+                    label: '头',
+                    semantics: '片头结束点，左右拖动设置片头前 N 秒',
+                    ms: introEnd,
+                  ),
+                  _handle(
+                    key: const ValueKey('segment-inline-handle-outro'),
+                    handle: _SegmentInlineHandle.outro,
+                    centerX: outroX,
+                    width: width,
+                    color: LColors.mint,
+                    label: '尾',
+                    semantics: '片尾开始点，左右拖动设置片尾最后 N 秒',
+                    ms: outroStart,
+                  ),
+                  if (_hoverRatio != null && _hoverMs != null)
+                    Positioned(
+                      left: previewLeft,
+                      // Keep the frame preview above the inline editor strip
+                      // instead of covering its chips, toggles and buttons.
+                      bottom: height + 82,
+                      child: _HoverFramePreview(
+                        time: _hoverMs! ~/ 1000,
+                        path: _previewPath,
+                        loading: _loading,
+                        label: _previewLabel,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

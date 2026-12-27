@@ -35,15 +35,15 @@ class _StudioPageState extends State<StudioPage> {
   void initState() {
     super.initState();
     _targetLanguage = defaultSubtitleTargetLanguage(
-      cloudReady: widget.controller.cloudTranslationReady,
+      cloudReady: widget.controller.translationReady,
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
-    final cloudReady = c.cloudTranslationReady;
-    final effectiveTarget = cloudReady
+    final translationReady = c.translationReady;
+    final effectiveTarget = translationReady
         ? _targetLanguage
         : subtitleOriginalOnly;
     final library = c.libraryItems.where((item) => !item.isRemote).toList();
@@ -138,17 +138,17 @@ class _StudioPageState extends State<StudioPage> {
                           ),
                           DropdownMenuItem(
                             value: '简体中文',
-                            enabled: cloudReady,
+                            enabled: translationReady,
                             child: Text('简体中文', style: TextStyle(fontSize: 13)),
                           ),
                           DropdownMenuItem(
                             value: '繁體中文',
-                            enabled: cloudReady,
+                            enabled: translationReady,
                             child: Text('繁體中文', style: TextStyle(fontSize: 13)),
                           ),
                           DropdownMenuItem(
                             value: 'English',
-                            enabled: cloudReady,
+                            enabled: translationReady,
                             child: Text(
                               'English',
                               style: TextStyle(fontSize: 13),
@@ -156,12 +156,12 @@ class _StudioPageState extends State<StudioPage> {
                           ),
                           DropdownMenuItem(
                             value: '日本語',
-                            enabled: cloudReady,
+                            enabled: translationReady,
                             child: Text('日本語', style: TextStyle(fontSize: 13)),
                           ),
                           DropdownMenuItem(
                             value: '한국어',
-                            enabled: cloudReady,
+                            enabled: translationReady,
                             child: Text('한국어', style: TextStyle(fontSize: 13)),
                           ),
                         ],
@@ -207,16 +207,23 @@ class _StudioPageState extends State<StudioPage> {
                         dot: true,
                       ),
                       LTag(
-                        label:
-                            '翻译：${cloudReady ? '云端 API 已配置' : '未配置云端 API（可仅识别原文）'}',
-                        color: cloudReady ? _stSage : LColors.amber,
+                        label: c.localTranslationEnabled
+                            ? (c.localTranslationReady
+                                  ? '翻译：本地模型 · ${c.localTranslationAssets!.modelLabel}'
+                                  : '本地翻译：未找到 llama-server / GGUF')
+                            : '翻译：${c.cloudTranslationReady ? '云端 API 已配置' : '未配置云端 API（可仅识别原文）'}',
+                        color: translationReady ? _stSage : LColors.amber,
                         dot: true,
                       ),
                       Text(
                         ready
-                            ? (cloudReady
-                                  ? '本地 Whisper 可直接识别原文；选择非「仅识别原文」的目标语言时会调用云端 API 翻译。'
-                                  : '本地 Whisper 可以直接生成原文字幕：目标语言已默认并限制为「仅识别原文（不翻译）」。云端 API 只用于翻译，不是本地识别的前提；在「设置 → 云端翻译」配置后才可翻译成其他语言。')
+                            ? (translationReady
+                                  ? (c.localTranslationEnabled
+                                        ? '字幕识别使用本地 Whisper，翻译使用本地 llama-server + GGUF，全程不需要云端 API；首次翻译会启动本地模型，可能稍慢。'
+                                        : '本地 Whisper 可直接识别原文；选择非「仅识别原文」的目标语言时会调用云端 API 翻译。')
+                                  : (c.localTranslationEnabled
+                                        ? '本地 Whisper 可生成原文字幕；未找到本地翻译运行时/模型，目标语言已默认并限制为「仅识别原文」。可在「设置 → 本地翻译」查看路径，或关闭本地翻译改用云端 API。'
+                                        : '本地 Whisper 可以直接生成原文字幕：目标语言已默认并限制为「仅识别原文（不翻译）」。在「设置 → 云端翻译」配置 API Key 后才可翻译成其他语言。'))
                             : '未检测到可用的本地 Whisper。字幕识别始终需要本地 whisper-cli.exe 与 ggml-*.bin；云端 API 只负责翻译，不能替代语音识别。',
                         style: TextStyle(fontSize: 11, color: LColors.muted2),
                       ),

@@ -110,6 +110,164 @@ class _SettingsPageState extends State<SettingsPage> {
                           Row(
                             children: [
                               const Icon(
+                                Icons.translate_rounded,
+                                size: 18,
+                                color: LColors.accent,
+                              ),
+                              const SizedBox(width: 8),
+                              const Text(
+                                '本地翻译（离线）',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              const LTag(
+                                label: 'llama.cpp + GGUF',
+                                color: LColors.muted,
+                              ),
+                              const Spacer(),
+                              LTag(
+                                label: c.localTranslationReady
+                                    ? '已找到模型'
+                                    : '未找到模型',
+                                color: c.localTranslationReady
+                                    ? LColors.mint
+                                    : LColors.amber,
+                                dot: true,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 7),
+                          const Text(
+                            '识别用本地 Whisper；翻译用本机 llama-server 加载翻译 GGUF（优先复用已安装的 Transub Player 的 TranslateGemma 4B，也可把运行时与模型放入 Lumareel tools/）。识别与翻译都在本机完成，不调用云端 API。',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: LColors.muted2,
+                              height: 1.5,
+                            ),
+                          ),
+                          const SizedBox(height: 9),
+                          Row(
+                            children: [
+                              Switch.adaptive(
+                                value: c.localTranslationEnabled,
+                                activeTrackColor: LColors.accent,
+                                activeThumbColor: LColors.onAccent,
+                                onChanged: (value) async {
+                                  await c.setLocalTranslationEnabled(value);
+                                  if (mounted) setState(() {});
+                                },
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  c.localTranslationEnabled
+                                      ? '已启用：字幕翻译优先使用本地模型'
+                                      : '已关闭：使用下方云端翻译配置',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: LColors.muted,
+                                  ),
+                                ),
+                              ),
+                              LButton(
+                                label: '测试本地翻译',
+                                icon: Icons.wifi_tethering_rounded,
+                                height: 32,
+                                onTap: c.localTesting
+                                    ? null
+                                    : () async {
+                                        await c.testLocalTranslationConnection();
+                                        if (mounted) setState(() {});
+                                      },
+                              ),
+                              const SizedBox(width: 6),
+                              LButton(
+                                label: '重新检测',
+                                icon: Icons.refresh_rounded,
+                                height: 32,
+                                kind: LButtonKind.quiet,
+                                onTap: c.localTesting
+                                    ? null
+                                    : () async {
+                                        await c.refreshLocalTranslation();
+                                        if (mounted) setState(() {});
+                                      },
+                              ),
+                              if (c.localTesting) ...[
+                                const SizedBox(width: 8),
+                                const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: LColors.accent,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          if (c.localTranslationEnabled) ...[
+                            const SizedBox(height: 8),
+                            _LocalPathRow(
+                              label: '运行时',
+                              value: c.localTranslationServerPath ??
+                                  '未找到 llama-server.exe',
+                              muted: c.localTranslationServerPath == null,
+                            ),
+                            const SizedBox(height: 4),
+                            _LocalPathRow(
+                              label: '翻译模型',
+                              value: c.localTranslationModelPath ??
+                                  '未找到 GGUF 模型',
+                              muted: c.localTranslationModelPath == null,
+                            ),
+                            if (c.localTranslationSourceLabel != null) ...[
+                              const SizedBox(height: 4),
+                              _LocalPathRow(
+                                label: '来源',
+                                value: c.localTranslationSourceLabel!,
+                                muted: false,
+                              ),
+                            ],
+                          ],
+                          if (c.localTestMessage != null) ...[
+                            const SizedBox(height: 7),
+                            Text(
+                              c.localTestMessage!,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: c.localTestOk == true
+                                    ? LColors.mint
+                                    : c.localTestOk == false
+                                    ? LColors.danger
+                                    : LColors.muted,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 7),
+                          const Text(
+                            '首次翻译或测试会启动本地模型（可能需要几十秒加载）；退出应用时会结束由 Lumareel 启动的 llama-server。也可用环境变量 LUMAREEL_LLAMA_SERVER / LUMAREEL_LLAMA_MODEL 指定路径。',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: LColors.muted2,
+                              height: 1.45,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    LPanel(
+                      padding: const EdgeInsets.all(18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(
                                 Icons.shield_outlined,
                                 size: 18,
                                 color: LColors.mint,
@@ -274,11 +432,9 @@ class _SettingsPageState extends State<SettingsPage> {
                                 ready: _whisperReady,
                               ),
                               _ToolStatus(
-                                label: '云端翻译',
-                                detail: c.cloudTranslationReady
-                                    ? '${c.cloudModel} · ${c.cloudKeySourceLabel}'
-                                    : '配置 API Key 或环境变量',
-                                ready: c.cloudTranslationReady,
+                                label: '翻译',
+                                detail: c.translationEngineLabel,
+                                ready: c.translationReady,
                               ),
                             ],
                           ),
@@ -330,7 +486,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           const SizedBox(height: 10),
                           const Text(
-                            '工具位于应用数据目录的 tools/（ffmpeg、yt-dlp、whisper.cpp 与模型）；云端翻译可在上方配置，或读取 LUMAREEL_OPENAI_API_KEY / BASE_URL / MODEL。网页解析规则包位于 resolvers/，在下方管理。',
+                              '工具位于应用数据目录的 tools/（ffmpeg、yt-dlp、whisper.cpp 与模型；本地翻译可复用已安装的 Transub Player 的 llama-server + TranslateGemma，或放入相同 tools/）；云端翻译可在上方配置，或读取 LUMAREEL_OPENAI_API_KEY / BASE_URL / MODEL。网页解析规则包位于 resolvers/，在下方管理。',
                             style: TextStyle(
                               fontSize: 11.5,
                               color: LColors.muted2,
@@ -486,7 +642,7 @@ class _SettingsPageState extends State<SettingsPage> {
                               ),
                               const SizedBox(width: 8),
                               const Text(
-                                '云端翻译',
+                                '云端翻译（备用）',
                                 style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w600,
@@ -511,7 +667,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           const SizedBox(height: 7),
                           const Text(
-                            '用于字幕工坊的整段翻译。API Key 保存在系统安全存储（Windows DPAPI / macOS Keychain），不写入 SQLite；未保存时回退到 LUMAREEL_OPENAI_API_KEY 环境变量。',
+                            '仅在关闭「本地翻译（离线）」时用于字幕工坊的整段翻译。API Key 保存在系统安全存储（Windows DPAPI / macOS Keychain），不写入 SQLite；未保存时回退到 LUMAREEL_OPENAI_API_KEY 环境变量。',
                             style: TextStyle(
                               fontSize: 11,
                               color: LColors.muted2,
@@ -814,7 +970,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const SizedBox(height: 10),
                           const _InfoLine(
                             label: '版本',
-                            value: '0.37.5 · 片头片尾两点时长与解析复用',
+                            value: '0.37.6 · 本地翻译与片头片尾画面选点',
                           ),
                           const _InfoLine(
                             label: 'Flutter',
@@ -838,7 +994,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           const SizedBox(height: 8),
                           const Text(
-                            '本地/在线播放、字幕工坊与云端翻译配置、书签与字幕样式、音轨切换与逐帧步进、媒体库搜索筛选与排序、右键快捷菜单与鼠标手势、A-B 步骤条与长按倍速、工具与模型下载管理、视频列表与剧集、下载、播放工具、剪贴板与快速打开、极简全屏、悬停帧预览、录制片段、系统托盘、睡眠定时、迷你置顶小窗、Windows 安装程序（简体中文 / 英文向导）与视频文件“打开方式”注册均已接入。',
+                            '本地/在线播放、字幕工坊（本地 Whisper 识别 + 本地 llama-server 翻译 / 云端翻译）、书签与字幕样式、音轨切换与逐帧步进、媒体库搜索筛选与排序、右键快捷菜单与鼠标手势、A-B 步骤条与长按倍速、工具与模型下载管理、视频列表与剧集、下载、播放工具、剪贴板与快速打开、极简全屏、悬停帧预览、录制片段、系统托盘、睡眠定时、迷你置顶小窗、Windows 安装程序（简体中文 / 英文向导）与视频文件“打开方式”注册均已接入。',
                             style: TextStyle(
                               fontSize: 12,
                               color: LColors.muted2,
@@ -1077,6 +1233,49 @@ InputDecoration _cloudFieldDecoration(String hint) => InputDecoration(
     borderSide: BorderSide(color: LColors.accent.withValues(alpha: 0.5)),
   ),
 );
+
+class _LocalPathRow extends StatelessWidget {
+  const _LocalPathRow({
+    required this.label,
+    required this.value,
+    required this.muted,
+  });
+
+  final String label;
+  final String value;
+  final bool muted;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        SizedBox(
+          width: 64,
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 11.5, color: LColors.muted2),
+          ),
+        ),
+        Expanded(
+          child: Tooltip(
+            message: value,
+            waitDuration: const Duration(milliseconds: 350),
+            child: Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                fontFamily: 'monospace',
+                color: muted ? LColors.muted2 : LColors.muted,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
 
 class _InfoLine extends StatelessWidget {
   const _InfoLine({required this.label, required this.value});

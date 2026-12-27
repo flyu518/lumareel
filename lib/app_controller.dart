@@ -29,6 +29,7 @@ import 'models/subtitle_task.dart';
 import 'services/download_utils.dart';
 import 'services/lumareel_database.dart';
 import 'services/library_filter.dart';
+import 'services/local_translation.dart';
 import 'services/loop_range.dart';
 import 'services/media_cover.dart';
 import 'services/playlist_queue.dart';
@@ -179,6 +180,14 @@ class LumareelController extends ChangeNotifier with TrayListener {
   bool loopEditing = false;
   int? _loopABeforeEdit;
   int? _loopBBeforeEdit;
+  /// Inline intro/outro editor on the real player timeline. Draft values are
+  /// relative durations (intro from 00:00, outro counted back from the end) and
+  /// are only written to the database when committed.
+  bool segmentEditing = false;
+  int segmentDraftIntroEndMs = 0;
+  int segmentDraftOutroDurationMs = 0;
+  bool segmentDraftSkipIntro = false;
+  bool segmentDraftSkipOutro = false;
   /// Original webpage URL for the current transient online playback, used by
   /// the player's "download current video" action.
   String? currentRemoteSourceUrl;
@@ -211,6 +220,15 @@ class LumareelController extends ChangeNotifier with TrayListener {
   bool cloudTesting = false;
   String? cloudTestMessage;
   bool? cloudTestOk;
+  final LocalLlamaServer _localLlamaServer = LocalLlamaServer();
+  LocalTranslationAssets? localTranslationAssets;
+  /// Local-first translation default: Whisper transcribes locally and a local
+  /// llama-server + translation GGUF translates offline. Turning this off falls
+  /// back to the OpenAI-compatible cloud configuration below.
+  bool localTranslationEnabled = true;
+  bool localTesting = false;
+  bool? localTestOk;
+  String? localTestMessage;
   bool toolJobRunning = false;
   String? toolJobId;
   double? toolJobProgress;
@@ -333,6 +351,20 @@ class LumareelController extends ChangeNotifier with TrayListener {
         baseUrl: cloudBaseUrl,
         model: cloudModel,
       );
+  bool get localTranslationReady =>
+      localTranslationEnabled && localTranslationAssets != null;
+  bool get translationReady =>
+      localTranslationEnabled ? localTranslationReady : cloudTranslationReady;
+  String get translationEngineLabel {
+    if (localTranslationEnabled) {
+      final assets = localTranslationAssets;
+      return assets == null ? '本地翻译（未找到模型）' : '本地翻译 · ${assets.modelLabel}';
+    }
+    return '云端翻译 · ${cloudModel.trim()}';
+  }
+  String? get localTranslationServerPath => localTranslationAssets?.serverExe;
+  String? get localTranslationModelPath => localTranslationAssets?.modelPath;
+  String? get localTranslationSourceLabel => localTranslationAssets?.sourceLabel;
   bool get sleepActive => _sleepTimer != null || sleepAtEnd;
   bool get holdingSpeed => _speedBeforeHold != null;
   Duration? get sleepRemaining {
@@ -654,7 +686,10 @@ class LumareelController extends ChangeNotifier with TrayListener {
       (settings['cloudModel'] as String?) ??
           Platform.environment['LUMAREEL_OPENAI_MODEL'],
     );
+    localTranslationEnabled =
+        (settings['localTranslationEnabled'] as bool?) ?? true;
     await _loadCloudApiKey();
+    localTranslationAssets = await _localLlamaServer.refreshAssets();
 
     _bindStreams();
     try {
@@ -1796,6 +1831,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     notice = null;
     playbackEnded = false;
     sleepPaused = false;
+    segmentEditing = false;
     noticeFilePath = null;
     noticeFileActionLabel = null;
     _cues.clear();
@@ -2208,7 +2244,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
   // ---------------------------------------------------------------------------
 
   void _applyPlayerTools() {
-    if (_applyingSkip || !playing || current == null) return;
+    if (_applyingSkip || !playing || current == null || segmentEditing) return;
     final ms = position.inMilliseconds;
     if (loopAms != null && loopBms != null) {
       if (ms >= loopBms!) {
@@ -2460,6 +2496,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
       _notify();
       return;
     }
+    if (segmentEditing) cancelSegmentEditing(silent: true);
     final draft = initialLoopDraft(
       totalMs: total,
       positionMs: position.inMilliseconds,
@@ -2530,6 +2567,143 @@ class LumareelController extends ChangeNotifier with TrayListener {
     _leaveLoopEditingState();
     _notify();
     _setNotice('已取消 A-B 点调整');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Inline intro/outro editing
+  // ---------------------------------------------------------------------------
+
+  /// Enters the inline intro/outro editor on the real player timeline. The
+  /// video is paused and the timeline shows draggable "头" (intro end) and
+  /// "尾" (outro start) handles, with the same hover frame preview as A-B.
+  /// [initial] lets the exact-time dialog hand over unsaved field values.
+  Future<void> beginSegmentEditing({PlaybackSegments? initial}) async {
+    final media = current;
+    if (media == null) {
+      _setNotice('请先打开一个视频');
+      return;
+    }
+    if (media.isRemote || media.transient) {
+      _setNotice('在线播放的临时视频请先下载，再设置片头片尾');
+      return;
+    }
+    final total = duration.inMilliseconds > 0
+        ? duration.inMilliseconds
+        : media.durationMs;
+    if (total <= 0) {
+      _setNotice('视频时长尚未读取，请稍后再试');
+      return;
+    }
+    if (loopEditing) cancelLoopEditing();
+    if (segmentEditing) {
+      _notify();
+      return;
+    }
+    final seed = initial ?? segmentsFor(media);
+    var intro = seed.introStartMs > 0
+        ? seed.introEndMs - seed.introStartMs
+        : seed.introEndMs;
+    var outro = seed.outroDurationMs;
+    if (outro <= 0 && seed.hasOutro) {
+      final end = seed.outroEndMs > 0 && seed.outroEndMs <= total
+          ? seed.outroEndMs
+          : total;
+      final start = seed.outroStartMs.clamp(0, total).toInt();
+      outro = math.max(0, end - start);
+    }
+    intro = intro.clamp(0, total).toInt();
+    outro = outro.clamp(0, total).toInt();
+    if (intro + outro > total) outro = math.max(0, total - intro);
+    segmentDraftIntroEndMs = intro;
+    segmentDraftOutroDurationMs = outro;
+    segmentDraftSkipIntro = seed.skipIntro;
+    segmentDraftSkipOutro = seed.skipOutro;
+    segmentEditing = true;
+    if (playing) await pause();
+    _notify();
+    _setNotice('拖动进度条上的「头 / 尾」选点，悬停或拖动可看帧预览');
+  }
+
+  /// Updates the live inline draft. Intro and outro lengths are clamped so
+  /// they can never overlap; skip toggles can be changed in the same editor.
+  void updateSegmentDraft({
+    int? introEndMs,
+    int? outroDurationMs,
+    bool? skipIntro,
+    bool? skipOutro,
+  }) {
+    if (!segmentEditing) return;
+    final total = duration.inMilliseconds > 0
+        ? duration.inMilliseconds
+        : (current?.durationMs ?? 0);
+    if (total <= 0) return;
+    var intro = segmentDraftIntroEndMs.clamp(0, total).toInt();
+    var outro = segmentDraftOutroDurationMs.clamp(0, total).toInt();
+    if (introEndMs != null) {
+      intro = introEndMs.clamp(0, math.max(0, total - outro)).toInt();
+    }
+    if (outroDurationMs != null) {
+      outro = outroDurationMs.clamp(0, math.max(0, total - intro)).toInt();
+    }
+    var changed = false;
+    if (intro != segmentDraftIntroEndMs) {
+      segmentDraftIntroEndMs = intro;
+      changed = true;
+    }
+    if (outro != segmentDraftOutroDurationMs) {
+      segmentDraftOutroDurationMs = outro;
+      changed = true;
+    }
+    if (skipIntro != null && skipIntro != segmentDraftSkipIntro) {
+      segmentDraftSkipIntro = skipIntro;
+      changed = true;
+    }
+    if (skipOutro != null && skipOutro != segmentDraftSkipOutro) {
+      segmentDraftSkipOutro = skipOutro;
+      changed = true;
+    }
+    if (changed) _notify();
+  }
+
+  /// Saves the inline draft as the two-point relative representation.
+  Future<void> commitSegmentEditing() async {
+    if (!segmentEditing) return;
+    final media = current;
+    segmentEditing = false;
+    if (media == null) {
+      _notify();
+      return;
+    }
+    final total = duration.inMilliseconds > 0
+        ? duration.inMilliseconds
+        : media.durationMs;
+    final intro = total > 0
+        ? segmentDraftIntroEndMs.clamp(0, total).toInt()
+        : math.max(0, segmentDraftIntroEndMs);
+    final outro = total > 0
+        ? segmentDraftOutroDurationMs
+            .clamp(0, math.max(0, total - intro))
+            .toInt()
+        : math.max(0, segmentDraftOutroDurationMs);
+    final value = PlaybackSegments(
+      introStartMs: 0,
+      introEndMs: intro,
+      outroStartMs: total > 0 && outro > 0 ? total - outro : 0,
+      outroEndMs: 0,
+      outroDurationMs: outro,
+      skipIntro: segmentDraftSkipIntro,
+      skipOutro: segmentDraftSkipOutro,
+    );
+    await saveSegmentsFor(media, value);
+  }
+
+  /// Leaves the inline editor without saving. [silent] is used when opening
+  /// the precise-time dialog so the inline draft is not applied.
+  void cancelSegmentEditing({bool silent = false}) {
+    if (!segmentEditing) return;
+    segmentEditing = false;
+    _notify();
+    if (!silent) _setNotice('已取消片头片尾调整');
   }
 
   // ---------------------------------------------------------------------------
@@ -4473,6 +4647,7 @@ final args = <String>[
         _trayReady = false;
       }
     } catch (_) {}
+    await _localLlamaServer.stop();
     await flush();
   }
 
@@ -4639,6 +4814,105 @@ final args = <String>[
   }
 
   // ---------------------------------------------------------------------------
+  // Local translation (llama-server + GGUF, auto-detected)
+  // ---------------------------------------------------------------------------
+
+  Future<void> _refreshLocalTranslationAssets() async {
+    localTranslationAssets = await _localLlamaServer.refreshAssets();
+    _notify();
+  }
+
+  Future<void> refreshLocalTranslation() async {
+    await _refreshLocalTranslationAssets();
+    _setNotice(
+      localTranslationAssets == null
+          ? '未找到本地翻译运行时或翻译 GGUF'
+          : '已找到本地翻译：${localTranslationAssets!.modelLabel}',
+    );
+  }
+
+  Future<void> setLocalTranslationEnabled(bool value) async {
+    if (localTranslationEnabled == value) return;
+    localTranslationEnabled = value;
+    localTestOk = null;
+    localTestMessage = null;
+    if (!value) await _localLlamaServer.stop();
+    await _saveSettings();
+    _notify();
+    _setNotice(
+      value ? '已启用本地翻译，字幕翻译将使用本机模型' : '已关闭本地翻译，改用云端配置 / 仅原文',
+    );
+  }
+
+  /// Starts (if needed) llama-server with the discovered GGUF and returns an
+  /// OpenAI-compatible local translator. No network access is used.
+  Future<OpenAiCompatibleTranslationProvider> _ensureLocalTranslator() async {
+    final assets = await _localLlamaServer.ensureReady();
+    if (assets == null) {
+      final detail = _localLlamaServer.lastError;
+      final detailLines = detail
+          .split('\n')
+          .map((line) => line.trim())
+          .where((line) => line.isNotEmpty)
+          .toList();
+      final tail = detailLines.isEmpty ? '' : '：${detailLines.last}';
+      throw FormatException(
+        '本地翻译模型启动失败。请确认本机有 llama-server 与翻译 GGUF（可复用已安装的 Transub Player 运行时，或把文件放入 Lumareel tools），也可在 设置 → 本地翻译 关闭本地翻译改用云端 API$tail',
+      );
+    }
+    localTranslationAssets = assets;
+    return OpenAiCompatibleTranslationProvider(
+      apiKey: '',
+      baseUrl: '${_localLlamaServer.baseUrl}/v1',
+      model: _localLlamaServer.modelAlias ?? 'hymt',
+      local: true,
+    );
+  }
+
+  /// Starts the local model and sends a minimal connection test. Used by the
+  /// Settings page; progress is exposed via [localTesting] / [localTestMessage].
+  Future<void> testLocalTranslationConnection() async {
+    if (localTesting) return;
+    localTesting = true;
+    localTestOk = null;
+    localTestMessage = '正在检测本地运行时与模型…';
+    _notify();
+    try {
+      final assets = await _localLlamaServer.ensureReady();
+      localTranslationAssets = assets;
+      if (assets == null) {
+        localTestOk = false;
+        final detail = _localLlamaServer.lastError;
+        final tail = detail.isEmpty
+            ? ''
+            : '：${detail.split('\n').where((line) => line.trim().isNotEmpty).last.trim()}';
+        localTestMessage =
+            '未找到或无法启动本地翻译模型（需要 llama-server + 翻译 GGUF）$tail';
+      } else {
+        localTestMessage = '模型已启动，正在测试翻译连接…';
+        _notify();
+        final provider = OpenAiCompatibleTranslationProvider(
+          apiKey: '',
+          baseUrl: '${_localLlamaServer.baseUrl}/v1',
+          model: _localLlamaServer.modelAlias ?? 'hymt',
+          local: true,
+        );
+        final result = await provider.testConnection();
+        localTestOk = result.ok;
+        localTestMessage = result.ok
+            ? '${result.message} · ${assets.modelLabel} · ${assets.sourceLabel}'
+            : result.message;
+      }
+    } catch (exception) {
+      localTestOk = false;
+      localTestMessage = '本地翻译测试失败：$exception';
+    } finally {
+      localTesting = false;
+      _notify();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Subtitle studio (async pipeline)
   // ---------------------------------------------------------------------------
 
@@ -4650,7 +4924,7 @@ final args = <String>[
     final requested = targetLanguage.trim();
     final effective = effectiveSubtitleTargetLanguage(
       requested,
-      cloudReady: cloudTranslationReady,
+      cloudReady: translationReady,
     );
     final task = SubtitleTask(
       id: 'st-$now',
@@ -4665,7 +4939,7 @@ final args = <String>[
     _db.upsertSubtitleTask(task);
     _setNotice(
       requested != effective
-          ? '未配置云端翻译 API，已改为仅识别原文并生成字幕：${task.title}'
+          ? '未配置可用的翻译服务，已改为仅识别原文并生成字幕：${task.title}'
           : '已加入字幕任务：${task.title}',
     );
     unawaited(_scheduleSubtitleJobs());
@@ -4698,20 +4972,27 @@ final args = <String>[
           '未检测到 whisper.cpp 或模型。请把 whisper-cli.exe 与 ggml-*.bin 放到应用数据目录的 tools 文件夹。',
         );
       }
-    if (task.useTranslation && !cloudTranslationReady) {
+    if (task.useTranslation && !translationReady) {
       task.useTranslation = false;
       task.targetLanguage = subtitleOriginalOnly;
       task.updatedAt = DateTime.now().millisecondsSinceEpoch;
       _db.upsertSubtitleTask(task);
       _notify();
-      _setNotice('未配置云端翻译 API，已改为仅识别原文并生成字幕：${task.title}');
+      _setNotice('未配置可用的翻译服务，已改为仅识别原文并生成字幕：${task.title}');
     }
-    final translator = task.useTranslation
-        ? cloudTranslator
-        : NoTranslationProvider();
+    TranslationProvider translator;
+    if (!task.useTranslation) {
+      translator = NoTranslationProvider();
+    } else if (localTranslationEnabled) {
+      translator = await _ensureLocalTranslator();
+    } else {
+      translator = cloudTranslator;
+    }
     if (task.useTranslation && !translator.isAvailable) {
-      throw const FormatException(
-        '未配置云端翻译 API 密钥。请在 设置 → 云端翻译 中保存 API Key，或设置 LUMAREEL_OPENAI_API_KEY 环境变量后重试，或选择「仅识别原文」。',
+      throw FormatException(
+        localTranslationEnabled
+            ? '本地翻译服务未就绪，请检查 设置 → 本地翻译。'
+            : '未配置云端翻译 API 密钥。请在 设置 → 云端翻译 中保存 API Key，或设置 LUMAREEL_OPENAI_API_KEY 环境变量后重试，或选择「仅识别原文」。',
       );
     }
 
@@ -4778,7 +5059,7 @@ final args = <String>[
     }
     if (task == null || task.isRunning || task.isCompleted) return;
     var fellBackToOriginal = false;
-    if (task.useTranslation && !cloudTranslationReady) {
+    if (task.useTranslation && !translationReady) {
       task.useTranslation = false;
       task.targetLanguage = subtitleOriginalOnly;
       fellBackToOriginal = true;
@@ -4790,7 +5071,7 @@ final args = <String>[
     _db.upsertSubtitleTask(task);
     _notify();
     if (fellBackToOriginal) {
-      _setNotice('未配置云端翻译 API，已改为仅识别原文重试：${task.title}');
+      _setNotice('未配置可用的翻译服务，已改为仅识别原文重试：${task.title}');
     }
     unawaited(_scheduleSubtitleJobs());
   }
@@ -5207,6 +5488,7 @@ final args = <String>[
         'downloadFragments': downloadFragments,
         'cloudBaseUrl': cloudBaseUrl,
         'cloudModel': cloudModel,
+        'localTranslationEnabled': localTranslationEnabled,
         'libraryFilter': libraryFilter,
         'libraryDurationFilter': libraryDurationFilter,
       'librarySort': librarySort,

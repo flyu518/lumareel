@@ -741,13 +741,14 @@ Future<void> showPlayerToolsDialog(
                           const LTag(label: '按视频单独保存', color: LColors.mint),
                           const Spacer(),
                           LButton(
-                            label: '打开片头片尾设置',
-                            icon: Icons.content_cut_rounded,
+                            label: '在进度条上选点',
+                            icon: Icons.timeline_rounded,
                             height: 30,
+                            tooltip: '关闭弹窗，在播放页真实进度条上拖动两个点并预览画面',
                             onTap: () {
                               Navigator.of(dialogContext).pop();
                               unawaited(
-                                showSegmentsDialog(hostContext, controller, media),
+                                beginSegmentsInline(controller, media),
                               );
                             },
                           ),
@@ -756,7 +757,7 @@ Future<void> showPlayerToolsDialog(
                       const SizedBox(height: 5),
                       Text(
                         controller.inheritedSegmentsSourceFor(media) != null
-                            ? '当前临时继承同剧集第 ${controller.inheritedSegmentsSourceFor(media)!.episodeNumber ?? '?'} 集，不会保存到本视频；点「打开片头片尾设置」可保存或停用继承。'
+                            ? '当前临时继承同剧集第 ${controller.inheritedSegmentsSourceFor(media)!.episodeNumber ?? '?'} 集，不会保存到本视频；点「在进度条上选点」可预览画面、保存或停用继承。'
                             : '片头片尾按视频单独保存；同剧集未保存的视频会临时继承已保存的设置，不会写入这些视频。',
                         style: const TextStyle(
                           fontSize: 11,

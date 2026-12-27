@@ -1,5 +1,6 @@
 // ignore_for_file: deprecated_member_use
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -396,9 +397,14 @@ class _MediaSettingsForm extends StatelessWidget {
                           ? '远程视频不支持片头片尾；下载到本地后可设置'
                           : segmentsSubtitle,
                       enabled: !isRemote,
-                      onTap: () => isRemote
-                          ? controller.showNotice('远程视频不支持片头片尾，需下载到本地后设置')
-                          : showSegmentsDialog(context, controller, media),
+                      onTap: () {
+                        if (isRemote) {
+                          controller.showNotice('远程视频不支持片头片尾，需下载到本地后设置');
+                          return;
+                        }
+                        Navigator.of(context).pop();
+                        unawaited(beginSegmentsInline(controller, media));
+                      },
                     ),
                     _SettingsTile(
                       key: const ValueKey('media-settings-subtitle'),

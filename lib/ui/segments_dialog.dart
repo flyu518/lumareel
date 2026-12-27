@@ -8,7 +8,6 @@ import '../app_controller.dart';
 import '../models/media_item.dart';
 import '../models/playback_segments.dart';
 import '../theme.dart';
-import 'segments_timeline.dart';
 import 'widgets.dart';
 
 String _fmtMs(int ms) {
@@ -56,16 +55,17 @@ int? _parseMs(String raw) {
 /// (and applies) the temporary fallback inherited from another episode of the
 /// same series; only pressing save writes the values to this video.
 ///
-/// The default simple mode uses two points on a progress-bar-like track:
-/// intro length from 00:00 and outro length counted back from the video end.
-/// This keeps the same lengths useful across episodes with different
-/// durations. An advanced four-point mode remains available for videos whose
-/// intro starts in the middle or whose outro ends before the video end.
+/// This dialog is the precise-time / advanced fallback. The primary visual
+/// editor is the inline one on the real player timeline (`beginSegmentsInline`),
+/// where the video stays visible and handles show frame previews. Simple mode
+/// here stores intro length from 00:00 and outro length counted back from the
+/// video end, so the same lengths adapt across episodes of different durations.
 Future<void> showSegmentsDialog(
   BuildContext context,
   LumareelController controller,
-  MediaItem media,
-) async {
+  MediaItem media, {
+  PlaybackSegments? initial,
+}) async {
   if (media.isRemote || media.transient) {
     controller.showNotice('在线播放的临时视频请先下载，再设置片头片尾');
     return;
@@ -94,6 +94,7 @@ Future<void> showSegmentsDialog(
             controller: controller,
             media: media,
             onClose: () => Navigator.of(dialogContext).pop(),
+            initial: initial,
           ),
         ),
       ),
@@ -101,16 +102,37 @@ Future<void> showSegmentsDialog(
   );
 }
 
+/// Opens the inline two-point editor on the real player timeline. If [media] is
+/// not the current video it is opened paused first, so the frame preview and
+/// seek always operate on the video being edited.
+Future<void> beginSegmentsInline(
+  LumareelController controller,
+  MediaItem media, {
+  PlaybackSegments? initial,
+}) async {
+  if (media.isRemote || media.transient) {
+    controller.showNotice('在线播放的临时视频请先下载，再设置片头片尾');
+    return;
+  }
+  if (controller.current?.path != media.path) {
+    await controller.openPath(media.path, autoplay: false);
+  }
+  if (controller.current?.path != media.path) return;
+  await controller.beginSegmentEditing(initial: initial);
+}
+
 class _SegmentsForm extends StatefulWidget {
   const _SegmentsForm({
     required this.controller,
     required this.media,
     required this.onClose,
+    this.initial,
   });
 
   final LumareelController controller;
   final MediaItem media;
   final VoidCallback onClose;
+  final PlaybackSegments? initial;
 
   @override
   State<_SegmentsForm> createState() => _SegmentsFormState();
@@ -132,7 +154,7 @@ class _SegmentsFormState extends State<_SegmentsForm> {
   void initState() {
     super.initState();
     final c = widget.controller;
-    final seed = c.segmentsFor(widget.media);
+    final seed = widget.initial ?? c.segmentsFor(widget.media);
     final total = _totalMs(c);
     _introStart = TextEditingController(text: _fmtMs(seed.introStartMs));
     _introEnd = TextEditingController(text: _fmtMs(seed.introEndMs));
@@ -199,17 +221,6 @@ class _SegmentsFormState extends State<_SegmentsForm> {
     });
   }
 
-  void _timelineChanged(int introEndMs, int outroStartMs) {
-    final total = _totalMs(widget.controller);
-    setState(() {
-      _introEnd.text = _fmtMs(introEndMs);
-      _outroDuration.text = _fmtMs(
-        total > 0 ? (total - outroStartMs).clamp(0, total).toInt() : 0,
-      );
-      _error = null;
-    });
-  }
-
   void _switchMode(bool advanced) {
     final total = _totalMs(widget.controller);
     setState(() {
@@ -250,8 +261,10 @@ class _SegmentsFormState extends State<_SegmentsForm> {
     });
   }
 
-  Future<void> _save() async {
-    if (_saving) return;
+  /// Validates the current fields and builds the value that would be saved.
+  /// Called by both the save button and "在进度条上选点" so unsaved edits are
+  /// carried into the inline visual editor.
+  PlaybackSegments? _draftFromFields() {
     final c = widget.controller;
     final total = _totalMs(c);
     final introEnd = _parseMs(_introEnd.text);
@@ -259,25 +272,25 @@ class _SegmentsFormState extends State<_SegmentsForm> {
     final a = _parseMs(_introStart.text);
     final outroStart = _parseMs(_outroStart.text);
     final d = _parseMs(_outroEnd.text);
-    PlaybackSegments value;
     if (!_advanced) {
       if (introEnd == null || outroDuration == null) {
-        setState(() => _error = '时间格式请使用 mm:ss（例如 00:15）');
-        return;
+        _error = '时间格式请使用 mm:ss（例如 00:15）';
+        return null;
       }
       if (introEnd < 0 || outroDuration < 0) {
-        setState(() => _error = '时长不能为负数');
-        return;
+        _error = '时长不能为负数';
+        return null;
       }
       if (total > 0 && (introEnd > total || outroDuration > total)) {
-        setState(() => _error = '片头 / 片尾时长不能超过视频总时长');
-        return;
+        _error = '片头 / 片尾时长不能超过视频总时长';
+        return null;
       }
       if (total > 0 && introEnd + outroDuration > total) {
-        setState(() => _error = '片头时长 + 片尾时长超过了视频总时长，请调短其中一个');
-        return;
+        _error = '片头时长 + 片尾时长超过了视频总时长，请调短其中一个';
+        return null;
       }
-      value = PlaybackSegments(
+      _error = null;
+      return PlaybackSegments(
         introStartMs: 0,
         introEndMs: introEnd,
         outroStartMs: total > 0 && outroDuration > 0
@@ -288,41 +301,66 @@ class _SegmentsFormState extends State<_SegmentsForm> {
         skipIntro: _skipIntro,
         skipOutro: _skipOutro,
       );
-    } else {
-      if (a == null || introEnd == null || outroStart == null || d == null) {
-        setState(() => _error = '时间格式请使用 mm:ss（例如 00:18）');
-        return;
-      }
-      if (introEnd < a || d < outroStart) {
-        setState(() => _error = '开始时间必须早于结束时间');
-        return;
-      }
-      if (total > 0 && (a > total || introEnd > total || outroStart > total || d > total)) {
-        setState(() => _error = '时间不能超过视频时长');
-        return;
-      }
-      if (introEnd > outroStart && a < introEnd && outroStart < d) {
-        setState(() => _error = '片头结束不能晚于片尾开始');
-        return;
-      }
-      value = PlaybackSegments(
-        introStartMs: a,
-        introEndMs: introEnd,
-        outroStartMs: outroStart,
-        // Ending at the video end is stored as "to end" (0) so it adapts if
-        // this video's duration changes; an earlier custom end stays explicit.
-        outroEndMs: total > 0 && d >= total ? 0 : d,
-        outroDurationMs: 0,
-        skipIntro: _skipIntro,
-        skipOutro: _skipOutro,
-      );
+    }
+    if (a == null || introEnd == null || outroStart == null || d == null) {
+      _error = '时间格式请使用 mm:ss（例如 00:18）';
+      return null;
+    }
+    if (introEnd < a || d < outroStart) {
+      _error = '开始时间必须早于结束时间';
+      return null;
+    }
+    if (total > 0 &&
+        (a > total || introEnd > total || outroStart > total || d > total)) {
+      _error = '时间不能超过视频时长';
+      return null;
+    }
+    if (introEnd > outroStart && a < introEnd && outroStart < d) {
+      _error = '片头结束不能晚于片尾开始';
+      return null;
+    }
+    _error = null;
+    return PlaybackSegments(
+      introStartMs: a,
+      introEndMs: introEnd,
+      outroStartMs: outroStart,
+      // Ending at the video end is stored as "to end" (0) so it adapts if
+      // this video's duration changes; an earlier custom end stays explicit.
+      outroEndMs: total > 0 && d >= total ? 0 : d,
+      outroDurationMs: 0,
+      skipIntro: _skipIntro,
+      skipOutro: _skipOutro,
+    );
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    final value = _draftFromFields();
+    if (value == null) {
+      setState(() {});
+      return;
     }
     setState(() {
       _saving = true;
       _error = null;
     });
-    await c.saveSegmentsFor(widget.media, value);
+    await widget.controller.saveSegmentsFor(widget.media, value);
     if (mounted) widget.onClose();
+  }
+
+  /// Hands the current field values to the real timeline editor and closes the
+  /// dialog, so the user can preview actual frames while adjusting.
+  void _openInline() {
+    if (_saving) return;
+    final value = _draftFromFields();
+    if (value == null) {
+      setState(() {});
+      return;
+    }
+    final controller = widget.controller;
+    final media = widget.media;
+    widget.onClose();
+    unawaited(beginSegmentsInline(controller, media, initial: value));
   }
 
   Future<void> _reset() async {
@@ -347,14 +385,6 @@ class _SegmentsFormState extends State<_SegmentsForm> {
         final own = c.hasOwnSegments(media);
         final currentMs = isCurrent ? c.position.inMilliseconds : null;
         final total = _totalMs(c);
-        final parsedIntroEnd = _parseMs(_introEnd.text) ?? 0;
-        final parsedOutroDuration = _parseMs(_outroDuration.text) ?? 0;
-        final timelineIntro = total > 0
-            ? parsedIntroEnd.clamp(0, total).toInt()
-            : 0;
-        final timelineOutro = total > 0
-            ? (total - parsedOutroDuration).clamp(timelineIntro, total).toInt()
-            : total;
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -435,14 +465,45 @@ class _SegmentsFormState extends State<_SegmentsForm> {
                   ? '当前显示的是「${inheritedFrom.title}」已保存的片头片尾，只会临时用于本视频；点「保存到本视频」才会写入这个视频。'
                   : _advanced
                   ? '高级模式：分别设置片头起点 / 终点与片尾起点 / 终点。片尾终点等于视频结尾时会按结尾适配不同时长；适合片头从中间开始、片尾不到结尾的视频。'
-                  : '在进度条上拖动两个点：左点「头」是片头结束，右点「尾」是片尾开始。片头从 00:00 开始、片尾到视频结尾，按“前 N 秒 / 最后 N 秒”保存，所以同剧集各集时长不同也能自动适配。',
+                  : '两点模式：片头从 00:00 开始、片尾到视频结尾，按“前 N 秒 / 最后 N 秒”保存，同剧集各集时长不同也能自动适配。这里可直接输入精确时长；想边看画面边选点，请点下方「在进度条上选点」。',
               style: const TextStyle(
                 fontSize: 11.5,
                 color: LColors.muted2,
                 height: 1.5,
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 9),
+            Row(
+              children: [
+                const Icon(
+                  Icons.touch_app_rounded,
+                  size: 14,
+                  color: LColors.accent,
+                ),
+                const SizedBox(width: 6),
+                const Expanded(
+                  child: Text(
+                    '在播放页主进度条上拖动「头 / 尾」两个点，视频保持可见，悬停或拖动时会显示对应帧预览。',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: LColors.muted,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                LButton(
+                  key: const ValueKey('segments-open-inline'),
+                  label: '在进度条上选点',
+                  icon: Icons.timeline_rounded,
+                  height: 30,
+                  kind: LButtonKind.primary,
+                  tooltip: '关闭弹窗，在播放页真实进度条上拖动两个点并预览画面',
+                  onTap: _saving ? null : _openInline,
+                ),
+              ],
+            ),
+            const SizedBox(height: 9),
             _ModeRow(
               advanced: _advanced,
               enabled: !_saving,
@@ -450,34 +511,6 @@ class _SegmentsFormState extends State<_SegmentsForm> {
             ),
             const SizedBox(height: 9),
             if (!_advanced) ...[
-              if (total > 0)
-                SegmentTimelinePicker(
-                  totalMs: total,
-                  introEndMs: timelineIntro,
-                  outroStartMs: timelineOutro,
-                  currentMs: isCurrent ? c.position.inMilliseconds : null,
-                  onChanged: _timelineChanged,
-                  onSeek: isCurrent
-                      ? (ms) => unawaited(
-                          c.seekTo(Duration(milliseconds: ms)),
-                        )
-                      : null,
-                )
-              else
-                Container(
-                  height: 56,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: LColors.panelSoft,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: LColors.line),
-                  ),
-                  child: const Text(
-                    '正在读取视频时长；也可以先在下方输入片头 / 片尾时长',
-                    style: TextStyle(fontSize: 11.5, color: LColors.muted),
-                  ),
-                ),
-              const SizedBox(height: 8),
               Row(
                 children: [
                   Expanded(
