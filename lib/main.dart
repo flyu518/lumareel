@@ -1,7 +1,7 @@
 // window_manager's 0.5-compatible API is still the simplest stable path for a
 // custom frameless Windows/macOS title bar. It is isolated to this file and
 // app_shell.dart and can be migrated to the nativeapi API later.
-// ignore_for_file: deprecated_member_use
+// ignore_for_file: deprecated_member_use, use_build_context_synchronously
 
 import 'dart:async';
 import 'dart:convert';
@@ -16,22 +16,38 @@ import 'package:path/path.dart' as p;
 import 'package:window_manager/legacy.dart' as wm;
 
 import 'app_controller.dart';
+import 'models/collections.dart';
+import 'models/download_task.dart';
+import 'services/lumareel_database.dart';
 import 'services/ytdlp_service.dart';
 import 'services/secret_store.dart';
 import 'services/tool_manager.dart';
 import 'theme.dart';
 import 'ui/app_shell.dart';
+import 'ui/cover_picker_dialog.dart';
+import 'ui/media_settings_dialog.dart';
+import 'ui/video_list_detail_dialog.dart';
 
 /// Root capture boundary used by `--loop-edit-shot` to verify the inline A-B
 /// editor without touching the user's mouse or foreground window.
 final GlobalKey _appScreenshotKey = GlobalKey();
+final GlobalKey<NavigatorState> _appNavigatorKey =
+    GlobalKey<NavigatorState>();
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
   await wm.windowManager.ensureInitialized();
 
-  final controller = LumareelController();
+  final dbOverride = (Platform.environment['LUMAREEL_DB_PATH'] ?? '').trim();
+  if (dbOverride.isNotEmpty) {
+    await File(dbOverride).parent.create(recursive: true);
+  }
+  final controller = LumareelController(
+    database: dbOverride.isEmpty
+        ? null
+        : LumareelDatabase(pathOverride: dbOverride),
+  );
   await controller.init();
 
   // Allow opening a file from the command line / Windows "Open with".
@@ -60,6 +76,8 @@ Future<void> main(List<String> args) async {
           title: info.title,
           formatSelector: format.selector,
           formatLabel: format.label,
+          extension: format.ext,
+          watchable: !format.requiresFfmpeg,
         );
         controller.setSection(AppSection.downloads);
       }
@@ -185,6 +203,26 @@ Future<void> main(List<String> args) async {
   if (args.contains('--loop-edit-shot')) {
     unawaited(_runLoopEditShot(controller));
   }
+  final downloadSmokeIndex = args.indexOf('--download-smoke');
+  if (downloadSmokeIndex >= 0) {
+    final url = downloadSmokeIndex + 1 < args.length
+        ? args[downloadSmokeIndex + 1]
+        : '';
+    unawaited(_runDownloadSmoke(controller, url));
+  }
+  if (args.contains('--cover-smoke')) {
+    unawaited(_runCoverSmoke(controller));
+  }
+  if (args.contains('--series-smoke')) {
+    unawaited(_runSeriesSmoke(controller));
+  }
+  final uiShotIndex = args.indexOf('--ui-shot');
+  if (uiShotIndex >= 0) {
+    final target = uiShotIndex + 1 < args.length
+        ? args[uiShotIndex + 1]
+        : 'library';
+    unawaited(_runUiShot(controller, target));
+  }
 
   // macOS Finder / `open -a Lumareel <file>` integration. The native
   // AppDelegate queues files until Dart asks for them, then forwards later
@@ -239,9 +277,14 @@ Future<void> main(List<String> args) async {
     }),
   );
 
-  final app = LumareelApp(controller: controller);
+  final app = LumareelApp(
+    controller: controller,
+    navigatorKey: _appNavigatorKey,
+  );
+  final screenshotMode = args.contains('--loop-edit-shot') ||
+      (Platform.environment['LUMAREEL_SHOT_PATH'] ?? '').trim().isNotEmpty;
   runApp(
-    args.contains('--loop-edit-shot')
+    screenshotMode
         ? RepaintBoundary(key: _appScreenshotKey, child: app)
         : app,
   );
@@ -660,6 +703,380 @@ Future<void> _runLoopEditShot(LumareelController controller) async {
           .writeAsString('$exception\n');
     } catch (_) {}
   }
+  await controller.quitFromTray();
+}
+
+Future<void> _writeSmokeResult(
+  String fileName,
+  Map<String, Object?> result,
+) async {
+  final lines = result.entries
+      .map((entry) => '${entry.key}=${entry.value}')
+      .join('\n');
+  try {
+    await File('${Directory.systemTemp.path}/$fileName')
+        .writeAsString('$lines\n');
+  } catch (_) {}
+}
+
+Future<void> _waitForMediaReady(
+  LumareelController controller, {
+  Duration timeout = const Duration(seconds: 12),
+}) async {
+  final deadline = DateTime.now().add(timeout);
+  while (DateTime.now().isBefore(deadline)) {
+    if (controller.current != null &&
+        !controller.loading &&
+        controller.duration.inMilliseconds > 0) {
+      return;
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+  }
+}
+
+Future<bool> _captureAppScreenshot(String outputPath) async {
+  final boundary = _appScreenshotKey.currentContext?.findRenderObject();
+  if (boundary is! RenderRepaintBoundary) return false;
+  final image = await boundary.toImage(pixelRatio: 1.0);
+  final data = await image.toByteData(format: ui.ImageByteFormat.png);
+  if (data == null) return false;
+  await File(outputPath).parent.create(recursive: true);
+  await File(outputPath).writeAsBytes(data.buffer.asUint8List());
+  return true;
+}
+
+Future<void> _runDownloadSmoke(
+  LumareelController controller,
+  String url,
+) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  DownloadTask? task;
+  try {
+    final demoPath = controller.current?.path;
+    if (url.trim().isEmpty) {
+      result['error'] = 'no url supplied';
+    } else {
+      task = await controller.enqueueDownload(
+        url: url,
+        title: '演示视频',
+        formatSelector: 'best[ext=mp4]/best',
+        formatLabel: '单文件 · 边下边看测试',
+        saveName: '下载重命名演示',
+        watchable: true,
+      );
+      final countAfterFirst = controller.downloadTasks.length;
+      final duplicate = await controller.enqueueDownload(
+        url: '${url.trim()}#duplicate-fragment',
+        title: '重复项',
+        formatSelector: 'best[ext=mp4]/best',
+        formatLabel: '单文件 · 重复',
+        watchable: true,
+      );
+      result['taskAdded'] = task != null;
+      result['taskCountAfterFirst'] = countAfterFirst;
+      result['duplicateBlocked'] = task != null &&
+          duplicate?.id == task.id &&
+          controller.downloadTasks.length == countAfterFirst;
+      result['duplicateNotice'] = controller.notice;
+      final activeTask = task!;
+      result['watchable'] = activeTask.watchable;
+      result['initialTitle'] = activeTask.title;
+      await controller.renameDownloadTask(activeTask.id, '改名后的演示视频');
+      result['renamedTitleWhileActive'] = activeTask.title;
+      final watchProbeStarted = DateTime.now();
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      result['statusAfter1s'] = activeTask.status.name;
+      result['partialAfter1s'] = activeTask.partialPath;
+      result['progressAfter1s'] = activeTask.progress;
+      result['downloadedAfter1s'] = activeTask.downloadedBytes;
+
+      final partialDeadline = DateTime.now().add(const Duration(seconds: 30));
+      while (DateTime.now().isBefore(partialDeadline)) {
+        final partial = activeTask.partialPath;
+        if (partial != null &&
+            await File(partial).exists() &&
+            await File(partial).length() > 200 * 1024) {
+          break;
+        }
+        if (activeTask.status == DownloadStatus.completed ||
+            activeTask.status == DownloadStatus.failed) {
+          break;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
+      final partial = activeTask.partialPath;
+      result['partialPath'] = partial;
+      result['probeElapsedMs'] =
+          DateTime.now().difference(watchProbeStarted).inMilliseconds;
+      result['partialExists'] =
+          partial != null && await File(partial).exists();
+      if (partial != null && await File(partial).exists()) {
+        result['partialBytesAtWatch'] = await File(partial).length();
+      }
+      result['statusAtWatch'] = activeTask.status.name;
+      controller.setSection(AppSection.downloads);
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      final shotPath = (Platform.environment['LUMAREEL_SHOT_PATH'] ?? '')
+          .trim();
+      if (shotPath.isNotEmpty) {
+        result['downloadShotSaved'] = await _captureAppScreenshot(shotPath);
+      }
+
+      await controller.playDownloadingTask(activeTask);
+      await Future<void>.delayed(const Duration(milliseconds: 2200));
+      result['watchTitle'] = controller.current?.title;
+      result['watchIsPartial'] = controller.current?.path == partial;
+      result['watchPlaying'] = controller.playing;
+      result['watchDurationMs'] = controller.duration.inMilliseconds;
+      result['watchPositionAfter2s'] = controller.position.inMilliseconds;
+      result['watchError'] = controller.error;
+      await Future<void>.delayed(const Duration(milliseconds: 2500));
+      result['watchPlayingLater'] = controller.playing;
+      result['watchPositionLater'] = controller.position.inMilliseconds;
+      result['watchErrorLater'] = controller.error;
+
+      final doneDeadline = DateTime.now().add(const Duration(seconds: 75));
+      while (DateTime.now().isBefore(doneDeadline) &&
+          activeTask.status != DownloadStatus.completed &&
+          activeTask.status != DownloadStatus.failed) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+      result['statusAfter'] = activeTask.status.name;
+      result['finalTitle'] = activeTask.title;
+      final finalPath = activeTask.outputPath;
+      result['finalBasename'] = finalPath == null ? null : p.basename(finalPath);
+      result['finalExists'] =
+          finalPath != null && await File(finalPath).exists();
+      result['libraryHasFinal'] =
+          finalPath != null && controller.mediaAtPath(finalPath) != null;
+      result['currentPromoted'] =
+          controller.current?.path == finalPath &&
+          controller.current?.transient == false;
+      result['libraryTitle'] =
+          finalPath == null ? null : controller.mediaAtPath(finalPath)?.title;
+
+      final demoDir = demoPath == null ? null : p.dirname(demoPath);
+      final sibling =
+          demoDir == null ? null : p.join(demoDir, 'demo_multi_audio.mp4');
+      if (sibling != null &&
+          await File(sibling).exists() &&
+          controller.current?.path != sibling) {
+        await controller.openPath(sibling, autoplay: false);
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+      if (finalPath != null) {
+        final renamed = await controller.renameDownloadTask(
+          activeTask.id,
+          '完成后再次改名',
+        );
+        final newPath = activeTask.outputPath;
+        result['completedRenameOk'] = renamed;
+        result['renamedBasename'] =
+            newPath == null ? null : p.basename(newPath);
+        result['renamedExists'] = newPath != null && await File(newPath).exists();
+        result['libraryMigrated'] =
+            newPath != null && controller.mediaAtPath(newPath) != null;
+        result['oldLibraryPathGone'] = controller.mediaAtPath(finalPath) == null;
+        result['mediaTitleAfterRename'] = newPath == null
+            ? null
+            : controller.mediaAtPath(newPath)?.title;
+      }
+    }
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  await _writeSmokeResult('lumareel_download_smoke.txt', result);
+  await controller.quitFromTray();
+}
+
+Future<void> _runCoverSmoke(LumareelController controller) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  try {
+    await _waitForMediaReady(controller);
+    final current = controller.current;
+    if (current == null) {
+      result['error'] = 'no media opened';
+    } else {
+      final item = controller.mediaAtPath(current.path) ?? current;
+      final defaultCover = await controller.coverFor(item);
+      final mid = item.durationMs > 0 ? item.durationMs ~/ 2 : 0;
+      result['durationMs'] = item.durationMs;
+      result['defaultCoverPath'] = defaultCover;
+      result['defaultCoverUsesMiddle'] =
+          defaultCover?.endsWith('_$mid.jpg') ?? false;
+      result['defaultCoverExists'] =
+          defaultCover != null && await File(defaultCover).exists();
+      if (defaultCover != null && await File(defaultCover).exists()) {
+        result['defaultCoverBytes'] = await File(defaultCover).length();
+      }
+      await controller.setMediaCover(item, 6000);
+      final customCover = await controller.coverFor(item);
+      result['customCoverPath'] = customCover;
+      result['customCoverExists'] =
+          customCover != null && await File(customCover).exists();
+      result['customCoverMs'] = item.coverMs;
+      result['coversDiffer'] = customCover != null && customCover != defaultCover;
+      final preview = await controller.coverPreviewFor(item, 4000);
+      result['previewPath'] = preview;
+      result['previewExists'] =
+          preview != null && await File(preview).exists();
+      await controller.setMediaCover(item, null);
+      result['restoredCoverMsIsNull'] = item.coverMs == null;
+    }
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  await _writeSmokeResult('lumareel_cover_smoke.txt', result);
+  await controller.quitFromTray();
+}
+
+Future<void> _runSeriesSmoke(LumareelController controller) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  try {
+    await _waitForMediaReady(controller);
+    final firstPath = controller.current?.path;
+    if (firstPath == null) {
+      result['error'] = 'no media opened';
+    } else {
+      final sibling = p.join(p.dirname(firstPath), 'demo_multi_audio.mp4');
+      final secondPath = await File(sibling).exists()
+          ? sibling
+          : p.join(p.dirname(firstPath), 'demo_multi_audio.mp4');
+      if (await File(secondPath).exists()) {
+        await controller.openPath(secondPath, autoplay: false);
+        await Future<void>.delayed(const Duration(milliseconds: 800));
+      }
+      final first = controller.mediaAtPath(firstPath);
+      final second = controller.mediaAtPath(secondPath);
+      if (first == null || second == null) {
+        result['error'] = 'need two local demo files';
+      } else {
+        final seriesId = 'series-smoke-${DateTime.now().microsecondsSinceEpoch}';
+        await controller.assignMediaToSeries(
+          first,
+          seriesId: seriesId,
+          seriesTitle: '演示合集',
+          episodeNumber: 1,
+        );
+        await controller.assignMediaToSeries(
+          second,
+          seriesId: seriesId,
+          seriesTitle: '演示合集',
+          episodeNumber: 2,
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        Series? created;
+        for (final series in controller.allSeries) {
+          if (series.id == seriesId) {
+            created = series;
+            break;
+          }
+        }
+        result['seriesTitle'] = created?.title;
+        result['episodeCount'] = created?.episodeCount;
+        result['episodeNumbers'] =
+            created?.episodes.map((episode) => episode.episodeNumber).toList();
+        result['episodeTitles'] =
+            created?.episodes.map((episode) => episode.title).toList();
+        result['fileNamesDiffer'] = first.fileName != second.fileName;
+        final bookmark = await controller.addBookmarkFor(
+          first,
+          timeMs: 4000,
+          note: '演示书签',
+        );
+        result['nonCurrentBookmarkAdded'] = bookmark != null &&
+            controller.bookmarksFor(first).any(
+              (entry) => entry.id == bookmark.id,
+            );
+        await controller.assignMediaToSeries(first, seriesId: null);
+        await controller.assignMediaToSeries(second, seriesId: null);
+        result['seriesCleanedUp'] =
+            !controller.allSeries.any((series) => series.id == seriesId);
+      }
+    }
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  await _writeSmokeResult('lumareel_series_smoke.txt', result);
+  await controller.quitFromTray();
+}
+
+Future<void> _runUiShot(LumareelController controller, String target) async {
+  await Future<void>.delayed(const Duration(seconds: 3));
+  final result = <String, Object?>{};
+  try {
+    await _waitForMediaReady(controller);
+    final first = controller.current;
+    if (first == null) {
+      result['error'] = 'no media opened';
+    } else {
+      final secondPath = p.join(
+        p.dirname(first.path),
+        'demo_multi_audio.mp4',
+      );
+      if (await File(secondPath).exists()) {
+        await controller.openPath(secondPath, autoplay: false);
+        await Future<void>.delayed(const Duration(milliseconds: 800));
+      }
+      await controller.pause();
+      final current = controller.current ?? first;
+      if (target == 'library') {
+        controller.setSection(AppSection.library);
+        await Future<void>.delayed(const Duration(milliseconds: 2800));
+      } else if (target == 'media-settings') {
+        controller.setSection(AppSection.library);
+        await Future<void>.delayed(const Duration(milliseconds: 1800));
+        final navContext = _appNavigatorKey.currentContext;
+        if (navContext != null) {
+          unawaited(showMediaSettingsDialog(navContext, controller, current));
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 1400));
+      } else if (target == 'cover-picker') {
+        controller.setSection(AppSection.library);
+        await Future<void>.delayed(const Duration(milliseconds: 1400));
+        final navContext = _appNavigatorKey.currentContext;
+        if (navContext != null) {
+          unawaited(showCoverPickerDialog(navContext, controller, current));
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 2000));
+      } else if (target == 'list-detail' || target == 'list-detail-list') {
+        final list = await controller.createVideoList(
+          '演示播放列表',
+          description: '封面来自视频实际画面；可切换卡片 / 列表方式查看',
+        );
+        await controller.setMediaLists(first.path, {list.id});
+        await controller.setMediaLists(current.path, {list.id});
+        controller.setSection(AppSection.lists);
+        await Future<void>.delayed(const Duration(milliseconds: 1800));
+        final navContext = _appNavigatorKey.currentContext;
+        if (navContext != null) {
+          unawaited(
+            showVideoListDetailDialog(
+              navContext,
+              controller,
+              list.id,
+              initialCardView: target != 'list-detail-list',
+            ),
+          );
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 2000));
+      } else {
+        result['error'] = 'unknown shot target: $target';
+      }
+      final shotPath = (Platform.environment['LUMAREEL_SHOT_PATH'] ?? '')
+          .trim();
+      if (shotPath.isNotEmpty) {
+        result['shotSaved'] = await _captureAppScreenshot(shotPath);
+      }
+      result['target'] = target;
+    }
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  await _writeSmokeResult('lumareel_ui_shot.txt', result);
   await controller.quitFromTray();
 }
 

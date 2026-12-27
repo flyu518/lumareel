@@ -13,6 +13,7 @@ import 'dialogs.dart';
 import 'downloads_page.dart';
 import 'library_page.dart';
 import 'lists_page.dart';
+import 'media_cover.dart';
 import 'player_page.dart';
 import 'player_tools.dart';
 import 'quick_open.dart';
@@ -23,13 +24,19 @@ import 'widgets.dart';
 import 'window_drag_region.dart';
 
 class LumareelApp extends StatelessWidget {
-  const LumareelApp({super.key, required this.controller});
+  const LumareelApp({
+    super.key,
+    required this.controller,
+    this.navigatorKey,
+  });
 
   final LumareelController controller;
+  final GlobalKey<NavigatorState>? navigatorKey;
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: navigatorKey,
       title: 'Lumareel',
       debugShowCheckedModeBanner: false,
       theme: lumareelTheme(),
@@ -1088,7 +1095,13 @@ class _NowPlayingCard extends StatelessWidget {
                             size: 20,
                           ),
                         )
-                      : LumareelPoster(variant: 0),
+                      : media.isRemote || media.transient
+                      ? const LumareelPoster(variant: 0)
+                      : MediaCover(
+                          controller: controller,
+                          item: media,
+                          fallbackVariant: 0,
+                        ),
                 ),
               ),
               const SizedBox(width: 9),

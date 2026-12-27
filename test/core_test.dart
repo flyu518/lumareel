@@ -14,6 +14,7 @@ import 'package:lumareel/models/subtitle_task.dart';
 import 'package:lumareel/services/lumareel_database.dart';
 import 'package:lumareel/services/library_filter.dart';
 import 'package:lumareel/services/loop_range.dart';
+import 'package:lumareel/services/download_utils.dart';
 import 'package:lumareel/services/providers.dart';
 import 'package:lumareel/services/player_gestures.dart';
 import 'package:lumareel/services/recording.dart';
@@ -26,6 +27,7 @@ import 'package:lumareel/services/subtitle_timing.dart';
 import 'package:lumareel/services/tool_manager.dart';
 import 'package:lumareel/services/ytdlp_service.dart';
 import 'package:path/path.dart' as p;
+import 'package:sqlite3/sqlite3.dart' as sqlite;
 import 'package:lumareel/theme.dart';
 import 'package:lumareel/ui/loop_timeline.dart';
 import 'package:lumareel/ui/widgets.dart';
@@ -250,6 +252,154 @@ void main() {
       db.clearCompletedDownloads();
       tasks = db.loadDownloadTasks();
       expect(tasks.map((task) => task.id), ['dl-1']);
+    });
+
+    test('stores cover frame and watch-while-downloading fields', () {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      db.upsertMedia(
+        MediaItem(
+          path: r'D:\videos\cover.mp4',
+          title: '封面测试',
+          durationMs: 20000,
+          coverMs: 7500,
+        ),
+      );
+      final media = db.loadMedia().single;
+      expect(media.coverMs, 7500);
+
+      db.upsertDownloadTask(
+        DownloadTask(
+          id: 'dl-watch',
+          url: 'https://example.com/watch',
+          title: '边下边看',
+          formatSelector: 'best[ext=mp4]',
+          formatLabel: '单文件',
+          partialPath: r'D:\downloads\边下边看.mp4',
+          fileBase: '边下边看',
+          watchable: true,
+          status: DownloadStatus.downloading,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      final task = db.loadDownloadTasks().single;
+      expect(task.partialPath, r'D:\downloads\边下边看.mp4');
+      expect(task.fileBase, '边下边看');
+      expect(task.watchable, isTrue);
+    });
+
+    test('renames a media path across lists and bookmarks', () {
+      const oldPath = r'D:\downloads\old.mp4';
+      const newPath = r'D:\downloads\new.mp4';
+      final now = DateTime.now().millisecondsSinceEpoch;
+      db.upsertMedia(MediaItem(path: oldPath, title: '旧名称'));
+      db.createVideoList(
+        VideoList(
+          id: 'list-rename',
+          title: '重命名测试',
+          createdAt: now,
+          updatedAt: now,
+          paths: const [oldPath],
+        ),
+      );
+      db.upsertBookmark(
+        Bookmark(
+          id: 'bm-rename',
+          mediaPath: oldPath,
+          timeMs: 3000,
+          note: '保留',
+          createdAt: now,
+        ),
+      );
+
+      db.renameMediaPath(oldPath, newPath, title: '新名称');
+
+      final media = db.loadMedia().single;
+      expect(media.path, newPath);
+      expect(media.title, '新名称');
+      expect(
+        db.loadVideoLists().single.paths,
+        [newPath],
+      );
+      final bookmark = db.loadBookmarks(newPath).single;
+      expect(bookmark.id, 'bm-rename');
+      expect(db.loadBookmarks(oldPath), isEmpty);
+    });
+
+    test('migrates an existing database with old media/download tables', () async {
+      final temp = await Directory.systemTemp.createTemp(
+        'lumareel_migration_',
+      );
+      final file = p.join(temp.path, 'old.sqlite');
+      final raw = sqlite.sqlite3.open(file);
+      raw.execute('''
+        CREATE TABLE media (
+          path TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          duration_ms INTEGER NOT NULL DEFAULT 0,
+          last_position_ms INTEGER NOT NULL DEFAULT 0,
+          last_played_at INTEGER NOT NULL DEFAULT 0,
+          added_at INTEGER NOT NULL,
+          subtitle_path TEXT,
+          series_id TEXT,
+          season_number INTEGER,
+          episode_number INTEGER
+        );
+      ''');
+      raw.execute('''
+        CREATE TABLE download_tasks (
+          id TEXT PRIMARY KEY,
+          url TEXT NOT NULL,
+          title TEXT NOT NULL,
+          format_selector TEXT NOT NULL,
+          format_label TEXT NOT NULL,
+          output_path TEXT,
+          error TEXT,
+          downloaded_bytes INTEGER NOT NULL DEFAULT 0,
+          total_bytes INTEGER NOT NULL DEFAULT 0,
+          speed REAL NOT NULL DEFAULT 0,
+          eta INTEGER,
+          progress REAL NOT NULL DEFAULT 0,
+          status TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+      ''');
+      raw.dispose();
+
+      final oldDb = LumareelDatabase(pathOverride: file);
+      await oldDb.init();
+      try {
+        oldDb.upsertMedia(
+          MediaItem(
+            path: r'D:\videos\old.mp4',
+            title: '旧库媒体',
+            coverMs: 4200,
+          ),
+        );
+        expect(oldDb.loadMedia().single.coverMs, 4200);
+        oldDb.upsertDownloadTask(
+          DownloadTask(
+            id: 'dl-old',
+            url: 'https://example.com/old',
+            title: '旧下载',
+            formatSelector: 'best',
+            formatLabel: '单文件',
+            partialPath: r'D:\downloads\旧下载.mp4',
+            fileBase: '旧下载',
+            watchable: true,
+            createdAt: 1,
+            updatedAt: 2,
+          ),
+        );
+        final task = oldDb.loadDownloadTasks().single;
+        expect(task.partialPath, r'D:\downloads\旧下载.mp4');
+        expect(task.fileBase, '旧下载');
+        expect(task.watchable, isTrue);
+      } finally {
+        oldDb.close();
+        await temp.delete(recursive: true);
+      }
     });
 
     test('stores subtitle tasks and stage transitions', () {
@@ -1159,6 +1309,72 @@ void main() {
       expect(updates.last.$2, lessThan(30000));
       expect(bMs, clampLoopB(updates.last.$2, aMs, 60000));
       expect(aMs, 29700);
+    });
+  });
+
+  group('download helpers', () {
+    test('normalizes URLs for duplicate detection', () {
+      expect(
+        normalizeDownloadUrl('  HTTPS://Example.COM/video/?a=1#t=2  '),
+        'https://example.com/video?a=1',
+      );
+      expect(
+        normalizeDownloadUrl('https://example.com/video'),
+        normalizeDownloadUrl('https://example.com/video/#fragment'),
+      );
+      expect(normalizeDownloadUrl(''), '');
+    });
+
+    test('finds an existing active task for the same URL', () {
+      DownloadTask task(String id, String url, DownloadStatus status) =>
+          DownloadTask(
+            id: id,
+            url: url,
+            title: id,
+            formatSelector: 'best',
+            formatLabel: '单文件',
+            status: status,
+            createdAt: 1,
+            updatedAt: 1,
+          );
+      final tasks = [
+        task('canceled', 'https://example.com/a', DownloadStatus.canceled),
+        task('active', 'https://example.com/video/', DownloadStatus.downloading),
+        task('done', 'https://example.com/done', DownloadStatus.completed),
+      ];
+      expect(findDuplicateDownloadTask(tasks, 'https://EXAMPLE.com/video')?.id, 'active');
+      expect(findDuplicateDownloadTask(tasks, 'https://example.com/done')?.id, 'done');
+      expect(findDuplicateDownloadTask(tasks, 'https://example.com/a'), isNull);
+      expect(findDuplicateDownloadTask(tasks, 'https://example.com/other'), isNull);
+    });
+
+    test('sanitizes filenames for Windows and avoids reserved names', () {
+      expect(sanitizeFileName('  我的:视频? / 第1集*  '), '我的 视频 第1集');
+      expect(sanitizeFileName('...'), '未命名视频');
+      expect(sanitizeFileName('CON'), '_CON');
+      expect(sanitizeFileName('a' * 120).length, 90);
+    });
+
+    test('generates unique file paths without overwriting', () {
+      const dir = r'D:\downloads';
+      final existing = <String>{
+        p.join(dir, '标题.mp4'),
+        p.join(dir, '标题 (2).mp4'),
+      };
+      expect(
+        uniqueFilePath(dir, '标题', 'mp4', exists: existing.contains),
+        p.join(dir, '标题 (3).mp4'),
+      );
+      expect(
+        uniqueFilePath(
+          dir,
+          '标题',
+          '.mp4',
+          exists: existing.contains,
+          ignorePath: p.join(dir, '标题.mp4'),
+        ),
+        p.join(dir, '标题.mp4'),
+      );
     });
   });
 }

@@ -72,6 +72,7 @@ class LumareelDatabase {
         series_id TEXT,
         season_number INTEGER,
         episode_number INTEGER,
+        cover_ms INTEGER,
         FOREIGN KEY (series_id) REFERENCES series(id) ON DELETE SET NULL
       );
     ''');
@@ -107,6 +108,10 @@ class LumareelDatabase {
         title TEXT NOT NULL,
         format_selector TEXT NOT NULL,
         format_label TEXT NOT NULL,
+        ext TEXT NOT NULL DEFAULT 'mp4',
+        partial_path TEXT,
+        file_base TEXT,
+        watchable INTEGER NOT NULL DEFAULT 0,
         output_path TEXT,
         error TEXT,
         downloaded_bytes INTEGER NOT NULL DEFAULT 0,
@@ -164,7 +169,20 @@ class LumareelDatabase {
     db.execute(
       'CREATE INDEX IF NOT EXISTS idx_bookmarks_media ON bookmarks(media_path, time_ms);',
     );
-    db.execute('PRAGMA user_version = 6;');
+    _ensureColumn('media', 'cover_ms', 'INTEGER');
+    _ensureColumn('download_tasks', 'partial_path', 'TEXT');
+    _ensureColumn('download_tasks', 'file_base', 'TEXT');
+    _ensureColumn('download_tasks', 'ext', "TEXT NOT NULL DEFAULT 'mp4'");
+    _ensureColumn('download_tasks', 'watchable', 'INTEGER NOT NULL DEFAULT 0');
+    db.execute('PRAGMA user_version = 7;');
+  }
+
+  void _ensureColumn(String table, String column, String definition) {
+    final columns = _database.select('PRAGMA table_info($table);');
+    final exists = columns.any((row) => row['name'] == column);
+    if (!exists) {
+      _database.execute('ALTER TABLE $table ADD COLUMN $column $definition;');
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -190,14 +208,15 @@ class LumareelDatabase {
       seriesId: row['series_id'] as String?,
       seasonNumber: row['season_number'] as int?,
       episodeNumber: row['episode_number'] as int?,
+      coverMs: row['cover_ms'] as int?,
     );
   }
 
   void upsertMedia(MediaItem item) {
     _database.execute(
       '''
-      INSERT INTO media (path, title, duration_ms, last_position_ms, last_played_at, added_at, subtitle_path, series_id, season_number, episode_number)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO media (path, title, duration_ms, last_position_ms, last_played_at, added_at, subtitle_path, series_id, season_number, episode_number, cover_ms)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(path) DO UPDATE SET
         title = excluded.title,
         duration_ms = excluded.duration_ms,
@@ -206,7 +225,8 @@ class LumareelDatabase {
         subtitle_path = excluded.subtitle_path,
         series_id = excluded.series_id,
         season_number = excluded.season_number,
-        episode_number = excluded.episode_number;
+        episode_number = excluded.episode_number,
+        cover_ms = excluded.cover_ms;
     ''',
       [
         item.path,
@@ -219,8 +239,45 @@ class LumareelDatabase {
         item.seriesId,
         item.seasonNumber,
         item.episodeNumber,
+        item.coverMs,
       ],
     );
+  }
+
+  /// Moves a media row and every table that references its path to a new
+  /// filesystem path. Used when a completed download is renamed.
+  void renameMediaPath(String oldPath, String newPath, {String? title}) {
+    final db = _database;
+    db.execute('PRAGMA defer_foreign_keys = ON;');
+    db.execute('BEGIN IMMEDIATE;');
+    try {
+      db.execute(
+        'UPDATE media SET path = ?, title = COALESCE(?, title) WHERE path = ?;',
+        [newPath, title, oldPath],
+      );
+      db.execute(
+        'UPDATE video_list_items SET media_path = ? WHERE media_path = ?;',
+        [newPath, oldPath],
+      );
+      db.execute(
+        'UPDATE bookmarks SET media_path = ? WHERE media_path = ?;',
+        [newPath, oldPath],
+      );
+      db.execute(
+        'UPDATE media_segments SET media_path = ? WHERE media_path = ?;',
+        [newPath, oldPath],
+      );
+      db.execute(
+        'UPDATE subtitle_tasks SET media_path = ? WHERE media_path = ?;',
+        [newPath, oldPath],
+      );
+      db.execute('COMMIT;');
+    } catch (_) {
+      try {
+        db.execute('ROLLBACK;');
+      } catch (_) {}
+      rethrow;
+    }
   }
 
   void deleteMedia(String path) {
@@ -435,6 +492,10 @@ class LumareelDatabase {
         'title': row['title'],
         'format_selector': row['format_selector'],
         'format_label': row['format_label'],
+        'ext': row['ext'],
+        'partial_path': row['partial_path'],
+        'file_base': row['file_base'],
+        'watchable': row['watchable'],
         'output_path': row['output_path'],
         'error': row['error'],
         'downloaded_bytes': row['downloaded_bytes'],
@@ -453,13 +514,17 @@ class LumareelDatabase {
     final data = task.toMap();
     _database.execute(
       '''
-      INSERT INTO download_tasks (id, url, title, format_selector, format_label, output_path, error, downloaded_bytes, total_bytes, speed, eta, progress, status, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO download_tasks (id, url, title, format_selector, format_label, ext, partial_path, file_base, watchable, output_path, error, downloaded_bytes, total_bytes, speed, eta, progress, status, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         url = excluded.url,
         title = excluded.title,
         format_selector = excluded.format_selector,
         format_label = excluded.format_label,
+        ext = excluded.ext,
+        partial_path = excluded.partial_path,
+        file_base = excluded.file_base,
+        watchable = excluded.watchable,
         output_path = excluded.output_path,
         error = excluded.error,
         downloaded_bytes = excluded.downloaded_bytes,
@@ -476,6 +541,10 @@ class LumareelDatabase {
         data['title'],
         data['format_selector'],
         data['format_label'],
+        data['ext'],
+        data['partial_path'],
+        data['file_base'],
+        data['watchable'],
         data['output_path'],
         data['error'],
         data['downloaded_bytes'],

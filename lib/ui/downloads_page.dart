@@ -1,5 +1,8 @@
 // ignore_for_file: deprecated_member_use, unnecessary_underscores
 
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../app_controller.dart';
@@ -36,6 +39,11 @@ class _DownloadsPageState extends State<DownloadsPage> {
       setState(() => _error = '请先粘贴一个视频链接');
       return;
     }
+    final existing = widget.controller.downloadTaskForUrl(raw);
+    if (existing != null) {
+      setState(() => _error = '这个地址已经在下载队列中，无需重复添加；可在下方列表查看进度。');
+      return;
+    }
     setState(() {
       _resolving = true;
       _error = null;
@@ -47,18 +55,30 @@ class _DownloadsPageState extends State<DownloadsPage> {
       if (info.isPlaylist) {
         final entries = await showPlaylistDownloadDialog(context, info);
         if (entries == null || entries.isEmpty) return;
-        final hasFfmpeg = await YtDlpService.ffmpegPath() != null;
-        final selector = hasFfmpeg ? 'bestvideo*+bestaudio/best' : 'best[ext=mp4]/best';
+        final canMerge = await YtDlpService.ffmpegPath() != null;
+        final selector = canMerge ? 'bestvideo*+bestaudio/best' : 'best[ext=mp4]/best';
+        var added = 0;
+        var skipped = 0;
         for (final entry in entries) {
-          await widget.controller.enqueueDownload(
+          final before = widget.controller.downloadTasks.length;
+          final task = await widget.controller.enqueueDownload(
             url: entry.url,
             title: entry.title,
             formatSelector: selector,
-            formatLabel: hasFfmpeg ? '列表所选 · 自动合并音视频' : '列表所选 · 单文件',
+            formatLabel: canMerge ? '列表所选 · 自动合并音视频' : '列表所选 · 单文件',
+            watchable: !canMerge,
           );
+          if (task != null && widget.controller.downloadTasks.length > before) {
+            added++;
+          } else {
+            skipped++;
+          }
         }
         _urlController.clear();
-        if (mounted) setState(() => _error = '已按你的选择加入 ${entries.length} 个下载任务；下载完成后自动进入媒体库。');
+        if (mounted) {
+          setState(() => _error =
+              '已按你的选择加入 $added 个下载任务${skipped > 0 ? '，跳过 $skipped 个重复地址' : ''}；下载完成后自动进入媒体库。');
+        }
         return;
       }
       if (info.formats.isEmpty) {
@@ -81,6 +101,9 @@ class _DownloadsPageState extends State<DownloadsPage> {
         title: info.title,
         formatSelector: choice.option.selector,
         formatLabel: choice.option.label,
+        saveName: choice.saveName,
+        watchable: choice.watchable,
+        extension: choice.option.ext,
       );
       _urlController.clear();
     } catch (exception) {
@@ -262,6 +285,13 @@ class _DownloadTaskCard extends StatelessWidget {
     };
     final canPause = task.status == DownloadStatus.downloading;
     final canResume = task.status == DownloadStatus.paused || task.status == DownloadStatus.failed;
+    final partialPath = task.partialPath;
+    final partialExists =
+        partialPath != null && File(partialPath).existsSync();
+    final canWatch = task.watchable &&
+        partialExists &&
+        (task.status == DownloadStatus.downloading ||
+            task.status == DownloadStatus.paused);
 
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
@@ -301,6 +331,18 @@ class _DownloadTaskCard extends StatelessWidget {
                         Expanded(child: Text(task.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600))),
                         const SizedBox(width: 7),
                         LTag(label: statusLabel, color: color, dot: task.status == DownloadStatus.downloading),
+                        MiniIconButton(
+                          icon: Icons.edit_outlined,
+                          tooltip: '重命名下载',
+                          size: 26,
+                          iconSize: 15,
+                          onTap: () =>
+                              _showRenameDownloadDialog(
+                                context,
+                                controller,
+                                task,
+                              ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 3),
@@ -332,6 +374,16 @@ class _DownloadTaskCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
+              if (canWatch)
+                LButton(
+                  label: task.status == DownloadStatus.paused
+                      ? '播放已下载部分'
+                      : '边下边看',
+                  icon: Icons.play_circle_outline_rounded,
+                  height: 28,
+                  tooltip: '不等待下载完成，直接播放已写入的视频数据',
+                  onTap: () => controller.playDownloadingTask(task),
+                ),
               if (canPause)
                 Tooltip(message: '暂停下载', child: MiniIconButton(icon: Icons.pause_rounded, onTap: () => controller.pauseDownload(task.id), size: 28, iconSize: 17)),
               if (canResume)
@@ -357,10 +409,142 @@ class _DownloadTaskCard extends StatelessWidget {
   }
 }
 
+Future<void> _showRenameDownloadDialog(
+  BuildContext context,
+  LumareelController controller,
+  DownloadTask task,
+) async {
+  final textController = TextEditingController(text: task.title);
+  final hint = task.status == DownloadStatus.completed
+      ? '会同时修改下载记录、媒体库名称与磁盘文件名；若该视频正在播放器中打开，请先切换到其他视频。'
+      : '下载完成后会使用新名称；正在下载的任务会继续完成当前下载。';
+  final result = await showDialog<String>(
+    context: context,
+    builder: (dialogContext) {
+      String? error;
+      return StatefulBuilder(
+        builder: (context, setState) {
+          void submit() {
+            final value = textController.text.trim();
+            if (value.isEmpty) {
+              setState(() => error = '名称不能为空');
+              return;
+            }
+            Navigator.of(dialogContext).pop(value);
+          }
+
+          return Dialog(
+            backgroundColor: LColors.panel,
+            insetPadding: const EdgeInsets.all(24),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: const BorderSide(color: LColors.line),
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            '重命名下载',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        MiniIconButton(
+                          icon: Icons.close_rounded,
+                          tooltip: '关闭',
+                          size: 28,
+                          iconSize: 17,
+                          onTap: () => Navigator.of(dialogContext).pop(),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: textController,
+                      autofocus: true,
+                      maxLength: 90,
+                      style: const TextStyle(fontSize: 13.5),
+                      decoration: lInputDecoration(
+                        '输入新的保存名称',
+                        label: '名称',
+                      ),
+                      onSubmitted: (_) => submit(),
+                    ),
+                    if (error != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        error!,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: LColors.danger,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 6),
+                    Text(
+                      hint,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: LColors.muted2,
+                        height: 1.5,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        const Spacer(),
+                        LButton(
+                          label: '取消',
+                          height: 32,
+                          kind: LButtonKind.quiet,
+                          onTap: () => Navigator.of(dialogContext).pop(),
+                        ),
+                        const SizedBox(width: 6),
+                        LButton(
+                          key: const ValueKey('download-rename-save'),
+                          label: '保存名称',
+                          icon: Icons.check_rounded,
+                          height: 32,
+                          kind: LButtonKind.primary,
+                          onTap: submit,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    },
+  );
+  textController.dispose();
+  if (result == null) return;
+  await controller.renameDownloadTask(task.id, result);
+}
+
 class _DownloadChoice {
-  const _DownloadChoice({required this.option, required this.online});
+  const _DownloadChoice({
+    required this.option,
+    required this.online,
+    required this.saveName,
+    required this.watchable,
+  });
   final FormatOption option;
   final bool online;
+  final String saveName;
+  final bool watchable;
 }
 
 Future<_DownloadChoice?> _showDownloadFormatDialog(
@@ -370,7 +554,8 @@ Future<_DownloadChoice?> _showDownloadFormatDialog(
 }) async {
   var selected = 0;
   final duration = info.durationMs;
-  return showDialog<_DownloadChoice>(
+  final nameController = TextEditingController(text: info.title);
+  final result = await showDialog<_DownloadChoice>(
     context: context,
     builder: (dialogContext) {
       return StatefulBuilder(
@@ -409,6 +594,16 @@ Future<_DownloadChoice?> _showDownloadFormatDialog(
                       ],
                     ),
                     const SizedBox(height: 12),
+                    TextField(
+                      controller: nameController,
+                      maxLength: 90,
+                      style: const TextStyle(fontSize: 13),
+                      decoration: lInputDecoration(
+                        '保存名称（可修改，下载完成后也会使用这个名称）',
+                        label: '保存名称',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
                     Flexible(
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxHeight: 300),
@@ -451,9 +646,9 @@ Future<_DownloadChoice?> _showDownloadFormatDialog(
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      allowOnline
-                          ? '「在线播放」会自动选择单文件直链；需要合并音视频的最佳画质请加入下载队列。下载完成后自动加入媒体库并保存到「下载 / Lumareel」。'
-                          : '选择格式后加入下载队列；下载完成后自动加入媒体库并保存到「下载 / Lumareel」。',
+                      '${info.formats[selected].requiresFfmpeg ? '当前格式需要合并音视频，完成后才能播放。' : '当前是单文件格式，下载开始后可在下载页点「边下边看」（部分 MP4 索引在文件末尾，需等下载完成）。'}\n'
+                      '${allowOnline ? '「在线播放」会自动选择单文件直链；需要合并音视频的最佳画质请加入下载队列。' : ''}'
+                      '下载完成后自动加入媒体库并保存到「下载 / Lumareel」。',
                       style: const TextStyle(fontSize: 11.5, color: LColors.muted2, height: 1.5),
                     ),
                     const SizedBox(height: 12),
@@ -465,7 +660,14 @@ Future<_DownloadChoice?> _showDownloadFormatDialog(
                           LButton(
                             label: '在线播放',
                             icon: Icons.play_arrow_rounded,
-                            onTap: () => Navigator.of(dialogContext).pop(_DownloadChoice(option: info.formats[selected], online: true)),
+                            onTap: () => Navigator.of(dialogContext).pop(
+                              _DownloadChoice(
+                                option: info.formats[selected],
+                                online: true,
+                                saveName: info.title,
+                                watchable: !info.formats[selected].requiresFfmpeg,
+                              ),
+                            ),
                           ),
                           const SizedBox(width: 8),
                         ],
@@ -473,7 +675,18 @@ Future<_DownloadChoice?> _showDownloadFormatDialog(
                           label: '加入下载队列',
                           icon: Icons.download_rounded,
                           kind: LButtonKind.primary,
-                          onTap: () => Navigator.of(dialogContext).pop(_DownloadChoice(option: info.formats[selected], online: false)),
+                          onTap: () {
+                            final option = info.formats[selected];
+                            final name = nameController.text.trim();
+                            Navigator.of(dialogContext).pop(
+                              _DownloadChoice(
+                                option: option,
+                                online: false,
+                                saveName: name.isEmpty ? info.title : name,
+                                watchable: !option.requiresFfmpeg,
+                              ),
+                            );
+                          },
                         ),
                       ],
                     ),
@@ -486,6 +699,8 @@ Future<_DownloadChoice?> _showDownloadFormatDialog(
       );
     },
   );
+  nameController.dispose();
+  return result;
 }
 
 /// Resolves a URL and lets the user pick a format for downloading. Used by the
@@ -499,6 +714,11 @@ Future<void> showDownloadForUrlFlow(
 }) async {
   final raw = url.trim();
   if (raw.isEmpty) return;
+  final existing = controller.downloadTaskForUrl(raw);
+  if (existing != null) {
+    controller.showNotice('这个地址已经在下载队列中，无需重复添加');
+    return;
+  }
   controller.showNotice('正在解析下载地址：$title');
   try {
     final info = await YtDlpService.resolve(raw);
@@ -506,14 +726,15 @@ Future<void> showDownloadForUrlFlow(
     if (info.isPlaylist) {
       final entries = await showPlaylistDownloadDialog(context, info);
       if (entries == null || entries.isEmpty) return;
-      final hasFfmpeg = await YtDlpService.ffmpegPath() != null;
-      final selector = hasFfmpeg ? 'bestvideo*+bestaudio/best' : 'best[ext=mp4]/best';
+      final canMerge = await YtDlpService.ffmpegPath() != null;
+      final selector = canMerge ? 'bestvideo*+bestaudio/best' : 'best[ext=mp4]/best';
       for (final entry in entries) {
         await controller.enqueueDownload(
           url: entry.url,
           title: entry.title,
           formatSelector: selector,
-          formatLabel: hasFfmpeg ? '列表所选 · 自动合并音视频' : '列表所选 · 单文件',
+          formatLabel: canMerge ? '列表所选 · 自动合并音视频' : '列表所选 · 单文件',
+          watchable: !canMerge,
         );
       }
       return;
@@ -525,6 +746,9 @@ Future<void> showDownloadForUrlFlow(
       title: info.title,
       formatSelector: choice.option.selector,
       formatLabel: choice.option.label,
+      saveName: choice.saveName,
+      watchable: choice.watchable,
+      extension: choice.option.ext,
     );
   } catch (exception) {
     controller.showNotice('下载解析失败：${exception.toString().replaceFirst('YtDlpException: ', '')}');

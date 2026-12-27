@@ -7,6 +7,10 @@ class DownloadTask {
     required this.title,
     required this.formatSelector,
     required this.formatLabel,
+    this.ext = 'mp4',
+    this.partialPath,
+    this.fileBase,
+    this.watchable = false,
     this.outputPath,
     this.error,
     this.downloadedBytes = 0,
@@ -21,9 +25,20 @@ class DownloadTask {
 
   final String id;
   final String url;
-  final String title;
+  String title;
   final String formatSelector;
   final String formatLabel;
+  /// Expected container extension of the download (e.g. `mp4`).
+  final String ext;
+  /// Growing output file for a single-file download, used for watch-while-
+  /// downloading. Cleared when the task completes or is cancelled.
+  String? partialPath;
+  /// Base filename chosen when the download started. Kept stable across
+  /// pause/resume so yt-dlp can continue writing the same file.
+  String? fileBase;
+  /// Whether the chosen format is a single progressive file that can be
+  /// played while it is still downloading.
+  bool watchable;
   String? outputPath;
   String? error;
   int downloadedBytes;
@@ -44,6 +59,10 @@ class DownloadTask {
         'title': title,
         'format_selector': formatSelector,
         'format_label': formatLabel,
+        'ext': ext,
+        'partial_path': partialPath,
+        'file_base': fileBase,
+        'watchable': watchable ? 1 : 0,
         'output_path': outputPath,
         'error': error,
         'downloaded_bytes': downloadedBytes,
@@ -70,6 +89,10 @@ class DownloadTask {
       title: map['title'] as String? ?? '未命名下载',
       formatSelector: map['format_selector'] as String? ?? 'best',
       formatLabel: map['format_label'] as String? ?? '',
+      ext: map['ext'] as String? ?? 'mp4',
+      partialPath: map['partial_path'] as String?,
+      fileBase: map['file_base'] as String?,
+      watchable: ((map['watchable'] as int?) ?? 0) != 0,
       outputPath: map['output_path'] as String?,
       error: map['error'] as String?,
       downloadedBytes: (map['downloaded_bytes'] as int?) ?? 0,

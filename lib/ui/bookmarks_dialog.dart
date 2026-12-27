@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../app_controller.dart';
 import '../models/bookmark.dart';
+import '../models/media_item.dart';
 import '../theme.dart';
 import 'widgets.dart';
 
@@ -107,16 +108,21 @@ Future<String?> _promptBookmarkNote(
 
 Future<void> showBookmarksDialog(
   BuildContext context,
-  LumareelController controller,
-) async {
-  final media = controller.current;
-  if (media == null) {
+  LumareelController controller, {
+  MediaItem? media,
+}) async {
+  final target = media ?? controller.current;
+  if (target == null) {
     controller.setSection(AppSection.player);
     return;
   }
+  final isCurrent = controller.current?.path == target.path;
   final noteController = TextEditingController(
-    text: controller.activeCue?.text.replaceAll('\n', ' ').trim() ?? '',
+    text: isCurrent
+        ? controller.activeCue?.text.replaceAll('\n', ' ').trim() ?? ''
+        : '',
   );
+  final timeController = TextEditingController(text: '00:00');
   String? error;
 
   await showDialog<void>(
@@ -125,9 +131,25 @@ Future<void> showBookmarksDialog(
       return StatefulBuilder(
         builder: (context, setState) {
           Future<void> addBookmark() async {
-            final created = await controller.addBookmark(
-              note: noteController.text,
-            );
+            Bookmark? created;
+            if (isCurrent) {
+              created = await controller.addBookmark(note: noteController.text);
+            } else {
+              final parsed = _parseBookmarkClock(timeController.text);
+              if (parsed == null) {
+                setState(() => error = '时间格式请输入 mm:ss 或 hh:mm:ss');
+                return;
+              }
+              if (target.durationMs > 0 && parsed > target.durationMs) {
+                setState(() => error = '时间不能超过视频时长');
+                return;
+              }
+              created = await controller.addBookmarkFor(
+                target,
+                timeMs: parsed,
+                note: noteController.text,
+              );
+            }
             if (!dialogContext.mounted) return;
             if (created == null) {
               setState(() => error = controller.notice ?? '无法添加书签');
@@ -154,14 +176,20 @@ Future<void> showBookmarksDialog(
 
           Future<void> jump(Bookmark bookmark) async {
             Navigator.of(dialogContext).pop();
-            await controller.seekToBookmark(bookmark);
+            if (isCurrent) {
+              await controller.seekToBookmark(bookmark);
+            } else {
+              await controller.openPathAt(target, bookmark.timeMs);
+            }
           }
 
           final maxHeight = (MediaQuery.sizeOf(context).height - 80).clamp(
             360.0,
             720.0,
           );
-          final bookmarks = controller.bookmarks;
+          final bookmarks = isCurrent
+              ? controller.bookmarks
+              : controller.bookmarksFor(target);
           return Dialog(
             backgroundColor: LColors.panel,
             insetPadding: const EdgeInsets.all(24),
@@ -220,7 +248,7 @@ Future<void> showBookmarksDialog(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            media.title,
+                            target.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -230,7 +258,9 @@ Future<void> showBookmarksDialog(
                           ),
                           const SizedBox(height: 3),
                           Text(
-                            '当前播放位置 ${_bookmarkClock(controller.position.inMilliseconds)}${media.isRemote ? ' · 在线播放不保存书签' : ''}',
+                            isCurrent
+                                ? '当前播放位置 ${_bookmarkClock(controller.position.inMilliseconds)}${target.isRemote ? ' · 在线播放不保存书签' : ''}'
+                                : '为这个视频管理书签；添加时请填写时间（mm:ss）${target.isRemote ? ' · 在线播放不保存书签' : ''}',
                             style: const TextStyle(
                               fontSize: 11,
                               color: LColors.muted2,
@@ -239,25 +269,39 @@ Future<void> showBookmarksDialog(
                           const SizedBox(height: 11),
                           Row(
                             children: [
+                              if (!isCurrent) ...[
+                                SizedBox(
+                                  width: 86,
+                                  child: TextField(
+                                    controller: timeController,
+                                    style: const TextStyle(fontSize: 12.5),
+                                    decoration: _fieldDecoration('00:00'),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                              ],
                               Expanded(
                                 child: TextField(
                                   controller: noteController,
                                   maxLength: 120,
                                   style: const TextStyle(fontSize: 12.5),
                                   decoration: _fieldDecoration(
-                                    '备注（可选，留空时自动使用当前字幕）',
+                                    isCurrent
+                                        ? '备注（可选，留空时自动使用当前字幕）'
+                                        : '备注（可选）',
                                   ),
                                   onSubmitted: (_) => addBookmark(),
                                 ),
                               ),
                               const SizedBox(width: 8),
                               LButton(
-                                label:
-                                    '在 ${_bookmarkClock(controller.position.inMilliseconds)} 添加',
+                                label: isCurrent
+                                    ? '在 ${_bookmarkClock(controller.position.inMilliseconds)} 添加'
+                                    : '添加书签',
                                 icon: Icons.bookmark_add_outlined,
                                 height: 38,
                                 kind: LButtonKind.primary,
-                                onTap: media.isRemote ? null : addBookmark,
+                                onTap: target.isRemote ? null : addBookmark,
                               ),
                             ],
                           ),
@@ -294,7 +338,7 @@ Future<void> showBookmarksDialog(
                                     ),
                                     const SizedBox(height: 5),
                                     Text(
-                                      media.isRemote
+                                      target.isRemote
                                           ? '在线播放暂不支持保存书签；下载到本地后即可标记。'
                                           : '播放到想记住的位置，点上方「添加」或按 M。',
                                       style: const TextStyle(
@@ -310,7 +354,7 @@ Future<void> showBookmarksDialog(
                             for (final bookmark in bookmarks)
                               _BookmarkRow(
                                 bookmark: bookmark,
-                                active:
+                                active: isCurrent &&
                                     (controller.position.inMilliseconds -
                                             bookmark.timeMs)
                                         .abs() <
@@ -341,6 +385,21 @@ Future<void> showBookmarksDialog(
     },
   );
   noteController.dispose();
+  timeController.dispose();
+}
+
+int? _parseBookmarkClock(String raw) {
+  final text = raw.trim();
+  if (text.isEmpty) return null;
+  final parts = text.split(':');
+  if (parts.length > 3) return null;
+  var seconds = 0;
+  for (final part in parts) {
+    final value = int.tryParse(part.trim());
+    if (value == null || value < 0) return null;
+    seconds = seconds * 60 + value;
+  }
+  return seconds * 1000;
 }
 
 class _BookmarkRow extends StatelessWidget {

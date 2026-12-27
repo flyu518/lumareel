@@ -68,12 +68,14 @@ class YtDlpService {
 
   static String? _cachedExecutable;
   static String? _cachedFfmpeg;
+  static String? _cachedFfprobe;
 
   /// Clears cached executable paths after the tools directory is modified
   /// (install/delete from the in-app tool manager).
   static void resetCache() {
     _cachedExecutable = null;
     _cachedFfmpeg = null;
+    _cachedFfprobe = null;
   }
 
   static Future<String?> executable({bool refresh = false}) async {
@@ -153,6 +155,42 @@ class YtDlpService {
     return null;
   }
 
+  static Future<String?> ffprobePath() async {
+    if (_cachedFfprobe != null) return _cachedFfprobe;
+    final candidates = <String>[
+      if ((Platform.environment['LUMAREEL_FFPROBE'] ?? '').isNotEmpty)
+        Platform.environment['LUMAREEL_FFPROBE']!,
+    ];
+    final tools = await appToolsDirectory();
+    candidates.add(
+      p.join(tools.path, Platform.isWindows ? 'ffprobe.exe' : 'ffprobe'),
+    );
+    final appDir = p.dirname(Platform.resolvedExecutable);
+    candidates.add(
+      p.join(appDir, Platform.isWindows ? 'ffprobe.exe' : 'ffprobe'),
+    );
+    for (final candidate in candidates) {
+      if (candidate.isNotEmpty && await File(candidate).exists()) {
+        _cachedFfprobe = candidate;
+        return candidate;
+      }
+    }
+    try {
+      final result = await Process.run(
+        Platform.isWindows ? 'ffprobe.exe' : 'ffprobe',
+        ['-version'],
+        runInShell: true,
+        stdoutEncoding: utf8,
+        stderrEncoding: utf8,
+      ).timeout(const Duration(seconds: 8));
+      if (result.exitCode == 0) {
+        _cachedFfprobe = Platform.isWindows ? 'ffprobe.exe' : 'ffprobe';
+        return _cachedFfprobe;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   static Future<Directory> appToolsDirectory() async {
     final support = await getApplicationSupportDirectory();
     final dir = Directory(p.join(support.path, 'tools'));
@@ -161,6 +199,13 @@ class YtDlpService {
   }
 
   static Future<Directory> downloadsDirectory() async {
+    final override = (Platform.environment['LUMAREEL_DOWNLOADS_DIR'] ?? '')
+        .trim();
+    if (override.isNotEmpty) {
+      final dir = Directory(override);
+      if (!await dir.exists()) await dir.create(recursive: true);
+      return dir;
+    }
     Directory base;
     try {
       base =

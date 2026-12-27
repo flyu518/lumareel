@@ -25,9 +25,11 @@ import 'models/media_item.dart';
 import 'models/playback_segments.dart';
 import 'models/subtitle_cue.dart';
 import 'models/subtitle_task.dart';
+import 'services/download_utils.dart';
 import 'services/lumareel_database.dart';
 import 'services/library_filter.dart';
 import 'services/loop_range.dart';
+import 'services/media_cover.dart';
 import 'services/providers.dart';
 import 'services/recording.dart';
 import 'services/player_gestures.dart';
@@ -128,8 +130,12 @@ class LumareelController extends ChangeNotifier with TrayListener {
   String? currentRemoteSourceUrl;
   String? _pendingRemoteSourceUrl;
   bool _applyingSkip = false;
+  bool _partialResumeInFlight = false;
   bool clipboardMonitoring = true;
   String? clipboardUrl;
+  /// Incremented whenever a video cover is changed so visible [MediaCover]
+  /// widgets reload their cached frame.
+  int coverRevision = 0;
   bool minimalMode = false;
   bool minimizeToTray = true;
   bool closeToTray = false;
@@ -678,6 +684,15 @@ class LumareelController extends ChangeNotifier with TrayListener {
 
   Future<void> _handleCompleted() async {
     final media = current;
+    if (media != null && media.transient) {
+      final task = _downloadTaskForPartialPath(media.path);
+      if (task != null &&
+          (task.status == DownloadStatus.downloading ||
+              task.status == DownloadStatus.paused)) {
+        unawaited(_resumePartialPlayback(task, media));
+        return;
+      }
+    }
     if (media != null) {
       media.lastPositionMs = 0;
       _persistMedia(media);
@@ -701,6 +716,56 @@ class LumareelController extends ChangeNotifier with TrayListener {
     _notify();
   }
 
+  DownloadTask? _downloadTaskForPartialPath(String path) {
+    for (final task in downloadTasks) {
+      if (task.partialPath == path) return task;
+    }
+    return null;
+  }
+
+  /// While watching a growing single-file download, mpv reaches EOF at the
+  /// currently written bytes. Wait for more data, reopen the file and continue
+  /// near the position where playback paused; repeat until the download ends.
+  Future<void> _resumePartialPlayback(
+    DownloadTask task,
+    MediaItem media,
+  ) async {
+    if (_partialResumeInFlight) return;
+    _partialResumeInFlight = true;
+    try {
+      final startBytes = task.downloadedBytes;
+      for (var i = 0; i < 30; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        if (current?.path != media.path) return;
+        if (task.status == DownloadStatus.downloading) {
+          if (task.downloadedBytes >= startBytes + 384 * 1024) break;
+        } else if (task.status == DownloadStatus.completed ||
+            task.status == DownloadStatus.paused ||
+            task.status == DownloadStatus.failed ||
+            task.status == DownloadStatus.canceled) {
+          break;
+        }
+      }
+      if (current?.path != media.path) return;
+      if (task.status == DownloadStatus.failed ||
+          task.status == DownloadStatus.canceled) {
+        return;
+      }
+      final target = Duration(
+        milliseconds: math.max(0, position.inMilliseconds - 300),
+      );
+      await player.open(Media(media.path), play: false);
+      await player.setSubtitleTrack(mk.SubtitleTrack.no());
+      await player.seek(target);
+      await player.play();
+    } catch (_) {
+      // A growing file can briefly fail to reopen; keep the current item so
+      // the user can retry or wait for the completed download.
+    } finally {
+      _partialResumeInFlight = false;
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Opening media
   // ---------------------------------------------------------------------------
@@ -709,6 +774,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     String path, {
     required bool autoplay,
     bool setQueueFromSeries = true,
+    int? startAtMs,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     var item = mediaAtPath(path);
@@ -729,11 +795,25 @@ class LumareelController extends ChangeNotifier with TrayListener {
     _db.upsertMedia(item);
     if (collectionsChanged) _reloadCollections();
     if (setQueueFromSeries) _setQueueForSeries(item);
-    await _openMedia(item, autoplay: autoplay);
+    await _openMedia(item, autoplay: autoplay, startAtMs: startAtMs);
   }
 
-  Future<void> openPath(String path, {bool autoplay = true}) async {
-    await _openPathInternal(path, autoplay: autoplay);
+  Future<void> openPath(
+    String path, {
+    bool autoplay = true,
+    int? startAtMs,
+  }) async {
+    await _openPathInternal(path, autoplay: autoplay, startAtMs: startAtMs);
+  }
+
+  /// Opens [media] and starts at [timeMs], used by bookmark jump for a video
+  /// that is not currently loaded in the player.
+  Future<void> openPathAt(MediaItem media, int timeMs) async {
+    if (media.isRemote) {
+      _setNotice('在线播放的临时视频不能打开本地书签');
+      return;
+    }
+    await openPath(media.path, autoplay: true, startAtMs: timeMs);
   }
 
   Future<void> openFilePicker() async {
@@ -785,6 +865,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     MediaItem item, {
     required bool autoplay,
     bool switchSection = true,
+    int? startAtMs,
   }) async {
     if (_speedBeforeHold != null) {
       speed = _speedBeforeHold!;
@@ -801,7 +882,9 @@ class LumareelController extends ChangeNotifier with TrayListener {
         ? (_pendingRemoteSourceUrl ?? item.path)
         : null;
     _pendingRemoteSourceUrl = null;
-    segments = item.isRemote ? PlaybackSegments() : _db.loadSegments(item.path);
+    segments = item.isRemote || item.transient
+        ? PlaybackSegments()
+        : _db.loadSegments(item.path);
     loopAms = null;
     loopBms = null;
     _leaveLoopEditingState();
@@ -814,12 +897,15 @@ class LumareelController extends ChangeNotifier with TrayListener {
     _cues.clear();
     subtitleName = null;
     subtitlePath = null;
-    bookmarks = item.isRemote ? [] : _db.loadBookmarks(item.path);
+    bookmarks = item.isRemote || item.transient
+        ? []
+        : _db.loadBookmarks(item.path);
     audioTracks = [];
     selectedAudioTrackId = null;
-    _pendingResumeMs = resumePlayback && item.lastPositionMs > 0
-        ? item.lastPositionMs
-        : 0;
+    _pendingResumeMs = startAtMs ??
+        (resumePlayback && item.lastPositionMs > 0
+            ? item.lastPositionMs
+            : 0);
     _resumed = _pendingResumeMs <= 0;
     if (switchSection) section = AppSection.player;
     _notify();
@@ -836,7 +922,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
       // Subtitles are parsed and rendered by the Flutter overlay; disable
       // mpv's automatic sidecar rendering so the same SRT is not drawn twice.
       await player.setSubtitleTrack(mk.SubtitleTrack.no());
-      if (!item.isRemote) await _loadSubtitleFor(item);
+      if (!item.isRemote && !item.transient) await _loadSubtitleFor(item);
       _lastSavedAt = DateTime.now();
       _persistMedia(item);
       loading = false;
@@ -1424,6 +1510,38 @@ class LumareelController extends ChangeNotifier with TrayListener {
   // Bookmarks
   // ---------------------------------------------------------------------------
 
+  List<Bookmark> bookmarksFor(MediaItem media) {
+    if (media.isRemote || media.transient) return const [];
+    return _db.loadBookmarks(media.path);
+  }
+
+  /// Adds a bookmark at an explicit timestamp for any local media item.
+  Future<Bookmark?> addBookmarkFor(
+    MediaItem media, {
+    required int timeMs,
+    String note = '',
+  }) async {
+    if (media.isRemote) {
+      _setNotice('在线播放暂不支持保存书签');
+      return null;
+    }
+    final now = DateTime.now();
+    final bookmark = Bookmark(
+      id: 'bm-${now.microsecondsSinceEpoch}',
+      mediaPath: media.path,
+      timeMs: timeMs.clamp(0, math.max(0, media.durationMs)).toInt(),
+      note: note.trim(),
+      createdAt: now.millisecondsSinceEpoch,
+    );
+    _db.upsertBookmark(bookmark);
+    if (current?.path == media.path) {
+      bookmarks = _db.loadBookmarks(media.path);
+    }
+    _notify();
+    _setNotice('已添加书签：${_clockMs(bookmark.timeMs)}');
+    return bookmark;
+  }
+
   Future<Bookmark?> addBookmark({String note = ''}) async {
     final media = current;
     if (media == null) {
@@ -1440,17 +1558,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
       final cue = activeCue;
       if (cue != null) text = cue.text.replaceAll('\n', ' ');
     }
-    final now = DateTime.now();
-    final bookmark = Bookmark(
-      id: 'bm-${now.microsecondsSinceEpoch}',
-      mediaPath: media.path,
-      timeMs: ms,
-      note: text,
-      createdAt: now.millisecondsSinceEpoch,
-    );
-    _db.upsertBookmark(bookmark);
-    bookmarks = _db.loadBookmarks(media.path);
-    _notify();
+    final bookmark = await addBookmarkFor(media, timeMs: ms, note: text);
+    if (bookmark == null) return null;
     _setNotice('已添加书签：${_clockMs(ms)}${text.isEmpty ? '' : ' · $text'}');
     return bookmark;
   }
@@ -1795,6 +1904,41 @@ class LumareelController extends ChangeNotifier with TrayListener {
     if (!await _advanceQueue()) _setNotice('已经是最后一个视频了');
   }
 
+  // ---------------------------------------------------------------------------
+  // Video covers
+  // ---------------------------------------------------------------------------
+
+  /// Returns a cached real-frame cover for [item]. With no custom [coverMs]
+  /// this extracts the middle frame of the video.
+  Future<String?> coverFor(MediaItem item) async {
+    final before = item.durationMs;
+    final path = await MediaCoverService.coverFor(item);
+    if (item.durationMs != before && !item.isRemote) {
+      _persistMedia(item);
+    }
+    return path;
+  }
+
+  /// Returns a preview frame for the cover picker without changing the cover.
+  Future<String?> coverPreviewFor(MediaItem item, int ms) =>
+      MediaCoverService.previewFor(item, ms);
+
+  /// Sets a custom cover timestamp, or passes null to restore the default
+  /// middle frame.
+  Future<void> setMediaCover(MediaItem item, int? ms) async {
+    if (item.isRemote) {
+      _setNotice('在线播放的临时视频请先下载，再设置封面');
+      return;
+    }
+    item.coverMs = ms;
+    _persistMedia(item);
+    coverRevision++;
+    _notify();
+    _setNotice(
+      ms == null ? '已恢复默认封面（视频中间帧）' : '已更新视频封面：${_clockMs(ms)}',
+    );
+  }
+
   Future<bool> _advanceQueue() async {
     final queue = _playQueue;
     if (queue == null) return false;
@@ -2087,19 +2231,49 @@ class LumareelController extends ChangeNotifier with TrayListener {
   // URL downloads (yt-dlp)
   // ---------------------------------------------------------------------------
 
-  Future<void> enqueueDownload({
+  DownloadTask? downloadTaskForUrl(String url) =>
+      findDuplicateDownloadTask(downloadTasks, url);
+
+  String _duplicateDownloadNotice(DownloadTask task) {
+    return switch (task.status) {
+      DownloadStatus.completed => '该地址已下载完成，无需重复添加',
+      DownloadStatus.downloading => '该地址正在下载中',
+      DownloadStatus.paused => '该地址已有暂停的下载任务，可在下载页继续',
+      DownloadStatus.failed => '该地址已有失败任务，可在下载页重试',
+      DownloadStatus.queued => '该地址已在下载队列中',
+      DownloadStatus.canceled => '该地址已在下载队列中',
+    };
+  }
+
+  Future<DownloadTask?> enqueueDownload({
     required String url,
     required String title,
     required String formatSelector,
     required String formatLabel,
+    String? saveName,
+    bool watchable = false,
+    String extension = 'mp4',
   }) async {
+    final existing = findDuplicateDownloadTask(downloadTasks, url);
+    if (existing != null) {
+      _setNotice(_duplicateDownloadNotice(existing));
+      return existing;
+    }
     final now = DateTime.now().millisecondsSinceEpoch;
+    var id = 'dl-$now';
+    var bump = 1;
+    while (downloadTasks.any((task) => task.id == id)) {
+      id = 'dl-${now + bump++}';
+    }
+    final resolvedTitle = (saveName ?? title).trim();
     final task = DownloadTask(
-      id: 'dl-$now',
-      url: url,
-      title: title.trim().isEmpty ? '未命名视频' : title.trim(),
+      id: id,
+      url: url.trim(),
+      title: resolvedTitle.isEmpty ? '未命名视频' : resolvedTitle,
       formatSelector: formatSelector,
       formatLabel: formatLabel,
+      ext: extension,
+      watchable: watchable,
       createdAt: now,
       updatedAt: now,
     );
@@ -2107,6 +2281,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     _db.upsertDownloadTask(task);
     _setNotice('已加入下载队列：${task.title}');
     unawaited(_scheduleDownloads());
+    return task;
   }
 
   Future<void> _scheduleDownloads() async {
@@ -2118,6 +2293,62 @@ class LumareelController extends ChangeNotifier with TrayListener {
       }
     }
     if (next != null) await _startDownload(next);
+  }
+
+  String _uniqueDownloadBase(Directory outDir, DownloadTask task) {
+    final desired = sanitizeFileName(task.title);
+    bool taken(String base) {
+      if (downloadTasks.any(
+        (entry) =>
+            entry.id != task.id &&
+            entry.status != DownloadStatus.canceled &&
+            entry.fileBase == base,
+      )) {
+        return true;
+      }
+      if (!outDir.existsSync()) return false;
+      for (final entity in outDir.listSync()) {
+        final name = p.basename(entity.path);
+        final stem = p
+            .basenameWithoutExtension(name)
+            .replaceAll(RegExp(r'\.part$'), '');
+        if (name == base || stem == base) return true;
+      }
+      return false;
+    }
+
+    var candidate = desired;
+    var number = 2;
+    while (taken(candidate)) {
+      candidate = '$desired ($number)';
+      number++;
+    }
+    return candidate;
+  }
+
+  Future<String> _finalizeDownloadPath(
+    DownloadTask task,
+    Directory outDir,
+    String currentPath,
+  ) async {
+    final source = File(currentPath);
+    if (!await source.exists()) return currentPath;
+    final desiredBase = sanitizeFileName(task.title);
+    if (p.basenameWithoutExtension(currentPath) == desiredBase) {
+      return currentPath;
+    }
+    final target = uniqueFilePath(
+      outDir.path,
+      desiredBase,
+      p.extension(currentPath),
+      ignorePath: currentPath,
+    );
+    try {
+      await source.rename(target);
+      return target;
+    } catch (_) {
+      return currentPath;
+    }
   }
 
   Future<void> _startDownload(DownloadTask task) async {
@@ -2137,7 +2368,14 @@ class LumareelController extends ChangeNotifier with TrayListener {
 
     final ffmpeg = await YtDlpService.ffmpegPath();
     final outDir = await YtDlpService.downloadsDirectory();
-    final template = p.join(outDir.path, '%(title).100s [%(id)s].%(ext)s');
+    if (task.fileBase == null || task.fileBase!.trim().isEmpty) {
+      task.fileBase = _uniqueDownloadBase(outDir, task);
+    }
+    final template = p.join(outDir.path, '${task.fileBase!}.%(ext)s');
+    if (task.watchable) {
+      task.partialPath =
+          p.join(outDir.path, '${task.fileBase!}.${task.ext}');
+    }
 
     task.status = DownloadStatus.downloading;
     task.error = null;
@@ -2152,6 +2390,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
       '--no-warnings',
       '--newline',
       '--continue',
+      if (task.watchable) '--no-part',
       '--progress',
       '--progress-template',
       'download:%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress._percent_str)s',
@@ -2267,6 +2506,13 @@ class LumareelController extends ChangeNotifier with TrayListener {
       task.updatedAt = DateTime.now().millisecondsSinceEpoch;
 
       if (task.status == DownloadStatus.canceled) {
+        final partial = task.partialPath;
+        if (partial != null && current?.path != partial) {
+          try {
+            final partialFile = File(partial);
+            if (await partialFile.exists()) await partialFile.delete();
+          } catch (_) {}
+        }
         downloadTasks.removeWhere((entry) => entry.id == task.id);
         _db.deleteDownloadTask(task.id);
         _notify();
@@ -2285,23 +2531,53 @@ class LumareelController extends ChangeNotifier with TrayListener {
         task.progress = 1;
         task.status = DownloadStatus.completed;
         task.error = null;
-        task.outputPath =
-            outputPath ?? _newestDownloadedFile(outDir, task.createdAt);
-        _db.upsertDownloadTask(task);
-        final path = task.outputPath;
-        if (path != null && await File(path).exists()) {
-          if (mediaAtPath(path) == null) {
-            final media = MediaItem(
-              path: path,
-              title: task.title,
-              addedAt: task.createdAt,
-            );
-            _library.insert(0, media);
-            _tryAssignSeries(media);
-            _db.upsertMedia(media);
-            _reloadCollections();
+        var path = outputPath ??
+            _findDownloadOutput(outDir, task.fileBase, task.createdAt);
+        final partial = task.partialPath;
+        if (task.watchable &&
+            partial != null &&
+            await File(partial).exists()) {
+          path = partial;
+        }
+        if (path != null) {
+          final isPlayingOutput = current?.path == path;
+          if (!isPlayingOutput) {
+            path = await _finalizeDownloadPath(task, outDir, path);
           }
-          _setNotice('下载完成：${task.title}');
+          task.outputPath = path;
+          task.partialPath = null;
+          _db.upsertDownloadTask(task);
+          if (await File(path).exists()) {
+            var media = mediaAtPath(path);
+            if (media == null) {
+              final active = current;
+              if (active != null && active.path == path) {
+                active.transient = false;
+                active.title = task.title;
+                active.lastPlayedAt = DateTime.now().millisecondsSinceEpoch;
+                media = active;
+              } else {
+                media = MediaItem(
+                  path: path,
+                  title: task.title,
+                  addedAt: task.createdAt,
+                );
+              }
+              _library.insert(0, media);
+              _tryAssignSeries(media);
+              _db.upsertMedia(media);
+              _reloadCollections();
+            } else if (media.title != task.title) {
+              media.title = task.title;
+              _db.upsertMedia(media);
+            }
+            _setNotice('下载完成：${task.title}${isPlayingOutput ? '（正在播放）' : ''}');
+          } else {
+            task.status = DownloadStatus.failed;
+            task.error = '下载结束但未找到输出文件。';
+            _db.upsertDownloadTask(task);
+            _setNotice('下载完成但未找到文件：${task.title}');
+          }
         } else {
           task.status = DownloadStatus.failed;
           task.error = '下载结束但未找到输出文件。';
@@ -2320,6 +2596,34 @@ class LumareelController extends ChangeNotifier with TrayListener {
       _notify();
       unawaited(_scheduleDownloads());
     }());
+  }
+
+  String? _findDownloadOutput(
+    Directory dir,
+    String? fileBase,
+    int sinceMs,
+  ) {
+    if (fileBase != null && fileBase.trim().isNotEmpty) {
+      try {
+        final files = dir
+            .listSync()
+            .whereType<File>()
+            .where((file) {
+              final name = p.basename(file.path);
+              if (name.endsWith('.part') || name.endsWith('.ytdl')) {
+                return false;
+              }
+              return p.basenameWithoutExtension(name) == fileBase;
+            })
+            .toList()
+          ..sort(
+            (a, b) =>
+                b.statSync().modified.compareTo(a.statSync().modified),
+          );
+        if (files.isNotEmpty) return files.first.path;
+      } catch (_) {}
+    }
+    return _newestDownloadedFile(dir, sinceMs);
   }
 
   String? _newestDownloadedFile(Directory dir, int sinceMs) {
@@ -2418,6 +2722,138 @@ class LumareelController extends ChangeNotifier with TrayListener {
       return;
     }
     await openPath(path, autoplay: true);
+  }
+
+  /// Plays the growing file of a single-file download while yt-dlp is still
+  /// writing it. The transient player item never enters the media library;
+  /// when the download finishes, the same item is promoted to a normal library
+  /// entry if it is still playing.
+  Future<void> playDownloadingTask(DownloadTask task) async {
+    if (!task.watchable) {
+      _setNotice('该格式需要合并音视频，下载完成后才能播放');
+      return;
+    }
+    final path = task.partialPath;
+    if (path == null || path.isEmpty) {
+      _setNotice('还没有可播放的数据，请稍等片刻');
+      return;
+    }
+    final file = File(path);
+    if (!await file.exists() || await file.length() < 64 * 1024) {
+      _setNotice('已下载的数据还不够播放，请稍后再试');
+      return;
+    }
+    if (current?.path == path) {
+      setSection(AppSection.player);
+      return;
+    }
+    _playQueue = null;
+    _queueIndex = 0;
+    final item = MediaItem(
+      path: path,
+      title: '${task.title}（下载中）',
+      transient: true,
+      lastPlayedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    await _openMedia(item, autoplay: true);
+    if (error == null) {
+      _setNotice('边下边看：${task.title}');
+    } else {
+      error = null;
+      _notify();
+      _setNotice('该视频暂时无法边下边看（索引可能位于文件末尾），下载完成后即可正常播放');
+      setSection(AppSection.downloads);
+    }
+  }
+
+  /// Renames a download task and, when possible, its final file and media
+  /// library entry. Renaming while queued/downloading changes the final file
+  /// name automatically when the download completes.
+  Future<bool> renameDownloadTask(String id, String rawTitle) async {
+    final task = _taskById(id);
+    if (task == null) return false;
+    final newTitle = rawTitle.trim();
+    if (newTitle.isEmpty) {
+      _setNotice('名称不能为空');
+      return false;
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (task.status == DownloadStatus.completed && task.outputPath != null) {
+      final oldPath = task.outputPath!;
+      if (current?.path == oldPath) {
+        _setNotice('该视频正在播放器中打开，请先切换到其他视频再重命名');
+        return false;
+      }
+      final file = File(oldPath);
+      if (await file.exists()) {
+        final dir = p.dirname(oldPath);
+        final ext = p.extension(oldPath);
+        final desiredBase = sanitizeFileName(newTitle);
+        var newPath = oldPath;
+        var renamedFile = false;
+        if (p.basenameWithoutExtension(oldPath) != desiredBase) {
+          newPath = uniqueFilePath(dir, desiredBase, ext, ignorePath: oldPath);
+          try {
+            await file.rename(newPath);
+            renamedFile = true;
+          } catch (exception) {
+            _setNotice('重命名文件失败：$exception');
+            return false;
+          }
+        }
+        final index = _library.indexWhere((entry) => entry.path == oldPath);
+        try {
+          if (index >= 0) {
+            _db.renameMediaPath(oldPath, newPath, title: newTitle);
+            final oldItem = _library[index];
+            _library[index] = oldItem.copyWith(path: newPath, title: newTitle);
+            final queue = _playQueue;
+            if (queue != null) {
+              for (var i = 0; i < queue.length; i++) {
+                if (queue[i] == oldPath) queue[i] = newPath;
+              }
+            }
+            _reloadCollections();
+          }
+        } catch (exception) {
+          if (renamedFile) {
+            try {
+              await File(newPath).rename(oldPath);
+            } catch (_) {}
+          }
+          _setNotice('重命名失败：$exception');
+          return false;
+        }
+        task.title = newTitle;
+        task.outputPath = newPath;
+        task.updatedAt = now;
+        _db.upsertDownloadTask(task);
+        _notify();
+        _setNotice('已重命名为「$newTitle」');
+        return true;
+      }
+      task.title = newTitle;
+      task.updatedAt = now;
+      _db.upsertDownloadTask(task);
+      final media = mediaAtPath(oldPath);
+      if (media != null) {
+        media.title = newTitle;
+        _db.upsertMedia(media);
+      }
+      _notify();
+      _setNotice('已重命名为「$newTitle」');
+      return true;
+    }
+    task.title = newTitle;
+    task.updatedAt = now;
+    _db.upsertDownloadTask(task);
+    _notify();
+    _setNotice(
+      task.status == DownloadStatus.downloading
+          ? '已重命名为「$newTitle」，下载完成后会使用新文件名'
+          : '已重命名为「$newTitle」',
+    );
+    return true;
   }
 
   Future<void> openDownloadsFolder() async {
@@ -3103,7 +3539,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
 
   void _syncCurrentPosition() {
     final media = current;
-    if (media == null || media.isRemote) return;
+    if (media == null || media.isRemote || media.transient) return;
     final total = duration.inMilliseconds > 0
         ? duration.inMilliseconds
         : media.durationMs;
@@ -3114,7 +3550,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
   }
 
   void _persistMedia(MediaItem media) {
-    if (media.isRemote) return;
+    if (media.isRemote || media.transient) return;
     try {
       _db.upsertMedia(media);
     } catch (_) {

@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import '../app_controller.dart';
+import '../models/download_task.dart';
 import '../models/media_item.dart';
 import '../models/subtitle_cue.dart';
 import '../theme.dart';
@@ -17,9 +18,57 @@ import 'bookmarks_dialog.dart';
 import 'dialogs.dart';
 import 'downloads_page.dart';
 import 'loop_timeline.dart';
+import 'media_settings_dialog.dart';
 import 'player_tools.dart';
 import 'widgets.dart';
 import 'window_drag_region.dart';
+
+IconData _remoteDownloadIcon(DownloadTask? task) {
+  if (task == null) return Icons.download_rounded;
+  return switch (task.status) {
+    DownloadStatus.completed => Icons.download_done_rounded,
+    DownloadStatus.downloading => Icons.downloading_rounded,
+    DownloadStatus.queued => Icons.schedule_rounded,
+    DownloadStatus.paused => Icons.pause_circle_outline_rounded,
+    DownloadStatus.failed => Icons.error_outline_rounded,
+    DownloadStatus.canceled => Icons.download_rounded,
+  };
+}
+
+String _remoteDownloadTooltip(DownloadTask? task) {
+  if (task == null) return '下载当前视频';
+  return switch (task.status) {
+    DownloadStatus.completed => '已下载完成 · 点击查看下载页',
+    DownloadStatus.downloading => '正在下载 · 点击查看下载页',
+    DownloadStatus.queued => '已在下载队列 · 点击查看下载页',
+    DownloadStatus.paused => '下载已暂停 · 点击查看下载页',
+    DownloadStatus.failed => '下载失败 · 点击前往下载页',
+    DownloadStatus.canceled => '下载当前视频',
+  };
+}
+
+/// Handles the player's remote-download action. An already queued/downloaded
+/// URL opens the download page instead of resolving and adding it again.
+Future<void> _handleRemoteDownload(
+  BuildContext context,
+  LumareelController controller,
+) async {
+  final media = controller.current;
+  if (media == null || !media.isRemote) return;
+  final url = controller.currentRemoteSourceUrl ?? media.path;
+  final existing = controller.downloadTaskForUrl(url);
+  if (existing != null) {
+    controller.showNotice(_remoteDownloadTooltip(existing).split(' · ').first);
+    controller.setSection(AppSection.downloads);
+    return;
+  }
+  await showDownloadForUrlFlow(
+    context,
+    controller,
+    url: url,
+    title: media.title,
+  );
+}
 
 class PlayerPage extends StatefulWidget {
   const PlayerPage({super.key, required this.controller, this.minimal = false});
@@ -755,6 +804,9 @@ class _PlayerControlsState extends State<_PlayerControls> {
   Widget build(BuildContext context) {
     final c = widget.controller;
     final totalMs = c.duration.inMilliseconds;
+    final remoteTask = c.current?.isRemote == true
+        ? c.downloadTaskForUrl(c.currentRemoteSourceUrl ?? c.current!.path)
+        : null;
     final shownPosition = _dragValue != null && totalMs > 0
         ? Duration(milliseconds: (totalMs * _dragValue!).round())
         : c.position;
@@ -888,15 +940,14 @@ class _PlayerControlsState extends State<_PlayerControls> {
               const SizedBox(width: 2),
               if (c.current?.isRemote == true)
                 MiniIconButton(
-                  icon: Icons.download_rounded,
-                  tooltip: '下载当前视频',
-                  color: const Color(0xCCFFFFFF),
-                  onTap: () => showDownloadForUrlFlow(
-                    context,
-                    c,
-                    url: c.currentRemoteSourceUrl ?? c.current!.path,
-                    title: c.current!.title,
-                  ),
+                  icon: _remoteDownloadIcon(remoteTask),
+                  tooltip: _remoteDownloadTooltip(remoteTask),
+                  color: remoteTask == null
+                      ? const Color(0xCCFFFFFF)
+                      : (remoteTask.status == DownloadStatus.completed
+                            ? LColors.mint
+                            : LColors.accent),
+                  onTap: () => unawaited(_handleRemoteDownload(context, c)),
                 ),
               if (c.current?.isRemote == true) const SizedBox(width: 2),
               if (widget.onToggleSidePanel != null) ...[
@@ -1372,17 +1423,11 @@ class _FileCard extends StatelessWidget {
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
               ),
               const Spacer(),
-              if (media != null)
-                MiniIconButton(
-                  icon: Icons.playlist_add_rounded,
-                  tooltip: '加入视频列表',
-                  onTap: () => showAddToListDialog(context, c, media),
-                ),
               if (media != null && !media.isRemote)
                 MiniIconButton(
-                  icon: Icons.video_library_outlined,
-                  tooltip: '加入剧集 / 剧集分组',
-                  onTap: () => showSeriesMembershipDialog(context, c, media),
+                  icon: Icons.tune_rounded,
+                  tooltip: '视频设置（封面 / 书签 / 列表 / 剧集）',
+                  onTap: () => showMediaSettingsDialog(context, c, media),
                 ),
               if (!dialogMode)
                 LButton(
@@ -1551,6 +1596,9 @@ Future<void> _showStageContextMenu(
   }
 
   const recordColor = Color(0xFFDE958C);
+  final remoteTask = c.current?.isRemote == true
+      ? c.downloadTaskForUrl(c.currentRemoteSourceUrl ?? c.current!.path)
+      : null;
   final selected = await showMenu<String>(
     context: context,
     position: position,
@@ -1585,6 +1633,8 @@ Future<void> _showStageContextMenu(
       ),
       item('bookmarks', Icons.bookmarks_outlined, '书签面板', hint: 'K'),
       item('subtitle', Icons.closed_caption_rounded, '字幕轨道与样式'),
+      if (c.current != null && !c.current!.isRemote)
+        item('media_settings', Icons.tune_rounded, '视频设置（封面 / 书签 / 列表 / 剧集）'),
       if (c.current != null && !c.current!.isRemote) ...[
         item('playlist_add', Icons.playlist_add_rounded, '加入视频列表…'),
         item('series_group', Icons.video_library_outlined, '加入剧集 / 剧集分组…'),
@@ -1602,7 +1652,15 @@ Future<void> _showStageContextMenu(
       item('tools', Icons.tune_rounded, '播放工具（片头片尾 / 字幕 / 睡眠）', hint: 'T'),
       item('info', Icons.info_outline_rounded, '视频信息'),
       if (c.current?.isRemote == true)
-        item('download_remote', Icons.download_rounded, '下载当前视频'),
+        item(
+          'download_remote',
+          _remoteDownloadIcon(remoteTask),
+          remoteTask == null
+              ? '下载当前视频'
+              : remoteTask.status == DownloadStatus.completed
+              ? '已下载完成 · 查看下载页'
+              : '已在下载队列 · 查看下载页',
+        ),
       if (c.currentSeries != null)
         item('series', Icons.video_library_outlined, '当前剧集列表', hint: 'L'),
       item('series_directory', Icons.video_library_outlined, '剧集目录'),
@@ -1648,6 +1706,10 @@ Future<void> _showStageContextMenu(
       if (context.mounted) await showSeriesDirectory(context, c);
     case 'subtitle':
       if (context.mounted) await showSubtitleDialog(context, c);
+    case 'media_settings':
+      if (context.mounted && c.current != null) {
+        await showMediaSettingsDialog(context, c, c.current!);
+      }
     case 'playlist_add':
       if (context.mounted && c.current != null) {
         await showAddToListDialog(context, c, c.current!);
@@ -1659,14 +1721,7 @@ Future<void> _showStageContextMenu(
     case 'info':
       if (context.mounted) await showVideoInfoDialog(context, c);
     case 'download_remote':
-      if (context.mounted && c.current != null) {
-        await showDownloadForUrlFlow(
-          context,
-          c,
-          url: c.currentRemoteSourceUrl ?? c.current!.path,
-          title: c.current!.title,
-        );
-      }
+      if (context.mounted) await _handleRemoteDownload(context, c);
     case 'open_local':
       await c.openFilePicker();
     case 'minimal':
@@ -1959,6 +2014,9 @@ class _PlayerSidePanel extends StatelessWidget {
     final c = controller;
     final media = c.current;
     if (media == null) return const SizedBox.shrink();
+    final remoteTask = media.isRemote
+        ? c.downloadTaskForUrl(c.currentRemoteSourceUrl ?? media.path)
+        : null;
     final series = c.currentSeries;
     var listTitle = '媒体库';
     var playlistItems = <MediaItem>[];
@@ -2032,26 +2090,25 @@ class _PlayerSidePanel extends StatelessWidget {
                 ),
                 if (!media.isRemote)
                   MiniIconButton(
-                    icon: Icons.playlist_add_rounded,
-                    tooltip: '加入视频列表',
+                    icon: Icons.tune_rounded,
+                    tooltip: '视频设置（封面 / 书签 / 列表 / 剧集）',
                     size: 30,
                     iconSize: 17,
                     color: const Color(0xCCFFFFFF),
-                    onTap: () => showAddToListDialog(context, c, media),
+                    onTap: () => showMediaSettingsDialog(context, c, media),
                   ),
                 if (media.isRemote)
                   MiniIconButton(
-                    icon: Icons.download_rounded,
-                    tooltip: '下载当前视频',
+                    icon: _remoteDownloadIcon(remoteTask),
+                    tooltip: _remoteDownloadTooltip(remoteTask),
                     size: 30,
                     iconSize: 17,
-                    color: const Color(0xCCFFFFFF),
-                    onTap: () => showDownloadForUrlFlow(
-                      context,
-                      c,
-                      url: c.currentRemoteSourceUrl ?? media.path,
-                      title: media.title,
-                    ),
+                    color: remoteTask == null
+                        ? const Color(0xCCFFFFFF)
+                        : (remoteTask.status == DownloadStatus.completed
+                              ? LColors.mint
+                              : LColors.accent),
+                    onTap: () => unawaited(_handleRemoteDownload(context, c)),
                   ),
                 MiniIconButton(
                   icon: Icons.close_rounded,

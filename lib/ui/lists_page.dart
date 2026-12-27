@@ -6,7 +6,8 @@ import '../app_controller.dart';
 import '../models/collections.dart';
 import '../models/media_item.dart';
 import '../theme.dart';
-import 'dialogs.dart';
+import 'media_cover.dart';
+import 'video_list_detail_dialog.dart';
 import 'widgets.dart';
 
 class ListsPage extends StatefulWidget {
@@ -33,7 +34,7 @@ class _ListsPageState extends State<ListsPage> {
             const SizedBox(width: 6),
             _TabButton(label: '剧集', count: c.allSeries.length, active: _tab == 1, onTap: () => setState(() => _tab = 1)),
             const Spacer(),
-            const Text('一个视频可以属于多个视频列表；剧集按文件名自动识别', style: TextStyle(fontSize: 12, color: LColors.muted2)),
+            const Text('一个视频可以属于多个视频列表；剧集可按文件名自动识别，也可在「视频设置」中手动分组', style: TextStyle(fontSize: 12, color: LColors.muted2)),
           ],
         ),
         const SizedBox(height: 13),
@@ -177,7 +178,11 @@ class _VideoListCard extends StatelessWidget {
                               child: Padding(
                                 padding: EdgeInsets.only(right: i == 2 ? 0 : 3),
                                 child: i < items.length
-                                    ? LumareelPoster(variant: _variantOf(items[i], i))
+                                    ? MediaCover(
+                                        controller: controller,
+                                        item: items[i],
+                                        fallbackVariant: _variantOf(items[i], i),
+                                      )
                                     : Container(color: const Color(0xFF121417)),
                               ),
                             ),
@@ -340,7 +345,17 @@ class _SeriesCard extends StatelessWidget {
             children: [
               ClipRRect(
                 borderRadius: BorderRadius.circular(10),
-                child: SizedBox(width: 116, height: 72, child: LumareelPoster(variant: series.coverVariant)),
+                child: SizedBox(
+                  width: 116,
+                  height: 72,
+                  child: display != null
+                      ? MediaCover(
+                          controller: controller,
+                          item: display,
+                          fallbackVariant: series.coverVariant,
+                        )
+                      : LumareelPoster(variant: series.coverVariant),
+                ),
               ),
               const SizedBox(width: 14),
               Expanded(

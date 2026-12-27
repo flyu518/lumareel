@@ -16,6 +16,8 @@ class MediaItem {
     this.seriesId,
     this.seasonNumber,
     this.episodeNumber,
+    this.coverMs,
+    this.transient = false,
   })  : lastPlayedAt = lastPlayedAt ?? 0,
         addedAt = addedAt ?? DateTime.now().millisecondsSinceEpoch;
 
@@ -29,6 +31,11 @@ class MediaItem {
   String? seriesId;
   int? seasonNumber;
   int? episodeNumber;
+  /// Preferred cover frame in milliseconds. Null means "use the middle frame".
+  int? coverMs;
+  /// Temporary playback item (e.g. a partially downloaded file) that should
+  /// never be persisted to the media library.
+  bool transient;
 
   String get fileName => p.basename(path);
 
@@ -42,6 +49,7 @@ class MediaItem {
   bool get hasStarted => lastPositionMs > 1000;
 
   MediaItem copyWith({
+    String? path,
     String? title,
     int? durationMs,
     int? lastPositionMs,
@@ -50,9 +58,12 @@ class MediaItem {
     String? seriesId,
     int? seasonNumber,
     int? episodeNumber,
+    int? coverMs,
+    bool clearCover = false,
+    bool? transient,
   }) {
     return MediaItem(
-      path: path,
+      path: path ?? this.path,
       title: title ?? this.title,
       durationMs: durationMs ?? this.durationMs,
       lastPositionMs: lastPositionMs ?? this.lastPositionMs,
@@ -62,6 +73,8 @@ class MediaItem {
       seriesId: seriesId ?? this.seriesId,
       seasonNumber: seasonNumber ?? this.seasonNumber,
       episodeNumber: episodeNumber ?? this.episodeNumber,
+      coverMs: clearCover ? null : (coverMs ?? this.coverMs),
+      transient: transient ?? this.transient,
     );
   }
 
@@ -76,6 +89,7 @@ class MediaItem {
         'seriesId': seriesId,
         'seasonNumber': seasonNumber,
         'episodeNumber': episodeNumber,
+        'coverMs': coverMs,
       };
 
   factory MediaItem.fromJson(Map<String, dynamic> json) {
@@ -90,6 +104,7 @@ class MediaItem {
       seriesId: json['seriesId'] as String?,
       seasonNumber: (json['seasonNumber'] as num?)?.toInt(),
       episodeNumber: (json['episodeNumber'] as num?)?.toInt(),
+      coverMs: (json['coverMs'] as num?)?.toInt(),
     );
   }
 

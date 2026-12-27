@@ -6,7 +6,8 @@ import '../app_controller.dart';
 import '../models/media_item.dart';
 import '../services/library_filter.dart';
 import '../theme.dart';
-import 'dialogs.dart';
+import 'media_cover.dart';
+import 'media_settings_dialog.dart';
 import 'widgets.dart';
 
 class LibraryPage extends StatefulWidget {
@@ -433,7 +434,11 @@ class _LibraryCardState extends State<_LibraryCard> {
                             scale: _hovered ? 1.055 : 1.0,
                             duration: const Duration(milliseconds: 220),
                             curve: Curves.easeOutCubic,
-                            child: LumareelPoster(variant: variant),
+                            child: MediaCover(
+                              controller: controller,
+                              item: item,
+                              fallbackVariant: variant,
+                            ),
                           ),
                           DecoratedBox(
                             decoration: BoxDecoration(
@@ -499,43 +504,33 @@ class _LibraryCardState extends State<_LibraryCard> {
                           Positioned(
                             right: 8,
                             top: 8,
-                            child: IgnorePointer(
-                              ignoring: !_hovered,
-                              child: AnimatedOpacity(
-                                opacity: _hovered ? 1 : 0,
-                                duration: const Duration(milliseconds: 150),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    _CardActionButton(
-                                      icon: Icons.playlist_add_rounded,
-                                      tooltip: '加入视频列表',
-                                      onTap: () => showAddToListDialog(
-                                        context,
-                                        controller,
-                                        item,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    _CardActionButton(
-                                      icon: Icons.video_library_outlined,
-                                      tooltip: '加入剧集 / 剧集分组',
-                                      onTap: () => showSeriesMembershipDialog(
-                                        context,
-                                        controller,
-                                        item,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    _CardActionButton(
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _CardActionButton(
+                                  icon: Icons.tune_rounded,
+                                  tooltip: '视频设置（封面 / 书签 / 列表 / 剧集）',
+                                  onTap: () => showMediaSettingsDialog(
+                                    context,
+                                    controller,
+                                    item,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                IgnorePointer(
+                                  ignoring: !_hovered,
+                                  child: AnimatedOpacity(
+                                    opacity: _hovered ? 1 : 0,
+                                    duration: const Duration(milliseconds: 150),
+                                    child: _CardActionButton(
                                       icon: Icons.close_rounded,
                                       tooltip: '从媒体库移除（不删除本地文件）',
                                       onTap: () =>
                                           controller.removeFromLibrary(item),
                                     ),
-                                  ],
+                                  ),
                                 ),
-                              ),
+                              ],
                             ),
                           ),
                           Positioned(

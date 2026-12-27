@@ -682,7 +682,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const SizedBox(height: 10),
                           const _InfoLine(
                             label: '版本',
-                            value: '0.27.0 · 时间轴内联 A-B 调整',
+                            value: '0.28.0 · 封面帧、下载重命名与边下边看',
                           ),
                           const _InfoLine(
                             label: 'Flutter',
