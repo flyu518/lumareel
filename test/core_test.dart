@@ -973,6 +973,13 @@ void main() {
     expect(volumeAfterNotch(0.5, 0), 0.5);
   });
 
+  test('maps normalized volume to media_kit 0-100 scale', () {
+    expect(playerVolumeFromNormalized(0.0), 0.0);
+    expect(playerVolumeFromNormalized(0.8), closeTo(80.0, 1e-9));
+    expect(playerVolumeFromNormalized(1.0), 100.0);
+    expect(playerVolumeFromNormalized(1.5), 100.0);
+  });
+
   group('tool manager', () {
     test('parses the requested file from SHA2-256SUMS', () {
       const sums =

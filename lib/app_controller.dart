@@ -375,7 +375,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
 
     _bindStreams();
     try {
-      await player.setVolume(volume);
+      await player.setVolume(playerVolumeFromNormalized(volume));
       await player.setRate(speed);
     } catch (_) {
       // Re-applied when a media item is opened.
@@ -699,6 +699,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     required String title,
     required String webpageUrl,
   }) async {
+    setSection(AppSection.player);
     _setNotice('正在解析在线播放地址…');
     final direct = await YtDlpService.directUrl(webpageUrl);
     _playQueue = null;
@@ -956,7 +957,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
       final target = _volumeBeforeMute > 0.001 ? _volumeBeforeMute : 1.0;
       volumeMuted = false;
       volume = target;
-      await player.setVolume(volume);
+      await player.setVolume(playerVolumeFromNormalized(volume));
       unawaited(_saveSettings());
       _notify();
       _setNotice('已恢复音量：${(volume * 100).round()}%');
@@ -977,7 +978,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     } else {
       volumeMuted = true;
     }
-    await player.setVolume(volume);
+    await player.setVolume(playerVolumeFromNormalized(volume));
     unawaited(_saveSettings());
     _notify();
   }
@@ -2899,6 +2900,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     clipboardUrl = null;
     _dismissedClipboardUrl = url;
     _clipboardHideTimer?.cancel();
+    setSection(AppSection.player);
     _notify();
     await openQuickUrl(url);
   }
@@ -2909,6 +2911,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
       _setNotice('请粘贴一个 http/https 视频链接');
       return;
     }
+    setSection(AppSection.player);
     _setNotice('正在解析链接…');
     try {
       final info = await YtDlpService.resolve(url);

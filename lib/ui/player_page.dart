@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import '../app_controller.dart';
+import '../models/media_item.dart';
 import '../models/subtitle_cue.dart';
 import '../theme.dart';
 import 'bookmarks_dialog.dart';
@@ -28,44 +29,134 @@ class PlayerPage extends StatefulWidget {
 }
 
 class _PlayerPageState extends State<PlayerPage> {
+  bool _sidePanelOpen = true;
+
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
     if (widget.minimal) {
       return SizedBox.expand(child: _Stage(controller: c, minimal: true));
     }
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final stageHeight = (constraints.maxHeight * 0.64).clamp(300.0, 480.0);
-        return Column(
-          children: [
-            SizedBox(
-              height: stageHeight,
-              child: _Stage(controller: c, minimal: false),
+    // Tencent-style player layout: full video stage on the left and an optional
+    // "选集" side panel (series episodes / playlist) on the right. Subtitles
+    // render directly over the stage; info & subtitle settings are on demand.
+    final showPanel = c.current != null && _sidePanelOpen;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: _Stage(
+            controller: c,
+            minimal: false,
+            sidePanelOpen: showPanel,
+            onToggleSidePanel: () {
+              setState(() => _sidePanelOpen = !_sidePanelOpen);
+            },
+          ),
+        ),
+        if (showPanel) ...[
+          const SizedBox(width: 12),
+          SizedBox(
+            width: 320,
+            child: _PlayerSidePanel(
+              controller: c,
+              onClose: () => setState(() => _sidePanelOpen = false),
             ),
-            const SizedBox(height: 14),
-            Expanded(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(flex: 13, child: _SubtitleCard(controller: c)),
-                  const SizedBox(width: 14),
-                  Expanded(flex: 10, child: _FileCard(controller: c)),
-                ],
-              ),
-            ),
-          ],
-        );
-      },
+          ),
+        ],
+      ],
     );
   }
 }
 
+/// On-demand subtitle panel: track list, import/replace, visibility toggle and
+/// a shortcut to the subtitle style/delay controls. Subtitles themselves stay
+/// on the video stage; nothing about the cue list is permanently shown there.
+Future<void> showSubtitleDialog(
+  BuildContext context,
+  LumareelController controller,
+) async {
+  if (controller.current == null) return;
+  await showDialog<void>(
+    context: context,
+    builder: (dialogContext) => Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.all(28),
+      child: SizedBox(
+        width: 760,
+        height: 600,
+        child: ListenableBuilder(
+          listenable: Listenable.merge([controller, controller.playheadTick]),
+          builder: (_, _) => _SubtitleCard(
+            controller: controller,
+            onClose: () => Navigator.of(dialogContext).pop(),
+            onSettings: () async {
+              Navigator.of(dialogContext).pop();
+              await Future<void>.delayed(const Duration(milliseconds: 180));
+              if (context.mounted) {
+                await showPlayerToolsDialog(context, controller);
+              }
+            },
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Compact video information dialog (replaces the permanently visible
+/// "current file" card that used to sit under the player).
+Future<void> showVideoInfoDialog(
+  BuildContext context,
+  LumareelController controller,
+) async {
+  if (controller.current == null) return;
+  await showDialog<void>(
+    context: context,
+    builder: (dialogContext) => Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.all(28),
+      child: SizedBox(
+        width: 560,
+        height: 510,
+        child: ListenableBuilder(
+          listenable: Listenable.merge([controller, controller.playheadTick]),
+          builder: (_, _) => _FileCard(
+            controller: controller,
+            dialogMode: true,
+            onClose: () => Navigator.of(dialogContext).pop(),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Opens the current series drawer when the playing item belongs to a series,
+/// otherwise opens the full series directory (so the button is always useful).
+Future<void> showSeriesForCurrent(
+  BuildContext context,
+  LumareelController controller,
+) async {
+  if (controller.currentSeries != null) {
+    await showSeriesDrawer(context, controller);
+  } else {
+    await showSeriesDirectory(context, controller);
+  }
+}
+
 class _Stage extends StatelessWidget {
-  const _Stage({required this.controller, required this.minimal});
+  const _Stage({
+    required this.controller,
+    required this.minimal,
+    this.sidePanelOpen = false,
+    this.onToggleSidePanel,
+  });
 
   final LumareelController controller;
   final bool minimal;
+  final bool sidePanelOpen;
+  final VoidCallback? onToggleSidePanel;
 
   @override
   Widget build(BuildContext context) {
@@ -263,7 +354,11 @@ class _Stage extends StatelessWidget {
               left: 0,
               right: 0,
               bottom: 0,
-              child: _PlayerControls(controller: c),
+                child: _PlayerControls(
+                  controller: c,
+                  sidePanelOpen: sidePanelOpen,
+                  onToggleSidePanel: onToggleSidePanel,
+                ),
             ),
         ],
       ),
@@ -634,9 +729,15 @@ class _MessageBanner extends StatelessWidget {
 }
 
 class _PlayerControls extends StatefulWidget {
-  const _PlayerControls({required this.controller});
+  const _PlayerControls({
+    required this.controller,
+    this.sidePanelOpen = false,
+    this.onToggleSidePanel,
+  });
 
   final LumareelController controller;
+  final bool sidePanelOpen;
+  final VoidCallback? onToggleSidePanel;
 
   @override
   State<_PlayerControls> createState() => _PlayerControlsState();
@@ -761,20 +862,29 @@ class _PlayerControlsState extends State<_PlayerControls> {
                 ),
               ),
               const Spacer(),
-              _TextControl(
+              MiniIconButton(
                 icon: Icons.tune_rounded,
-                label: '工具',
-                tooltip: '截图 / 片头片尾 / A-B 循环',
+                tooltip: '播放工具（录制 / 片头片尾 / 书签 / 睡眠 / 音轨）',
+                color: const Color(0xCCFFFFFF),
                 onTap: () => showPlayerToolsDialog(context, c),
               ),
               const SizedBox(width: 2),
-              if (c.currentSeries != null) ...[
+              MiniIconButton(
+                icon: Icons.closed_caption_rounded,
+                tooltip: '字幕轨道 / 导入 / 样式设置',
+                color: (c.subtitlesEnabled && c.hasSubtitles)
+                    ? LColors.accent
+                    : const Color(0xCCFFFFFF),
+                onTap: () => showSubtitleDialog(context, c),
+              ),
+              const SizedBox(width: 2),
+              if (widget.onToggleSidePanel != null) ...[
                 _TextControl(
-                  icon: Icons.video_library_outlined,
-                  label:
-                      '剧集 ${c.currentEpisodeIndex + 1}/${c.currentSeries!.episodeCount}',
-                  tooltip: '打开当前剧集列表',
-                  onTap: () => showSeriesDrawer(context, c),
+                  icon: Icons.playlist_play_rounded,
+                  label: '选集',
+                  active: widget.sidePanelOpen,
+                  tooltip: widget.sidePanelOpen ? '收起选集侧栏' : '打开选集侧栏',
+                  onTap: widget.onToggleSidePanel!,
                 ),
                 const SizedBox(width: 2),
               ],
@@ -791,16 +901,6 @@ class _PlayerControlsState extends State<_PlayerControls> {
                 ),
                 const SizedBox(width: 4),
               ],
-              _TextControl(
-                icon: Icons.closed_caption_rounded,
-                label: c.subtitlesEnabled
-                    ? (c.hasSubtitles ? '双语' : '字幕')
-                    : '字幕关',
-                active: c.subtitlesEnabled,
-                tooltip: '显示 / 隐藏字幕',
-                onTap: c.toggleSubtitles,
-              ),
-              const SizedBox(width: 2),
               _TextControl(
                 label: '${c.speed}x',
                 tooltip: '播放速度',
@@ -945,9 +1045,15 @@ class _TextControl extends StatelessWidget {
 }
 
 class _SubtitleCard extends StatefulWidget {
-  const _SubtitleCard({required this.controller});
+  const _SubtitleCard({
+    required this.controller,
+    this.onSettings,
+    this.onClose,
+  });
 
   final LumareelController controller;
+  final VoidCallback? onSettings;
+  final VoidCallback? onClose;
 
   @override
   State<_SubtitleCard> createState() => _SubtitleCardState();
@@ -1034,6 +1140,18 @@ class _SubtitleCardState extends State<_SubtitleCard> {
                 tooltip: '导入 / 替换 SRT 字幕',
                 onTap: c.hasMedia ? c.importSubtitle : null,
               ),
+              if (widget.onSettings != null)
+                MiniIconButton(
+                  icon: Icons.tune_rounded,
+                  tooltip: '字幕样式与延迟',
+                  onTap: widget.onSettings,
+                ),
+              if (widget.onClose != null)
+                MiniIconButton(
+                  icon: Icons.close_rounded,
+                  tooltip: '关闭',
+                  onTap: widget.onClose,
+                ),
             ],
           ),
           const SizedBox(height: 8),
@@ -1193,9 +1311,15 @@ class _EmptyHint extends StatelessWidget {
 }
 
 class _FileCard extends StatelessWidget {
-  const _FileCard({required this.controller});
+  const _FileCard({
+    required this.controller,
+    this.dialogMode = false,
+    this.onClose,
+  });
 
   final LumareelController controller;
+  final bool dialogMode;
+  final VoidCallback? onClose;
 
   @override
   Widget build(BuildContext context) {
@@ -1215,13 +1339,13 @@ class _FileCard extends StatelessWidget {
           Row(
             children: [
               const Icon(
-                Icons.insert_drive_file_outlined,
+                Icons.info_outline_rounded,
                 size: 16,
                 color: LColors.muted,
               ),
               const SizedBox(width: 7),
-              const Text(
-                '当前文件',
+              Text(
+                dialogMode ? '视频信息' : '当前文件',
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
               ),
               const Spacer(),
@@ -1231,13 +1355,22 @@ class _FileCard extends StatelessWidget {
                   tooltip: '加入视频列表',
                   onTap: () => showAddToListDialog(context, c, media),
                 ),
-              LButton(
-                label: media == null ? '打开' : '换一个',
-                icon: Icons.folder_open_rounded,
-                kind: LButtonKind.quiet,
-                height: 28,
-                onTap: c.openFilePicker,
-              ),
+              if (!dialogMode)
+                LButton(
+                  label: media == null ? '打开' : '换一个',
+                  icon: Icons.folder_open_rounded,
+                  kind: LButtonKind.quiet,
+                  height: 28,
+                  onTap: c.openFilePicker,
+                ),
+              if (onClose != null)
+                MiniIconButton(
+                  icon: Icons.close_rounded,
+                  tooltip: '关闭',
+                  onTap: onClose,
+                  size: 28,
+                  iconSize: 16,
+                ),
             ],
           ),
           const SizedBox(height: 8),
@@ -1300,6 +1433,11 @@ class _FileCard extends StatelessWidget {
                     label: '视频列表',
                     value: listNames.isEmpty ? '未加入' : listNames,
                   ),
+                  if (dialogMode)
+                    _MetaRow(
+                      label: '路径',
+                      value: media.isRemote ? media.path : media.path,
+                    ),
                 ],
               ),
             ),
@@ -1417,13 +1555,17 @@ Future<void> _showStageContextMenu(
         hint: 'M',
       ),
       item('bookmarks', Icons.bookmarks_outlined, '书签面板', hint: 'K'),
+      item('subtitle', Icons.closed_caption_rounded, '字幕轨道与样式'),
       item('loop_a', Icons.first_page_rounded, '设 A 点'),
       item('loop_b', Icons.last_page_rounded, '设 B 点'),
       if (c.loopAms != null)
         item('loop_clear', Icons.loop_rounded, '清除 A-B 循环'),
       item('tools', Icons.tune_rounded, '播放工具（片头片尾 / 字幕 / 睡眠）', hint: 'T'),
+      item('info', Icons.info_outline_rounded, '视频信息'),
       if (c.currentSeries != null)
-        item('series', Icons.video_library_outlined, '剧集列表', hint: 'L'),
+        item('series', Icons.video_library_outlined, '当前剧集列表', hint: 'L'),
+      item('series_directory', Icons.video_library_outlined, '剧集目录'),
+      item('open_local', Icons.folder_open_rounded, '打开本地视频', hint: 'Ctrl+O'),
       const PopupMenuDivider(height: 8, color: LColors.line),
       item(
         'minimal',
@@ -1461,6 +1603,14 @@ Future<void> _showStageContextMenu(
       if (context.mounted) await showPlayerToolsDialog(context, c);
     case 'series':
       if (context.mounted) await showSeriesDrawer(context, c);
+    case 'series_directory':
+      if (context.mounted) await showSeriesDirectory(context, c);
+    case 'subtitle':
+      if (context.mounted) await showSubtitleDialog(context, c);
+    case 'info':
+      if (context.mounted) await showVideoInfoDialog(context, c);
+    case 'open_local':
+      await c.openFilePicker();
     case 'minimal':
       await c.setMinimalMode(!minimal);
     case 'mini':
@@ -1580,6 +1730,265 @@ class _LoopChip extends StatelessWidget {
               fontWeight: active ? FontWeight.w600 : FontWeight.w500,
               color: active ? LColors.accent : LColors.muted,
               fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Tencent-style right side panel for the player: title + info button on top,
+/// then the episode list (for series) or current playlist / library list.
+class _PlayerSidePanel extends StatelessWidget {
+  const _PlayerSidePanel({required this.controller, required this.onClose});
+
+  final LumareelController controller;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final media = c.current;
+    if (media == null) return const SizedBox.shrink();
+    final series = c.currentSeries;
+    var listTitle = '媒体库';
+    var playlistItems = <MediaItem>[];
+    if (series == null) {
+      for (final list in c.videoLists) {
+        if (list.paths.contains(media.path)) {
+          listTitle = list.title;
+          final paths = list.paths.toSet();
+          playlistItems = c.libraryItems
+              .where((item) => paths.contains(item.path))
+              .toList();
+          break;
+        }
+      }
+      if (playlistItems.isEmpty) {
+        playlistItems = List<MediaItem>.of(c.libraryItems);
+      }
+    }
+    final items = series?.episodes ?? playlistItems;
+    return Container(
+      decoration: BoxDecoration(
+        color: LColors.panel,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: LColors.line),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 13, 8, 8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        series != null
+                            ? '剧集 · 第 ${c.currentEpisodeIndex + 1}/${series.episodeCount} 集'
+                            : '正在播放',
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1.3,
+                          color: LColors.accent,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        series?.title ?? media.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w700,
+                          height: 1.25,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                MiniIconButton(
+                  icon: Icons.info_outline_rounded,
+                  tooltip: '视频信息',
+                  size: 30,
+                  iconSize: 17,
+                  color: const Color(0xCCFFFFFF),
+                  onTap: () => showVideoInfoDialog(context, c),
+                ),
+                MiniIconButton(
+                  icon: Icons.close_rounded,
+                  tooltip: '收起侧栏',
+                  size: 30,
+                  iconSize: 17,
+                  color: const Color(0xCCFFFFFF),
+                  onTap: onClose,
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 10, 7),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    series != null
+                        ? '选集 · 共 ${series.episodeCount} 集'
+                        : '播放列表 · $listTitle',
+                    style: const TextStyle(fontSize: 12, color: LColors.muted),
+                  ),
+                ),
+                LButton(
+                  label: series != null ? '全部剧集' : '剧集目录',
+                  icon: Icons.video_library_outlined,
+                  height: 28,
+                  kind: LButtonKind.quiet,
+                  onTap: () => showSeriesDirectory(context, c),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1, color: LColors.line),
+          Expanded(
+            child: items.isEmpty
+                ? const Center(
+                    child: Text(
+                      '暂无视频',
+                      style: TextStyle(fontSize: 12.5, color: LColors.muted),
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
+                    itemCount: items.length,
+                    itemBuilder: (context, index) {
+                      final item = items[index];
+                      final isCurrent = item.path == media.path;
+                      final number = series != null
+                          ? (item.episodeNumber ?? index + 1)
+                          : index + 1;
+                      return _SidePanelItem(
+                        number: number,
+                        item: item,
+                        isCurrent: isCurrent,
+                        onTap: () {
+                          if (series != null) {
+                            unawaited(c.playSeriesEpisode(item));
+                          } else {
+                            unawaited(c.openPath(item.path));
+                          }
+                        },
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SidePanelItem extends StatelessWidget {
+  const _SidePanelItem({
+    required this.number,
+    required this.item,
+    required this.isCurrent,
+    required this.onTap,
+  });
+
+  final int number;
+  final MediaItem item;
+  final bool isCurrent;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final watched = item.lastPositionMs > 1000 && !isCurrent;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 3),
+      child: Material(
+        color: isCurrent ? LColors.accent.withValues(alpha: 0.10) : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          mouseCursor: SystemMouseCursors.click,
+          onTap: onTap,
+          hoverColor: const Color(0x0FFFFFFF),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: isCurrent
+                    ? LColors.accent.withValues(alpha: 0.22)
+                    : Colors.transparent,
+              ),
+            ),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 28,
+                  child: Text(
+                    '$number'.padLeft(2, '0'),
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: isCurrent ? LColors.accent : LColors.muted2,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: isCurrent
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                          color: isCurrent ? LColors.text : const Color(0xFFE3E5DE),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        item.durationMs > 0
+                            ? _clockLabel(item.durationMs)
+                            : '时长读取中',
+                        style: const TextStyle(fontSize: 10.5, color: LColors.muted2),
+                      ),
+                    ],
+                  ),
+                ),
+                if (isCurrent)
+                  const Padding(
+                    padding: EdgeInsets.only(left: 5),
+                    child: Icon(
+                      Icons.graphic_eq_rounded,
+                      size: 15,
+                      color: LColors.accent,
+                    ),
+                  )
+                else if (watched)
+                  const Padding(
+                    padding: EdgeInsets.only(left: 5),
+                    child: Icon(
+                      Icons.check_circle_outline_rounded,
+                      size: 15,
+                      color: LColors.mint,
+                    ),
+                  ),
+              ],
             ),
           ),
         ),

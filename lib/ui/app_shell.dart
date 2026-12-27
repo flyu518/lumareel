@@ -139,6 +139,12 @@ class AppShell extends StatelessWidget {
                   showBookmarksDialog(context, controller),
               const SingleActivator(LogicalKeyboardKey.keyP): () =>
                   controller.setMiniMode(true),
+              const SingleActivator(LogicalKeyboardKey.keyL): () =>
+                  showSeriesForCurrent(context, controller),
+              const SingleActivator(LogicalKeyboardKey.keyO, control: true):
+                  () => controller.openFilePicker(),
+              const SingleActivator(LogicalKeyboardKey.keyO, meta: true): () =>
+                  controller.openFilePicker(),
             },
             child: Focus(
               autofocus: true,
@@ -220,6 +226,10 @@ class AppShell extends StatelessWidget {
               shift: true,
             ): () =>
                 showQuickOpenDialog(context, controller),
+            const SingleActivator(LogicalKeyboardKey.keyO, control: true): () =>
+                controller.openFilePicker(),
+            const SingleActivator(LogicalKeyboardKey.keyO, meta: true): () =>
+                controller.openFilePicker(),
             if (controller.section == AppSection.player &&
                 controller.current != null) ...{
               const SingleActivator(LogicalKeyboardKey.keyR): () =>
@@ -247,7 +257,7 @@ class AppShell extends StatelessWidget {
               const SingleActivator(LogicalKeyboardKey.keyB): () =>
                   controller.setMinimalMode(true),
               const SingleActivator(LogicalKeyboardKey.keyL): () =>
-                  showSeriesDrawer(context, controller),
+                  showSeriesForCurrent(context, controller),
             },
           },
           child: Focus(
@@ -281,18 +291,23 @@ class AppShell extends StatelessWidget {
                                     color: LColors.bg,
                                     child: Column(
                                       children: [
-                                        ValueListenableBuilder<int>(
-                                          valueListenable:
-                                              controller.playheadTick,
-                                          builder: (_, _, _) => _PageHeader(
-                                            controller: controller,
+                                        if (controller.section !=
+                                            AppSection.player)
+                                          ValueListenableBuilder<int>(
+                                            valueListenable:
+                                                controller.playheadTick,
+                                            builder: (_, _, _) => _PageHeader(
+                                              controller: controller,
+                                            ),
                                           ),
-                                        ),
                                         Expanded(
                                           child: Padding(
-                                            padding: const EdgeInsets.fromLTRB(
+                                            padding: EdgeInsets.fromLTRB(
                                               24,
-                                              0,
+                                              controller.section ==
+                                                      AppSection.player
+                                                  ? 14
+                                                  : 0,
                                               24,
                                               18,
                                             ),
@@ -926,10 +941,6 @@ class _Sidebar extends StatelessWidget {
             builder: (_, _, _) => _NowPlayingCard(controller: c),
           ),
           const Spacer(),
-          _LocalCard(controller: c),
-          const SizedBox(height: 10),
-          _StorageSummary(controller: c),
-          const SizedBox(height: 8),
           const Divider(height: 1, color: LColors.line),
           const SizedBox(height: 7),
           _NavItem(
@@ -1128,93 +1139,6 @@ class _NowPlayingCard extends StatelessWidget {
   }
 }
 
-class _LocalCard extends StatelessWidget {
-  const _LocalCard({required this.controller});
-
-  final LumareelController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(11),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: LColors.line),
-        color: const Color(0xFF121417),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0x0AFFFFFF), Color(0x00FFFFFF)],
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.shield_outlined, size: 14, color: LColors.muted),
-              const SizedBox(width: 5),
-              const Text(
-                '本地优先',
-                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-              ),
-              const Spacer(),
-              const LTag(label: '默认开启', color: LColors.muted),
-            ],
-          ),
-          const SizedBox(height: 7),
-          const Text(
-            '媒体、进度与字幕默认留在这台电脑。\n云端功能由你主动选择后才启用。',
-            style: TextStyle(fontSize: 11, color: LColors.muted, height: 1.55),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StorageSummary extends StatelessWidget {
-  const _StorageSummary({required this.controller});
-
-  final LumareelController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final count = controller.libraryItems.length;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              const Text(
-                '本地媒体库',
-                style: TextStyle(fontSize: 11, color: LColors.muted),
-              ),
-              const Spacer(),
-              Text(
-                count == 0 ? '暂无作品' : '$count 部作品',
-                style: const TextStyle(fontSize: 11, color: LColors.muted),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(99),
-            child: LinearProgressIndicator(
-              value: count == 0 ? 0.015 : (count / 20).clamp(0.05, 1.0),
-              minHeight: 4,
-              backgroundColor: const Color(0x19FFFFFF),
-              valueColor: const AlwaysStoppedAnimation<Color>(LColors.accent),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _SectionMeta {
   const _SectionMeta({
     required this.eyebrow,
@@ -1260,16 +1184,6 @@ class _PageHeader extends StatelessWidget {
           eyebrow: '正在播放',
           title: '正在播放',
           description: desc,
-          secondary: _HeaderAction(
-            label: '导入字幕',
-            icon: Icons.file_upload_outlined,
-            onTap: c.hasMedia ? c.importSubtitle : null,
-          ),
-          primary: _HeaderAction(
-            label: '打开本地视频',
-            icon: Icons.folder_open_rounded,
-            onTap: c.openFilePicker,
-          ),
         );
       case AppSection.library:
         return _SectionMeta(

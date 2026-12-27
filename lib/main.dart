@@ -170,6 +170,9 @@ Future<void> main(List<String> args) async {
   if (args.contains('--tools-smoke')) {
     unawaited(_runToolsSmoke(controller));
   }
+  if (args.contains('--volume-smoke')) {
+    unawaited(_runVolumeSmoke(controller));
+  }
 
   // macOS Finder / `open -a Lumareel <file>` integration. The native
   // AppDelegate queues files until Dart asks for them, then forwards later
@@ -469,6 +472,40 @@ Future<void> _runCloudSmoke(LumareelController controller) async {
       .join('\n');
   try {
     await File('${Directory.systemTemp.path}/lumareel_cloud_smoke.txt')
+        .writeAsString('$lines\n');
+  } catch (_) {}
+  await controller.quitFromTray();
+}
+
+Future<void> _runVolumeSmoke(LumareelController controller) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  try {
+    final original = controller.volume;
+    await controller.setVolume(0.8);
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    result['normalizedVolume'] = controller.volume;
+    result['playerVolumeAfterSet'] = controller.player.state.volume;
+    await controller.toggleMute();
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    result['mutedFlag'] = controller.volumeMuted;
+    result['normalizedVolumeWhenMuted'] = controller.volume;
+    result['playerVolumeWhenMuted'] = controller.player.state.volume;
+    await controller.toggleMute();
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    result['normalizedVolumeAfterRestore'] = controller.volume;
+    result['playerVolumeAfterRestore'] = controller.player.state.volume;
+    await controller.setVolume(original);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    result['playerVolumeRestoredOriginal'] = controller.player.state.volume;
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  final lines = result.entries
+      .map((entry) => '${entry.key}=${entry.value}')
+      .join('\n');
+  try {
+    await File('${Directory.systemTemp.path}/lumareel_volume_smoke.txt')
         .writeAsString('$lines\n');
   } catch (_) {}
   await controller.quitFromTray();

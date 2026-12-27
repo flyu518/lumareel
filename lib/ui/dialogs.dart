@@ -311,6 +311,7 @@ Future<void> showAddToListDialog(BuildContext context, LumareelController contro
 Future<void> showSeriesDrawer(BuildContext context, LumareelController controller) async {
   final initialSeries = controller.currentSeries;
   if (initialSeries == null) return;
+  final hostContext = context;
 
   await showGeneralDialog<void>(
     context: context,
@@ -358,6 +359,19 @@ Future<void> showSeriesDrawer(BuildContext context, LumareelController controlle
                               ],
                             ),
                           ),
+                          MiniIconButton(
+                            icon: Icons.video_library_outlined,
+                            tooltip: '全部剧集目录',
+                            size: 30,
+                            iconSize: 17,
+                            onTap: () {
+                              Navigator.of(dialogContext).pop();
+                              Future<void>.delayed(const Duration(milliseconds: 180), () {
+                                if (hostContext.mounted) showSeriesDirectory(hostContext, controller);
+                              });
+                            },
+                          ),
+                          const SizedBox(width: 4),
                           MiniIconButton(icon: Icons.close_rounded, tooltip: '关闭', onTap: () => Navigator.of(dialogContext).pop(), size: 30, iconSize: 18),
                         ],
                       ),
@@ -472,6 +486,265 @@ Future<void> showSeriesDrawer(BuildContext context, LumareelController controlle
       return SlideTransition(position: offset, child: FadeTransition(opacity: animation, child: child));
     },
   );
+}
+
+/// Full series directory for the player page: every detected series and its
+/// episodes in one on-demand drawer. When no series exist it shows naming tips
+/// instead of making the "剧集目录" button silently do nothing.
+Future<void> showSeriesDirectory(BuildContext context, LumareelController controller) async {
+  await showGeneralDialog<void>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: '关闭剧集目录',
+    barrierColor: const Color(0x99000000),
+    transitionDuration: const Duration(milliseconds: 220),
+    pageBuilder: (dialogContext, _, __) {
+      return Align(
+        alignment: Alignment.centerRight,
+        child: Material(
+          color: LColors.panel,
+          child: SizedBox(
+            width: 440,
+            height: double.infinity,
+            child: ListenableBuilder(
+              listenable: controller,
+              builder: (context, _) => _SeriesDirectoryPanel(
+                controller: controller,
+                onClose: () => Navigator.of(dialogContext).pop(),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+    transitionBuilder: (context, animation, secondaryAnimation, child) {
+      final offset = Tween<Offset>(begin: const Offset(1, 0), end: Offset.zero).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic));
+      return SlideTransition(position: offset, child: FadeTransition(opacity: animation, child: child));
+    },
+  );
+}
+
+class _SeriesDirectoryPanel extends StatelessWidget {
+  const _SeriesDirectoryPanel({required this.controller, required this.onClose});
+
+  final LumareelController controller;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final seriesList = c.allSeries;
+    return Container(
+      decoration: const BoxDecoration(border: Border(left: BorderSide(color: LColors.line))),
+      padding: const EdgeInsets.fromLTRB(18, 18, 16, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('剧集目录', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1.4, color: LColors.accent)),
+                    const SizedBox(height: 5),
+                    const Text('全部剧集', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: -0.3)),
+                    const SizedBox(height: 4),
+                    Text(
+                      seriesList.isEmpty ? '还没有识别到剧集' : '共 ${seriesList.length} 部剧集 · 点击任意一集即可播放',
+                      style: const TextStyle(fontSize: 12, color: LColors.muted),
+                    ),
+                  ],
+                ),
+              ),
+              MiniIconButton(icon: Icons.close_rounded, tooltip: '关闭', onTap: onClose, size: 30, iconSize: 18),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (seriesList.isEmpty)
+            Expanded(
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        color: LColors.panelSoft,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: LColors.line),
+                      ),
+                      child: const Icon(Icons.video_library_outlined, size: 24, color: LColors.muted),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text('还没有剧集', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 6),
+                    const Text(
+                      '把同一部剧的文件命名为\n“剧名 S01E01.mp4 / 剧名 第1集.mp4 / 剧名 EP01.mp4”\n打开后会自动归入剧集目录。',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12, color: LColors.muted, height: 1.6),
+                    ),
+                    const SizedBox(height: 12),
+                    LButton(
+                      label: '去视频列表页面',
+                      icon: Icons.format_list_bulleted_rounded,
+                      height: 32,
+                      onTap: () {
+                        onClose();
+                        c.setSection(AppSection.lists);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            Expanded(
+              child: ListView.separated(
+                padding: const EdgeInsets.only(bottom: 8),
+                itemCount: seriesList.length,
+                separatorBuilder: (_, __) => const Divider(height: 22, color: LColors.line),
+                itemBuilder: (context, index) {
+                  final series = seriesList[index];
+                  final isCurrentSeries = c.currentSeries?.id == series.id;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: LColors.panelSoft,
+                              borderRadius: BorderRadius.circular(9),
+                              border: Border.all(color: isCurrentSeries ? LColors.accent.withValues(alpha: 0.45) : LColors.line),
+                            ),
+                            child: Icon(
+                              Icons.video_library_outlined,
+                              size: 17,
+                              color: isCurrentSeries ? LColors.accent : LColors.muted,
+                            ),
+                          ),
+                          const SizedBox(width: 9),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(series.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '共 ${series.episodeCount} 集 · 已看 ${series.watchedCount} 集${isCurrentSeries ? ' · 正在播放' : ''}',
+                                  style: TextStyle(fontSize: 11.5, color: isCurrentSeries ? LColors.accent : LColors.muted2),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 5),
+                      for (var i = 0; i < series.episodes.length; i++)
+                        _SeriesDirectoryEpisode(
+                          episode: series.episodes[i],
+                          index: i,
+                          isCurrent: series.episodes[i].path == c.current?.path,
+                          onTap: () async {
+                            await c.playSeriesEpisode(series.episodes[i]);
+                            onClose();
+                          },
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SeriesDirectoryEpisode extends StatelessWidget {
+  const _SeriesDirectoryEpisode({
+    required this.episode,
+    required this.index,
+    required this.isCurrent,
+    required this.onTap,
+  });
+
+  final MediaItem episode;
+  final int index;
+  final bool isCurrent;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final watched = episode.lastPositionMs > 1000 && !isCurrent;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Material(
+        color: isCurrent ? LColors.accent.withValues(alpha: 0.08) : Colors.transparent,
+        borderRadius: BorderRadius.circular(9),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          mouseCursor: SystemMouseCursors.click,
+          onTap: onTap,
+          hoverColor: const Color(0x0FFFFFFF),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(color: isCurrent ? LColors.accent.withValues(alpha: 0.18) : Colors.transparent),
+            ),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 30,
+                  child: Text(
+                    '${(episode.episodeNumber ?? index + 1).toString().padLeft(2, '0')}',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: isCurrent ? LColors.accent : LColors.muted2,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        episode.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: isCurrent ? FontWeight.w600 : FontWeight.w500,
+                          color: isCurrent ? LColors.text : const Color(0xFFE3E5DE),
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        episode.durationMs > 0 ? _clock(episode.durationMs) : '时长读取中',
+                        style: const TextStyle(fontSize: 10.5, color: LColors.muted2),
+                      ),
+                    ],
+                  ),
+                ),
+                if (isCurrent)
+                  const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.graphic_eq_rounded, size: 15, color: LColors.accent))
+                else if (watched)
+                  const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.check_circle_outline_rounded, size: 15, color: LColors.mint)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------

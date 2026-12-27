@@ -682,7 +682,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const SizedBox(height: 10),
                           const _InfoLine(
                             label: '版本',
-                            value: '0.24.0 · 拖动稳定性修复',
+                            value: '0.25.0 · 播放页重构与音量修复',
                           ),
                           const _InfoLine(
                             label: 'Flutter',

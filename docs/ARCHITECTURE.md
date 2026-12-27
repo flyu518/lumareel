@@ -87,6 +87,8 @@ packaging/               便携版说明模板
 - 悬停与光标：`LButton`、`LFilterChip`、`MiniIconButton`、所有 `InkWell` 均显式设置 `mouseCursor: SystemMouseCursors.click`（禁用态为 `basic`）；舞台与迷你舞台的点击层用 `MouseRegion` 显示手型；标题栏拖动区域保持默认箭头。`_LibraryCard` 为 StatefulWidget：`MouseRegion` 驱动 `AnimatedScale(1.022)`、`AnimatedContainer` 蓝色描边/阴影/提亮、封面上浮与居中播放浮层，悬停时才显示移除按钮；GridView 增加 4px 内边距容纳放大。
 - 音量静音：控制器新增 `volumeMuted` 与 `_volumeBeforeMute`；`toggleMute()` 静音时只把播放器音量设为 0，`volume` 与持久化值不变；再次点击把播放器恢复到 `_volumeBeforeMute`。`setVolume()`/滚轮会同步更新 `_volumeBeforeMute` 并解除静音；加载到旧版本保存的 0 时视为已静音。
 - 托盘图标缓存：`_initTray()` 每次启动都将 `assets/icon/tray_icon.png` 覆盖写入 `%APPDATA%\com.lumareel\lumareel\icons\tray_icon.png` 后再调用 `setIcon`，避免旧资源一直残留。
+- 播放页信息架构（0.25.0）：`PlayerPage` 使用 `Row` 布局：左侧占满的 `_Stage`，右侧 320px 的 `_PlayerSidePanel`（默认打开，可由底部「选集」按钮或侧栏关闭按钮切换）。侧栏顶部显示当前剧集/视频名称、信息按钮与收起按钮，下方是剧集选集（当前剧集）或当前视频列表/媒体库播放列表，并提供「全部剧集 / 剧集目录」入口；点击条目调用 `playSeriesEpisode()` / `openPath()`。`app_shell.dart` 在 `AppSection.player` 时隐藏 `_PageHeader`，侧栏移除 `_LocalCard`/`_StorageSummary`。原 `_SubtitleCard` 与 `_FileCard` 改由 `showSubtitleDialog()` / `showVideoInfoDialog()` 按需以弹窗展示（用 `Listenable.merge([controller, controller.playheadTick])` 刷新）；底部控制栏只保留播放/进度/音量/字幕弹窗/播放工具/选集/倍速/迷你/极简。`dialogs.dart` 的 `showSeriesDirectory()` 绘制全部剧集抽屉（无剧集时显示命名提示）；右键菜单与 `Ctrl/Cmd+O` 提供打开本地视频等入口。
+- 音量与在线跳转（0.25.0）：media_kit 的 `Player.setVolume` 使用 0–100 标度，`playerVolumeFromNormalized()` 将应用内 0–1 音量映射到 0–100，并在初始化、`setVolume()`、静音恢复时统一使用；`--volume-smoke` 验证播放器真实状态音量。`playClipboardSuggestion()`、`openQuickUrl()` 与 `playRemoteUrl()` 在解析前先 `setSection(AppSection.player)`，因此点击剪贴板建议或快捷键弹窗的「在线播放」后立即显示播放页解析提示。
 
 ## 2. 能力提供方（Provider）与可选组件包（Pack）
 
