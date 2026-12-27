@@ -8,6 +8,7 @@ import 'package:flutter/gestures.dart'
     show PointerEnterEvent, PointerExitEvent, PointerScrollEvent;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import '../app_controller.dart';
@@ -16,6 +17,7 @@ import '../models/media_item.dart';
 import '../models/subtitle_cue.dart';
 import '../services/download_utils.dart';
 import '../services/playback_buffer.dart';
+import '../services/series_grouping.dart';
 import '../services/web_playback_resolver.dart';
 import '../services/ytdlp_service.dart';
 import '../theme.dart';
@@ -151,7 +153,7 @@ Future<void> showVideoInfoDialog(
       insetPadding: const EdgeInsets.all(28),
       child: SizedBox(
         width: 560,
-        height: 510,
+        height: 600,
         child: ListenableBuilder(
           listenable: Listenable.merge([controller, controller.playheadTick]),
           builder: (_, _) => _FileCard(
@@ -199,6 +201,24 @@ class _Stage extends StatelessWidget {
     final media = c.current;
     final cue = c.activeCue;
     final watchDownload = c.currentDownloadTask;
+    final visibility = chromeVisible;
+    final readabilityGradient = IgnorePointer(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Colors.black.withValues(alpha: 0.34),
+              Colors.transparent,
+              Colors.transparent,
+              Colors.black.withValues(alpha: 0.80),
+            ],
+            stops: const [0, 0.22, 0.55, 1],
+          ),
+        ),
+      ),
+    );
 
     return Container(
       decoration: BoxDecoration(
@@ -249,24 +269,26 @@ class _Stage extends StatelessWidget {
           else
             const LumareelPoster(variant: 0),
 
-          // readability gradients
-          IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.black.withValues(alpha: 0.34),
-                    Colors.transparent,
-                    Colors.transparent,
-                    Colors.black.withValues(alpha: 0.80),
-                  ],
-                  stops: const [0, 0.22, 0.55, 1],
+          // Readability gradients: present while the controls / progress bar
+          // are visible. In minimal/fullscreen mode the chrome auto-hides, so
+          // the gradient fades out with it instead of leaving the picture
+          // permanently dark at the top and bottom.
+          if (visibility == null)
+            readabilityGradient
+          else
+            ValueListenableBuilder<bool>(
+              valueListenable: visibility,
+              child: readabilityGradient,
+              builder: (context, shown, child) => IgnorePointer(
+                ignoring: !shown,
+                child: AnimatedOpacity(
+                  opacity: shown ? 1 : 0,
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOut,
+                  child: child,
                 ),
               ),
             ),
-          ),
 
           // top status chips
           if (!minimal)
@@ -329,6 +351,14 @@ class _Stage extends StatelessWidget {
               ),
             ),
 
+          if (media != null && (c.playbackEnded || c.sleepPaused))
+            Positioned(
+              top: 66,
+              left: 0,
+              right: 0,
+              child: Center(child: _PlaybackNoticeChip(controller: c)),
+            ),
+
           if (media == null) _EmptyStage(controller: c),
 
           if (media != null && cue != null)
@@ -388,6 +418,13 @@ class _Stage extends StatelessWidget {
                   color: LColors.accent,
                   message: c.notice!,
                   compact: true,
+                  actionLabel: c.noticeFileActionLabel,
+                  onAction: c.noticeFilePath == null
+                      ? null
+                      : () => unawaited(c.openNoticeFile()),
+                  onReveal: c.noticeFilePath == null
+                      ? null
+                      : () => unawaited(c.revealNoticeFile()),
                 ),
               ),
             ),
@@ -824,6 +861,9 @@ class _MessageBanner extends StatelessWidget {
     required this.message,
     this.onClose,
     this.compact = false,
+    this.actionLabel,
+    this.onAction,
+    this.onReveal,
   });
 
   final IconData icon;
@@ -831,6 +871,9 @@ class _MessageBanner extends StatelessWidget {
   final String message;
   final VoidCallback? onClose;
   final bool compact;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+  final VoidCallback? onReveal;
 
   @override
   Widget build(BuildContext context) {
@@ -858,11 +901,32 @@ class _MessageBanner extends StatelessWidget {
           const SizedBox(width: 7),
           if (compact)
             Flexible(
-              child: Text(
-                message,
-                style: const TextStyle(fontSize: 12, color: LColors.text),
-                overflow: TextOverflow.ellipsis,
-              ),
+              child: onAction == null
+                  ? Text(
+                      message,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: LColors.text,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    )
+                  : Tooltip(
+                      message: '点击${actionLabel ?? '打开'}',
+                      child: InkWell(
+                        mouseCursor: SystemMouseCursors.click,
+                        onTap: onAction,
+                        child: Text(
+                          message,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: LColors.text,
+                            decoration: TextDecoration.underline,
+                            decorationColor: Color(0x66FFFFFF),
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
             )
           else
             Expanded(
@@ -875,6 +939,26 @@ class _MessageBanner extends StatelessWidget {
                 ),
               ),
             ),
+          if (onAction != null) ...[
+            const SizedBox(width: 8),
+            LButton(
+              label: actionLabel ?? '打开',
+              height: 26,
+              kind: LButtonKind.quiet,
+              tooltip: message,
+              onTap: onAction,
+            ),
+          ],
+          if (onReveal != null) ...[
+            const SizedBox(width: 2),
+            MiniIconButton(
+              icon: Icons.folder_open_rounded,
+              tooltip: '在文件夹中显示',
+              onTap: onReveal,
+              size: 24,
+              iconSize: 14,
+            ),
+          ],
           if (onClose != null) ...[
             const SizedBox(width: 6),
             MiniIconButton(
@@ -1282,6 +1366,16 @@ class _FileCard extends StatelessWidget {
               .where((list) => list.paths.contains(media.path))
               .map((list) => list.title)
               .join('、');
+    var sourceLabel = '来源地址';
+    var sourceAddress = '';
+    if (media != null) {
+      if (media.isRemote) {
+        sourceLabel = '远程地址';
+        sourceAddress = (c.currentRemoteSourceUrl ?? media.path).trim();
+      } else {
+        sourceAddress = (media.sourceUrl ?? '').trim();
+      }
+    }
     return LPanel(
       padding: const EdgeInsets.fromLTRB(16, 13, 16, 12),
       child: Column(
@@ -1402,15 +1496,98 @@ class _FileCard extends StatelessWidget {
                     label: '视频列表',
                     value: listNames.isEmpty ? '未加入' : listNames,
                   ),
-                  if (dialogMode)
+                  if (dialogMode && !media.isRemote)
                     _MetaRow(
                       label: '路径',
-                      value: media.isRemote ? media.path : media.path,
+                      value: media.path,
                     ),
                 ],
               ),
             ),
+            if (dialogMode && sourceAddress.isNotEmpty) ...[
+              const SizedBox(height: 9),
+              _SourceAddressPanel(
+                label: sourceLabel,
+                url: sourceAddress,
+                onCopied: () => c.showNotice('已复制$sourceLabel'),
+              ),
+            ],
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SourceAddressPanel extends StatelessWidget {
+  const _SourceAddressPanel({
+    required this.label,
+    required this.url,
+    required this.onCopied,
+  });
+
+  final String label;
+  final String url;
+  final VoidCallback onCopied;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(10, 6, 6, 8),
+      decoration: BoxDecoration(
+        color: LColors.panelSoft,
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: LColors.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.link_rounded,
+                size: 14,
+                color: LColors.accent,
+              ),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: LColors.muted,
+                ),
+              ),
+              const Spacer(),
+              MiniIconButton(
+                icon: Icons.copy_rounded,
+                tooltip: '复制$label',
+                size: 24,
+                iconSize: 14,
+                onTap: () async {
+                  try {
+                    await Clipboard.setData(ClipboardData(text: url));
+                    onCopied();
+                  } catch (_) {}
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: SelectableText(
+              url,
+              maxLines: 3,
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 11,
+                height: 1.45,
+                color: LColors.muted,
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -2206,32 +2383,210 @@ class _PlayerSidePanel extends StatelessWidget {
                       style: TextStyle(fontSize: 12.5, color: LColors.muted),
                     ),
                   )
-                : ListView.builder(
+                : series != null
+                ? ListView.builder(
                     padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
                     itemCount: items.length,
                     itemBuilder: (context, index) {
                       final item = items[index];
                       final isCurrent = item.path == media.path;
-                      final number = series != null
-                          ? (item.episodeNumber ?? index + 1)
-                          : index + 1;
+                      final number = item.episodeNumber ?? index + 1;
                       return _SidePanelItem(
                         controller: c,
                         number: number,
                         item: item,
                         isCurrent: isCurrent,
                         onTap: () {
-                          if (series != null) {
-                            unawaited(c.playSeriesEpisode(item));
-                          } else {
-                            unawaited(c.playPlaylistItem(item));
-                          }
+                          unawaited(c.playSeriesEpisode(item));
                         },
                       );
                     },
-                  ),
+                  )
+                : _SidePanelPlaylist(controller: c, items: items),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Right-side playlist used when the current item is not part of a single
+/// local series (for example a standalone video played from the media library
+/// or a mixed playlist). Items that belong to the same series, imported remote
+/// list or `剧名 · 第N集` title group are merged into one expandable series row,
+/// matching the grouping already used by the media library and downloads pages.
+/// The group containing the current item starts expanded; other groups start
+/// collapsed and can be toggled independently.
+class _SidePanelPlaylist extends StatefulWidget {
+  const _SidePanelPlaylist({required this.controller, required this.items});
+
+  final LumareelController controller;
+  final List<MediaItem> items;
+
+  @override
+  State<_SidePanelPlaylist> createState() => _SidePanelPlaylistState();
+}
+
+class _SidePanelPlaylistState extends State<_SidePanelPlaylist> {
+  final Map<String, bool> _expanded = {};
+
+  int _groupEpisodeNumber(MediaItem item, int fallback) {
+    final parsed = parseEpisodeTitle(item.title)?.episodeNumber;
+    return item.episodeNumber ?? parsed ?? fallback;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    final entries = buildGroupedMediaEntries(
+      widget.items,
+      seriesList: c.allSeries,
+      videoLists: c.videoLists,
+      sortEpisodes: false,
+    );
+    if (entries.isEmpty) return const SizedBox.shrink();
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
+      itemCount: entries.length,
+      itemBuilder: (context, index) {
+        final entry = entries[index];
+        final item = entry.item;
+        if (item != null) {
+          final originalIndex = widget.items.indexWhere(
+            (candidate) => candidate.path == item.path,
+          );
+          return _SidePanelItem(
+            controller: c,
+            number: originalIndex >= 0 ? originalIndex + 1 : index + 1,
+            item: item,
+            isCurrent: item.path == c.current?.path,
+            onTap: () => unawaited(c.playPlaylistItem(item)),
+          );
+        }
+        final key = entry.key!;
+        final hasCurrent = entry.items.any(
+          (candidate) => candidate.path == c.current?.path,
+        );
+        final expanded = _expanded[key] ?? hasCurrent;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _SidePanelSeriesHeader(
+              title: entry.title ?? '剧集',
+              count: entry.items.length,
+              expanded: expanded,
+              hasCurrent: hasCurrent,
+              onTap: () => setState(() => _expanded[key] = !expanded),
+            ),
+            if (expanded)
+              for (var i = 0; i < entry.items.length; i++)
+                _SidePanelItem(
+                  controller: c,
+                  number: _groupEpisodeNumber(entry.items[i], i + 1),
+                  item: entry.items[i],
+                  isCurrent: entry.items[i].path == c.current?.path,
+                  onTap: () => unawaited(c.playPlaylistItem(entry.items[i])),
+                ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _SidePanelSeriesHeader extends StatelessWidget {
+  const _SidePanelSeriesHeader({
+    required this.title,
+    required this.count,
+    required this.expanded,
+    required this.hasCurrent,
+    required this.onTap,
+  });
+
+  final String title;
+  final int count;
+  final bool expanded;
+  final bool hasCurrent;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 4),
+      child: Material(
+        color: LColors.panelSoft,
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          mouseCursor: SystemMouseCursors.click,
+          onTap: onTap,
+          hoverColor: const Color(0x0FFFFFFF),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: hasCurrent
+                    ? LColors.accent.withValues(alpha: 0.35)
+                    : LColors.line,
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  expanded
+                      ? Icons.expand_more_rounded
+                      : Icons.chevron_right_rounded,
+                  size: 18,
+                  color: hasCurrent ? LColors.accent : LColors.muted,
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.video_library_outlined,
+                  size: 15,
+                  color: hasCurrent ? LColors.accent : LColors.muted,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: LColors.text,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '剧集 · $count 个视频${hasCurrent ? ' · 正在播放' : ''}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: hasCurrent ? LColors.accent : LColors.muted2,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Icon(
+                  expanded
+                      ? Icons.keyboard_arrow_up_rounded
+                      : Icons.keyboard_arrow_down_rounded,
+                  size: 16,
+                  color: LColors.muted2,
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -2940,6 +3295,8 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
                         ),
                 ),
               ),
+              if (media != null && (c.playbackEnded || c.sleepPaused))
+                Positioned.fill(child: _MiniPlaybackNotice(controller: c)),
               if (media != null && c.holdingSpeed)
                 const Positioned(
                   top: 42,
@@ -3001,6 +3358,151 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
                     child: bottomBar,
                   ),
                 ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Small status chip for the main player when playback has naturally ended or
+/// the sleep timer paused it. Keeps the reason visible without covering the
+/// video with a large dialog.
+class _PlaybackNoticeChip extends StatelessWidget {
+  const _PlaybackNoticeChip({required this.controller});
+
+  final LumareelController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final ended = c.playbackEnded;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(11, 6, 6, 6),
+      decoration: BoxDecoration(
+        color: const Color(0xE616181B),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: LColors.line),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x66000000),
+            blurRadius: 16,
+            offset: Offset(0, 5),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            ended ? Icons.check_circle_outline_rounded : Icons.bedtime_outlined,
+            size: 16,
+            color: ended ? LColors.mint : LColors.accent,
+          ),
+          const SizedBox(width: 6),
+          Text(
+            ended ? '已播放完毕' : '睡眠定时已到',
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(width: 8),
+          LButton(
+            label: ended ? '重播' : '继续播放',
+            icon: Icons.play_arrow_rounded,
+            height: 26,
+            kind: LButtonKind.primary,
+            onTap: () => unawaited(c.togglePlay()),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Mini-window end / sleep overlay. The last video frame can be a bright
+/// credits or end card; showing a dark scrim with a clear reason and actions
+/// prevents it from looking like the player is stuck on an advertisement.
+class _MiniPlaybackNotice extends StatelessWidget {
+  const _MiniPlaybackNotice({required this.controller});
+
+  final LumareelController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final ended = c.playbackEnded;
+    final title = ended ? '已播放完毕' : '睡眠定时已到';
+    final detail = ended
+        ? '当前视频已播放完毕，未自动播放下一集'
+        : '已暂停播放，可继续观看';
+    return ColoredBox(
+      color: const Color(0xA6000000),
+      child: Center(
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 280),
+          margin: const EdgeInsets.symmetric(horizontal: 16),
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 11),
+          decoration: BoxDecoration(
+            color: const Color(0xF016181B),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: LColors.lineStrong),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x99000000),
+                blurRadius: 18,
+                offset: Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                ended
+                    ? Icons.check_circle_outline_rounded
+                    : Icons.bedtime_outlined,
+                size: 22,
+                color: ended ? LColors.mint : LColors.accent,
+              ),
+              const SizedBox(height: 5),
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                detail,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: LColors.muted,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 9),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  LButton(
+                    label: ended ? '重播本视频' : '继续播放',
+                    icon: Icons.play_arrow_rounded,
+                    height: 28,
+                    kind: LButtonKind.primary,
+                    onTap: () => unawaited(c.togglePlay()),
+                  ),
+                  const SizedBox(width: 6),
+                  LButton(
+                    label: '恢复主窗口',
+                    icon: Icons.open_in_full_rounded,
+                    height: 28,
+                    kind: LButtonKind.quiet,
+                    onTap: () => c.setMiniMode(false),
+                  ),
+                ],
               ),
             ],
           ),

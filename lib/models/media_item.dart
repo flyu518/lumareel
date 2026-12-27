@@ -17,6 +17,7 @@ class MediaItem {
     this.seasonNumber,
     this.episodeNumber,
     this.coverMs,
+    this.sourceUrl,
     this.transient = false,
   })  : lastPlayedAt = lastPlayedAt ?? 0,
         addedAt = addedAt ?? DateTime.now().millisecondsSinceEpoch;
@@ -33,6 +34,9 @@ class MediaItem {
   int? episodeNumber;
   /// Preferred cover frame in milliseconds. Null means "use the middle frame".
   int? coverMs;
+  /// Original webpage / download URL for a local video downloaded from the
+  /// network. Null for ordinary local files.
+  String? sourceUrl;
   /// Temporary playback item (e.g. a partially downloaded file) that should
   /// never be persisted to the media library.
   bool transient;
@@ -59,6 +63,7 @@ class MediaItem {
     int? seasonNumber,
     int? episodeNumber,
     int? coverMs,
+    String? sourceUrl,
     bool clearCover = false,
     bool? transient,
   }) {
@@ -74,6 +79,7 @@ class MediaItem {
       seasonNumber: seasonNumber ?? this.seasonNumber,
       episodeNumber: episodeNumber ?? this.episodeNumber,
       coverMs: clearCover ? null : (coverMs ?? this.coverMs),
+      sourceUrl: sourceUrl ?? this.sourceUrl,
       transient: transient ?? this.transient,
     );
   }
@@ -90,6 +96,7 @@ class MediaItem {
         'seasonNumber': seasonNumber,
         'episodeNumber': episodeNumber,
         'coverMs': coverMs,
+        'sourceUrl': sourceUrl,
       };
 
   factory MediaItem.fromJson(Map<String, dynamic> json) {
@@ -105,6 +112,7 @@ class MediaItem {
       seasonNumber: (json['seasonNumber'] as num?)?.toInt(),
       episodeNumber: (json['episodeNumber'] as num?)?.toInt(),
       coverMs: (json['coverMs'] as num?)?.toInt(),
+      sourceUrl: json['sourceUrl'] as String?,
     );
   }
 

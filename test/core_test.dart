@@ -28,6 +28,7 @@ import 'package:lumareel/services/series_parser.dart';
 import 'package:lumareel/services/series_grouping.dart';
 import 'package:lumareel/services/sleep_timer.dart';
 import 'package:lumareel/services/subtitle_formatter.dart';
+import 'package:lumareel/services/subtitle_mode.dart';
 import 'package:lumareel/services/subtitle_pipeline.dart';
 import 'package:lumareel/services/subtitle_parser.dart';
 import 'package:lumareel/services/subtitle_timing.dart';
@@ -38,6 +39,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 import 'package:lumareel/theme.dart';
 import 'package:lumareel/ui/loop_timeline.dart';
+import 'package:lumareel/ui/segments_timeline.dart';
 import 'package:lumareel/ui/widgets.dart';
 
 void main() {
@@ -274,10 +276,12 @@ void main() {
           title: '封面测试',
           durationMs: 20000,
           coverMs: 7500,
+          sourceUrl: 'https://example.com/watch/cover',
         ),
       );
       final media = db.loadMedia().single;
       expect(media.coverMs, 7500);
+      expect(media.sourceUrl, 'https://example.com/watch/cover');
 
       db.upsertDownloadTask(
         DownloadTask(
@@ -416,6 +420,21 @@ void main() {
           updated_at INTEGER NOT NULL
         );
       ''');
+      raw.execute('''
+        CREATE TABLE media_segments (
+          media_path TEXT PRIMARY KEY,
+          intro_start_ms INTEGER NOT NULL DEFAULT 0,
+          intro_end_ms INTEGER NOT NULL DEFAULT 0,
+          outro_start_ms INTEGER NOT NULL DEFAULT 0,
+          outro_end_ms INTEGER NOT NULL DEFAULT 0,
+          skip_intro INTEGER NOT NULL DEFAULT 0,
+          skip_outro INTEGER NOT NULL DEFAULT 0
+        );
+      ''');
+      raw.execute(
+        "INSERT INTO media_segments (media_path, intro_end_ms, skip_intro) VALUES (?, ?, ?);",
+        [r'D:\videos\old-seg.mp4', 5000, 1],
+      );
       raw.dispose();
 
       final oldDb = LumareelDatabase(pathOverride: file);
@@ -429,6 +448,11 @@ void main() {
           ),
         );
         expect(oldDb.loadMedia().single.coverMs, 4200);
+        expect(oldDb.loadMedia().single.sourceUrl, isNull);
+        final oldSegments = oldDb.loadSegments(r'D:\videos\old-seg.mp4');
+        expect(oldSegments.introEndMs, 5000);
+        expect(oldSegments.skipIntro, isTrue);
+        expect(oldSegments.outroDurationMs, 0);
         oldDb.upsertDownloadTask(
           DownloadTask(
             id: 'dl-old',
@@ -490,6 +514,7 @@ void main() {
           introEndMs: 18000,
           outroStartMs: 235000,
           outroEndMs: 253000,
+          outroDurationMs: 18000,
           skipIntro: true,
           skipOutro: true,
         ),
@@ -497,9 +522,38 @@ void main() {
       final loaded = db.loadSegments(r'D:\videos\seg.mp4');
       expect(loaded.introEndMs, 18000);
       expect(loaded.outroStartMs, 235000);
+      expect(loaded.outroDurationMs, 18000);
       expect(loaded.skipIntro, isTrue);
       db.deleteMedia(r'D:\videos\seg.mp4');
       expect(db.loadSegments(r'D:\videos\seg.mp4').hasIntro, isFalse);
+    });
+
+    test('resolves relative outro length across different video durations', () {
+      final segments = PlaybackSegments(
+        introEndMs: 15000,
+        outroDurationMs: 30000,
+        skipIntro: true,
+        skipOutro: true,
+      );
+      expect(segments.hasIntro, isTrue);
+      expect(segments.hasOutro, isTrue);
+      expect(segments.resolvedOutroStartMs(600000), 570000);
+      expect(segments.resolvedOutroEndMs(600000), 600000);
+      expect(segments.resolvedOutroStartMs(90000), 60000);
+      expect(segments.resolvedOutroEndMs(90000), 90000);
+      expect(segments.resolvedOutroStartMs(20000), 0);
+      expect(segments.resolvedOutroEndMs(20000), 20000);
+
+      final restored = PlaybackSegments.fromMap(segments.toMap());
+      expect(restored.outroDurationMs, 30000);
+      expect(restored.resolvedOutroStartMs(120000), 90000);
+
+      final absolute = PlaybackSegments(
+        outroStartMs: 235000,
+        outroEndMs: 253000,
+      );
+      expect(absolute.resolvedOutroStartMs(300000), 235000);
+      expect(absolute.resolvedOutroEndMs(300000), 253000);
     });
 
     test('detects saved intro/outro without creating a default row', () {
@@ -574,6 +628,25 @@ void main() {
   });
 
   group('subtitle formatting', () {
+    test('falls back to original-only local subtitles without cloud translation', () {
+      expect(defaultSubtitleTargetLanguage(cloudReady: false), '仅识别原文');
+      expect(defaultSubtitleTargetLanguage(cloudReady: true), '简体中文');
+      expect(
+        effectiveSubtitleTargetLanguage('English', cloudReady: false),
+        '仅识别原文',
+      );
+      expect(
+        effectiveSubtitleTargetLanguage('English', cloudReady: true),
+        'English',
+      );
+      expect(
+        effectiveSubtitleTargetLanguage('仅识别原文', cloudReady: true),
+        '仅识别原文',
+      );
+      expect(subtitleNeedsTranslation('仅识别原文'), isFalse);
+      expect(subtitleNeedsTranslation('English'), isTrue);
+    });
+
     test('formats and round-trips SRT segments', () {
       final srt = formatSrt(const [
         SubtitleSegment(startMs: 1000, endMs: 3500, text: '第一句'),
@@ -1635,6 +1708,105 @@ void main() {
       expect(missingEpisodeNumbers([0, -1]), isEmpty);
     });
 
+    test('groups player playlist by series, imported lists and titles', () {
+      final series = Series(id: 's1', title: '示例剧', createdAt: 1);
+      final first = MediaItem(
+        path: r'D:\videos\s1e1.mp4',
+        title: '示例剧 第1集',
+        seriesId: 's1',
+        episodeNumber: 1,
+      );
+      final second = MediaItem(
+        path: r'D:\videos\s1e2.mp4',
+        title: '示例剧 第2集',
+        seriesId: 's1',
+        episodeNumber: 2,
+      );
+      final importedList = VideoList(
+        id: 'l1',
+        title: '导入剧集',
+        description: '网页解析导入 · 演示',
+        createdAt: 1,
+        updatedAt: 1,
+        paths: ['https://example.com/e1', 'https://example.com/e2'],
+      );
+      final remoteFirst = MediaItem(
+        path: 'https://example.com/e1',
+        title: '导入剧集 · 第1集',
+      );
+      final remoteSecond = MediaItem(
+        path: 'https://example.com/e2',
+        title: '导入剧集 · 第2集',
+      );
+      final standalone = MediaItem(
+        path: r'D:\videos\movie.mp4',
+        title: '电影',
+      );
+      final source = [first, standalone, remoteFirst, second, remoteSecond];
+      expect(
+        mediaSeriesGroupKey(
+          first,
+          seriesList: [series],
+          videoLists: [importedList],
+        ),
+        'series:s1',
+      );
+      expect(
+        mediaSeriesGroupKey(
+          remoteFirst,
+          seriesList: [series],
+          videoLists: [importedList],
+        ),
+        'import:l1',
+      );
+      expect(
+        hasGroupableMediaSeries(
+          source,
+          seriesList: [series],
+          videoLists: [importedList],
+        ),
+        isTrue,
+      );
+      final entries = buildGroupedMediaEntries(
+        source,
+        seriesList: [series],
+        videoLists: [importedList],
+        sortEpisodes: false,
+      );
+      expect(entries.length, 3);
+      expect(entries[0].title, '示例剧');
+      expect(entries[0].items.map((item) => item.episodeNumber), [1, 2]);
+      expect(entries[1].item?.path, standalone.path);
+      expect(entries[2].title, '导入剧集');
+      expect(
+        entries[2].items.map((item) => item.path),
+        [remoteFirst.path, remoteSecond.path],
+      );
+      expect(
+        buildGroupedMediaEntries(
+          source,
+          seriesList: [series],
+          videoLists: [importedList],
+          group: false,
+        ).length,
+        source.length,
+      );
+
+      final byTitle = buildGroupedMediaEntries(
+        [
+          MediaItem(path: 'b', title: '标题剧 第2集'),
+          MediaItem(path: 'a', title: '标题剧 第1集'),
+          MediaItem(path: 'c', title: '单集电影'),
+        ],
+        seriesList: const [],
+        videoLists: const [],
+      );
+      expect(byTitle.length, 2);
+      expect(byTitle[0].title, '标题剧');
+      expect(byTitle[0].items.map((item) => item.path), ['a', 'b']);
+      expect(byTitle[1].item?.path, 'c');
+    });
+
     test('normalizes URLs for duplicate detection', () {
       expect(
         normalizeDownloadUrl('  HTTPS://Example.COM/video/?a=1#t=2  '),
@@ -2158,6 +2330,88 @@ void main() {
         ),
         1,
       );
+    });
+  });
+
+  group('segment timeline picker', () {
+    testWidgets('drag handles set intro/outro lengths without crossing', (
+      tester,
+    ) async {
+      var intro = 10000;
+      var outro = 80000;
+      final seeks = <int>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 400,
+                child: StatefulBuilder(
+                  builder: (context, setState) {
+                    return SegmentTimelinePicker(
+                      totalMs: 100000,
+                      introEndMs: intro,
+                      outroStartMs: outro,
+                      currentMs: 30000,
+                      onChanged: (a, b) => setState(() {
+                        intro = a;
+                        outro = b;
+                      }),
+                      onSeek: seeks.add,
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(
+        find.byKey(const ValueKey('segment-handle-intro')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('segment-handle-outro')),
+        findsOneWidget,
+      );
+
+      await tester.drag(
+        find.byKey(const ValueKey('segment-handle-intro')),
+        const Offset(80, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(intro, 30000);
+      expect(outro, 80000);
+
+      await tester.drag(
+        find.byKey(const ValueKey('segment-handle-outro')),
+        const Offset(-160, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(intro, 30000);
+      expect(outro, 40000);
+
+      await tester.drag(
+        find.byKey(const ValueKey('segment-handle-intro')),
+        const Offset(400, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(intro, 40000);
+      expect(outro, 40000);
+
+      await tester.drag(
+        find.byKey(const ValueKey('segment-handle-outro')),
+        const Offset(-400, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(outro, 40000);
+
+      final track = find.byKey(const ValueKey('segment-timeline-track'));
+      expect(track, findsOneWidget);
+      final topLeft = tester.getTopLeft(track);
+      await tester.tapAt(topLeft + const Offset(100, 20));
+      await tester.pump();
+      expect(seeks.last, 25000);
     });
   });
 }

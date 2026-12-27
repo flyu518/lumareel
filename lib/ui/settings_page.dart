@@ -814,7 +814,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const SizedBox(height: 10),
                           const _InfoLine(
                             label: '版本',
-                            value: '0.37.0 · 规则示例、导出与并发下载',
+                            value: '0.37.5 · 片头片尾两点时长与解析复用',
                           ),
                           const _InfoLine(
                             label: 'Flutter',

@@ -47,6 +47,7 @@ class ResolvedInfo {
     required this.formats,
     required this.entries,
     this.resolvedUrl,
+    this.playUrl,
   });
 
   final String url;
@@ -59,6 +60,10 @@ class ResolvedInfo {
   /// Direct stream URL extracted from a webpage template that yt-dlp cannot
   /// resolve itself. Downloads should use (and refresh) this URL.
   final String? resolvedUrl;
+  /// Directly playable URL prepared during this resolve. Playback actions reuse
+  /// it so clicking Play after a successful parse does not resolve the page a
+  /// second time. Null when no single playable URL could be prepared.
+  final String? playUrl;
 }
 
 class YtDlpException implements Exception {
@@ -227,7 +232,25 @@ class YtDlpService {
 
   static Future<ResolvedInfo> resolve(String url) async {
     try {
-      return await _resolveWithYtDlp(url);
+      final info = await _resolveWithYtDlp(url);
+      if (info.isPlaylist) return info;
+      String? playUrl;
+      try {
+        playUrl = await _directUrlWithYtDlp(url);
+      } on YtDlpException {
+        playUrl = null;
+      }
+      return ResolvedInfo(
+        url: info.url,
+        title: info.title,
+        durationMs: info.durationMs,
+        uploader: info.uploader,
+        isPlaylist: info.isPlaylist,
+        formats: info.formats,
+        entries: info.entries,
+        resolvedUrl: info.resolvedUrl,
+        playUrl: playUrl,
+      );
     } on YtDlpException {
       final source = await _resolveWebPlayback(url);
       if (source == null) rethrow;
@@ -263,6 +286,7 @@ class YtDlpService {
               ],
         entries: const [],
         resolvedUrl: source.streamUrl,
+        playUrl: source.streamUrl,
       );
     }
   }
@@ -299,6 +323,7 @@ class YtDlpService {
       ],
       entries: const [],
       resolvedUrl: stream,
+      playUrl: stream,
     );
   }
 

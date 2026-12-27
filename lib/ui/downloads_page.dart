@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app_controller.dart';
 import '../models/download_task.dart';
@@ -120,11 +121,11 @@ class _DownloadsPageState extends State<DownloadsPage> {
       if (choice == null) return;
       if (choice.online) {
         try {
-          await widget.controller.playRemoteUrl(
-            title: info.title,
-            webpageUrl: raw,
-            streamUrl: info.resolvedUrl,
-          );
+                await widget.controller.playRemoteUrl(
+                  title: info.title,
+                  webpageUrl: raw,
+                  streamUrl: info.playUrl ?? info.resolvedUrl,
+                );
           _urlController.clear();
         } catch (exception) {
           if (mounted) setState(() => _error = exception.toString());
@@ -445,6 +446,11 @@ class _DownloadTaskCard extends StatelessWidget {
         (task.status == DownloadStatus.downloading ||
             task.status == DownloadStatus.paused);
     final outputPath = task.outputPath;
+    final hasSourceUrl =
+        task.url.startsWith('http://') || task.url.startsWith('https://');
+    final sourceHost = hasSourceUrl
+        ? (Uri.tryParse(task.url)?.host ?? '').trim()
+        : '';
     final hasOutputCover = task.status == DownloadStatus.completed &&
         outputPath != null &&
         File(outputPath).existsSync();
@@ -503,6 +509,21 @@ class _DownloadTaskCard extends StatelessWidget {
                         Expanded(child: Text(task.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600))),
                         const SizedBox(width: 7),
                         LTag(label: statusLabel, color: color, dot: task.status == DownloadStatus.downloading),
+                        if (hasSourceUrl)
+                          MiniIconButton(
+                            icon: Icons.link_rounded,
+                            tooltip: '复制来源地址：${task.url}',
+                            size: 26,
+                            iconSize: 15,
+                            onTap: () async {
+                              try {
+                                await Clipboard.setData(
+                                  ClipboardData(text: task.url),
+                                );
+                                controller.showNotice('已复制来源地址');
+                              } catch (_) {}
+                            },
+                          ),
                         MiniIconButton(
                           icon: Icons.edit_outlined,
                           tooltip: '重命名下载',
@@ -518,7 +539,7 @@ class _DownloadTaskCard extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 3),
-                    Text(task.formatLabel.isEmpty ? task.formatSelector : task.formatLabel, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: LColors.muted2)),
+                    Text('${task.formatLabel.isEmpty ? task.formatSelector : task.formatLabel}${sourceHost.isEmpty ? '' : ' · 来源 $sourceHost'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: LColors.muted2)),
                   ],
                 ),
               ),

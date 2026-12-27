@@ -3,6 +3,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 
 import '../app_controller.dart';
 import '../models/bookmark.dart';
@@ -96,6 +97,21 @@ Future<void> showPlayerToolsDialog(
                         ),
                       ),
                       const SizedBox(height: 12),
+                      if (controller.lastScreenshotPath != null) ...[
+                        _SavedFileRow(
+                          icon: Icons.image_outlined,
+                          label: '最近截图',
+                          path: controller.lastScreenshotPath!,
+                          actionLabel: '查看',
+                          onOpen: () => controller.openSavedFile(
+                            controller.lastScreenshotPath!,
+                          ),
+                          onReveal: () => controller.revealSavedFile(
+                            controller.lastScreenshotPath!,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
                       Row(
                         children: [
                           LButton(
@@ -236,6 +252,23 @@ Future<void> showPlayerToolsDialog(
                           style: const TextStyle(
                             fontSize: 12,
                             color: _recCoral,
+                          ),
+                        ),
+                      ],
+                      if (controller.recordingOutputPath != null &&
+                          !controller.recording &&
+                          !controller.recordingBusy) ...[
+                        const SizedBox(height: 7),
+                        _SavedFileRow(
+                          icon: Icons.movie_creation_outlined,
+                          label: '最近录制',
+                          path: controller.recordingOutputPath!,
+                          actionLabel: '播放',
+                          onOpen: () => controller.openSavedFile(
+                            controller.recordingOutputPath!,
+                          ),
+                          onReveal: () => controller.revealSavedFile(
+                            controller.recordingOutputPath!,
                           ),
                         ),
                       ],
@@ -815,6 +848,71 @@ Future<void> showPlayerToolsDialog(
       );
     },
   );
+}
+
+/// A compact, clickable row for the most recently saved screenshot or clip.
+/// Lets the user reopen the file or reveal it in Explorer without navigating
+/// to the settings folders.
+class _SavedFileRow extends StatelessWidget {
+  const _SavedFileRow({
+    required this.icon,
+    required this.label,
+    required this.path,
+    required this.actionLabel,
+    required this.onOpen,
+    required this.onReveal,
+  });
+
+  final IconData icon;
+  final String label;
+  final String path;
+  final String actionLabel;
+  final VoidCallback onOpen;
+  final VoidCallback onReveal;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(9, 4, 4, 4),
+      decoration: BoxDecoration(
+        color: LColors.panelSoft,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: LColors.line),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 14, color: LColors.muted),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Tooltip(
+              message: path,
+              waitDuration: const Duration(milliseconds: 350),
+              child: Text(
+                '$label：${p.basename(path)}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 11.5, color: LColors.muted),
+              ),
+            ),
+          ),
+          LButton(
+            label: actionLabel,
+            height: 24,
+            kind: LButtonKind.quiet,
+            tooltip: path,
+            onTap: onOpen,
+          ),
+          MiniIconButton(
+            icon: Icons.folder_open_rounded,
+            tooltip: '在文件夹中显示',
+            onTap: onReveal,
+            size: 24,
+            iconSize: 14,
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _ToggleChip extends StatelessWidget {

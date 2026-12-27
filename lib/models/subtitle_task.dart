@@ -20,8 +20,8 @@ class SubtitleTask {
   final String id;
   final String mediaPath;
   final String title;
-  final String targetLanguage;
-  final bool useTranslation;
+  String targetLanguage;
+  bool useTranslation;
   SubtitleStage stage;
   double progress;
   String? error;

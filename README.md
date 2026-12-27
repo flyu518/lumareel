@@ -10,13 +10,15 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
 
 ![播放页：右侧「选集」栏带真实封面缩略图与进度，播放中冻结当前缩略图，底部控制栏含上一集/下一集与列表循环；本地视频进度条已播放为浅蓝、已下载未播放为灰色](docs/screenshots/player.png)
 
+![播放页右侧播放列表：当前是独立视频时，同一剧集的多集折叠为可展开的剧集分组，媒体库与下载页继续使用同一合并规则](docs/screenshots/player_queue_grouped.png)
+
 ![远程播放：左上角标记「远程」，媒体库与播放列表会保存远程视频，底部提供上一项/下一项与下载按钮](docs/screenshots/remote_player.png)
 
 ![远程视频设置：下载与加入视频列表可用，本地专属功能置灰并提示需下载到本地](docs/screenshots/remote_settings.png)
 
 ![极简全屏：底部控制栏与右上角退出按钮在鼠标静止 / 移出后自动隐藏，不再显示常驻「极简模式」标签](docs/screenshots/minimal_fullscreen_controls.png)
 
-![极简全屏鼠标静止后：只保留画面，底部与右上角控件淡出](docs/screenshots/minimal_fullscreen_clean.png)
+![极简全屏鼠标静止后：只保留画面，底部与右上角控件淡出，顶部 / 底部黑色可读性渐变遮罩同步淡出，不再一直发暗](docs/screenshots/minimal_fullscreen_clean.png)
 
 ![边下边看：顶部显示「下载中 28% · 已缓存 00:04」，进度条浅蓝为已播放、灰色为已下载、深色为未下载](docs/screenshots/watch_download.png)
 
@@ -46,17 +48,25 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
 
 ![下载页按剧集合并：折叠汇总整组进度，展开后逐集播放、暂停、改名或移除](docs/screenshots/downloads_grouped.png)
 
+![下载任务卡片保留来源地址：显示来源主机，并可一键复制原网页地址](docs/screenshots/downloads_source_url.png)
+
+![截图保存提示：顶部地址可点击查看，右侧提供「查看图片」与「在文件夹中显示」，找不到时也能从播放工具重新打开](docs/screenshots/saved_file_notice.png)
+
 ![下载并发设置：同时下载任务数 1–4；HLS / DASH 分片并发 关 / 2 / 4 / 8](docs/screenshots/download_concurrency.png)
 
 ![字幕轨道弹窗：轨道列表、导入、显示与样式入口](docs/screenshots/subtitle_dialog.png)
 
 ![视频信息弹窗](docs/screenshots/video_info.png)
 
+![视频信息：本地下载视频保留并展示来源地址，可复制原网页地址；远程视频显示当前远程地址](docs/screenshots/video_info_source_url.png)
+
 ![剧集目录抽屉](docs/screenshots/series_directory.png)
 
 ![设置页：柔和浅蓝主题、中性炭黑配色、Noto Sans SC 字体与工具就绪状态](docs/screenshots/settings.png)
 
 ![字幕工坊：低饱和状态色，仅主操作保留浅蓝强调](docs/screenshots/studio.png)
+
+![字幕工坊：未配置云端翻译 API 时默认并限制为「仅识别原文」，本地 Whisper 可直接生成字幕](docs/screenshots/studio_local_only.png)
 
 ![播放工具：字幕延迟/字号/位置/描边与书签](docs/screenshots/tools_dialog.png)
 
@@ -68,13 +78,17 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
 
 ![迷你小窗：鼠标离开后控制层自动隐藏，保持纯画面与字幕](docs/screenshots/mini_player_clean.png)
 
+![迷你小窗：视频自然播完或「播完暂停」后显示「已播放完毕」遮罩，可重播本视频或恢复主窗口，不再只剩片尾最后一帧](docs/screenshots/mini_playback_ended.png)
+
+![迷你小窗：定时睡眠到点暂停后显示「睡眠定时已到」遮罩，可继续播放或恢复主窗口](docs/screenshots/mini_sleep_timer.png)
+
 ![手动剧集分组弹窗：来自不同位置的视频可归入同一剧集](docs/screenshots/series_membership.png)
 
 ![媒体库：真实视频封面、常驻视频设置按钮与卡片悬停放大](docs/screenshots/library.png)
 
 ![视频设置：片头片尾、字幕、书签、封面帧、视频列表与剧集分组集中管理](docs/screenshots/media_settings.png)
 
-![片头片尾设置：按视频保存，同剧集未保存的视频临时继承上一集](docs/screenshots/segments_dialog.png)
+![片头片尾设置：在进度条上拖动「头 / 尾」两个点，片头按前 N 秒、片尾按最后 N 秒保存，同剧集不同时长自动适配；高级模式仍可自定义四个时间点](docs/screenshots/segments_dialog.png)
 
 ![字幕文件管理：非当前视频也可以导入、替换或移除挂载](docs/screenshots/media_subtitle.png)
 
@@ -373,6 +387,31 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
   - 规则导出：自定义规则包每行新增导出按钮，经系统保存对话框保存为 `.json`；服务端 `WebPlaybackResolver.exportRulePack()` 复制规则文件到目标路径，内置提供方由代码实现，导出时会明确拒绝并提示查看对应示例。`--resolver-rules-smoke` 新增验证：导入的临时规则包可成功导出且文件存在、内置提供方导出被拒绝；`docs/RESOLVER_RULES.md` 与打包说明同步补充应用内入口与导出说明。
   - 批量下载弹窗并发提示修正：之前弹窗文案写死「同一时间只下载 1 个任务」，即使设置里「同时下载任务数」已改为 4，worker 已按 4 并发启动、提示却仍显示 1。现在 `showBatchDownloadDialog(concurrency: ...)` 使用当前 `controller.downloadConcurrency`：为 4 时显示「当前同时下载任务数：4。同时最多下载 4 个任务，其余按集数顺序排队……可在 设置 → 下载并发 中调整」；为 1 时保持逐个排队提示。worker 的并发逻辑不变；用测试库设为 4 重新跑批量下载并截图确认弹窗与实际并发设置一致，3 个剧集任务全部完成。
   - 验证：`flutter analyze` 0 问题；79 项测试通过（新增内置示例 JSON 合法性校验）；`--resolver-rules-smoke` 验证导出成功与内置导出拒绝；`--batch-download-smoke` 在同时任务数 4 下 3 集全部完成并自动切换；`--ui-shot resolver-guide / web-resolvers / library-series` 截图确认说明弹窗、导出入口与分集详情；README、`RESOLVER_RULES.md`、`ARCHITECTURE.md` 与打包说明同步更新
+- [x] **第四十二阶段（首次从媒体库点击视频不播放修复）**
+  - 原因：应用启动时会在后台恢复上次媒体，并留下 `_startupVideoWarmupPath`。首次从媒体库点击视频（尤其是点击被恢复的最近视频）时，播放画面 `_VideoHost` 首次挂载会触发 `_reopenCurrentForVideoSurface()`；但 `_openMedia()` 在 `player.open(play: true)` 后仍把 `playing` 置为 `false`，要等 mpv 异步播放事件到达才变 true。重开逻辑若抢先读到 `playing == false`，就会以“暂停状态”重开，表现为一直不播放；手动点一下右侧列表再次打开时才恢复，之后因为不再走首次恢复路径而正常。首次播放与画面挂载的时序存在竞争，因此是偶发、且在刚安装/刚启动时更容易遇到。
+  - 修复：`_openMedia()` 在打开时直接按请求设置 `playing = autoplay`（打开失败时重置为 `false`），不再等待 mpv 异步事件；`onVideoSurfaceMounted()` 将“首次挂载视频画面且已有当前媒体”也视为需要恢复的首次播放，与启动恢复 / 模式切换重挂一样调用一次 `_reopenCurrentForVideoSurface()`，按当前保存位置和正确播放状态重开。原有启动黑屏恢复、普通 / 极简 / 迷你切换重挂与远程刷新逻辑保持不变。
+  - 验证：新增 `--library-first-play-smoke`：隔离测试库放入两个本地视频，以 `--section library` 启动（启动时后台恢复最近视频）后直接模拟从媒体库点击。点击被恢复的视频：首次点击即 `playing=true`、位置推进到 2933ms、无错误，截图确认画面正常；点击另一个视频：首次点击即 `playing=true`、位置推进到 1766ms、无错误；第二次点击仍正常。`--queue-nav-smoke`、`--startup-resume-smoke`、`--minimal-chrome-smoke` 回归通过；测试实例使用静音测试库
+- [x] **第四十三阶段（来源地址保留与详情展示，0.37.2+40）**
+  - 来源地址入库：`MediaItem` 新增 `sourceUrl`；SQLite `media` 表新增 `source_url` 列（`user_version = 10`，启动自动迁移）。从远程下载完成（包括批量下载）创建的本地媒体记录会写入对应下载任务的原始网页 URL；旧版本下载的历史媒体在启动时会从仍存在的已完成下载任务回填地址；任务已被删除或下载记录被清空的历史文件无法回填。
+  - 详情与列表展示：视频信息弹窗对远程视频显示「远程地址」，对本地下载视频显示「来源地址」，地址可选择并有一键复制按钮；远程视频不再显示被截断的本地「路径」行。媒体库剧集详情每集显示本地 / 远程与来源主机（悬停可看完整地址）；下载任务卡片显示「来源 主机」，任务行上的链接图标可复制原始任务 URL。
+  - 本地剧集如何合并（多站点情形）：本地媒体仍按 `seriesId`（自动或手动设置的剧集归属）或标题中的「剧名 · 第N集」合并，**不按来源网站分组**。因此不同网站如果返回相同剧名，下载后会进入同一个本地剧集（同集号可能出现两条重复集，文件名会自动加后缀）；剧名不同则分成不同本地剧集。通过「导入并播放」建立的远程视频列表仍各自独立，不会跨站点合并；下载到本地后按上述本地规则归属。来源主机与来源地址用于区分每条记录的来源，不改变分组归属。
+  - 验证：`flutter analyze` 0 问题；80 项测试通过（新增 `sourceUrl` 持久化与旧库迁移默认 `null` 断言）；`--download-remote-smoke` 网页模式完成后输出媒体记录的 `source_url` 保留原页面地址；`--batch-download-smoke` 在并发 2 下 3 集全部完成，当前本地条目 `currentSourceUrlMatchesEpisode=true`；`--ui-shot video-info / downloads` 截图确认来源地址面板、复制按钮与下载卡片来源主机
+- [x] **第四十四阶段（本地字幕免云端，0.37.3+41）**
+  - 本地识别与翻译分离：新增 `services/subtitle_mode.dart`（`subtitleOriginalOnly = '仅识别原文'`、`defaultSubtitleTargetLanguage`、`effectiveSubtitleTargetLanguage`、`subtitleNeedsTranslation`）。字幕工坊在未配置云端翻译 API 时默认并限制为「仅识别原文（不翻译）」；其他目标语言的菜单项置灰，界面说明本地 Whisper 可直接生成原文字幕、云端 API 只负责翻译；缺少本地 Whisper 时明确提示云端 API 不能替代语音识别。
+  - 自动回退：`startSubtitleJob()` 在未配置云端密钥却请求了非原文目标语言时自动改为仅识别原文并提示；`_runSubtitleTask()` 与 `retrySubtitleTask()` 同样在任务执行 / 重试前回退并提示。已配置云端密钥时行为不变，可照常选择翻译目标语言；`SubtitleTask` 的 `targetLanguage` / `useTranslation` 改为可更新，以便失败重试时回退。
+  - 验证：`flutter analyze` 0 问题；80 项测试通过（新增无云端时默认 / 有效目标语言回退断言）；`--subtitle-local-smoke` 使用自制的本地英文语音测试样片、在没有任何 `LUMAREEL_OPENAI_*` 环境变量和云端密钥的隔离库中请求 English：`cloudTranslationReady=false`、`effectiveTargetLanguage=仅识别原文`、`useTranslation=false`、任务 `stage=completed`、`originalPathExists=true`、`subtitleAttached=true`，生成的 SRT 识别出三句英文（该样片仅用于测试，不随发布包提供）。之前用纯背景音样片测试时 Whisper 正确返回「没有识别到语音内容」，说明本地模型本身已运行，并非缺少云端 API
+- [x] **第四十五阶段（重复解析修复、右侧剧集合并、保存文件直达，0.37.4+42）**
+  - 重复解析根因与修复：此前播放画面首次挂载、切换普通 / 极简 / 迷你或切回播放页时，`_reopenCurrentForVideoSurface()` 对远程视频调用 `_openRemoteItem()`，会再次走 `_resolveDirectUrl()`；另外粘贴解析后点播放，即使单集弹窗传入了已解析地址，首次挂载恢复仍会重新解析。现在：① `_reopenCurrentForVideoSurface()` 的远程分支优先复用当前 `currentRemoteStreamUrl`，通过 `_openMedia(..., streamUrl: 现有流)` 重开，只有没有流地址时才回退解析；② 从媒体库 / 其它页点击正在正常播放的远程视频或当前集时，`_returnToPlayerKeepingRemoteStream()` 会设置 `_skipNextSurfaceRecovery` 并直接切回播放页，画面重新挂载时保留当前流、位置与缓冲，不重开也不解析；`playRemoteUrl` 的当前源判断移到切换页面前，媒体库剧集详情点击当前集改走 `returnToCurrentPlayer()`；③ 快速打开 / 剪贴板解析时若 URL 正是当前健康远程源，直接回到播放页，不再进入解析；④ `ResolvedInfo` 新增 `playUrl`：解析单集时一并准备好可直接播放的直链，单集弹窗与下载页「在线播放」优先传递 `source.streamUrl ?? info.playUrl ?? info.resolvedUrl`，因此粘贴解析完成后点播放不再重新解析。手动刷新、播放失败的自动刷新以及切换到其它集仍会按需重新解析。
+  - 右侧列表合并：把媒体库的合并规则抽到共享服务 `services/series_grouping.dart`（`mediaSeriesGroupKey` / `mediaSeriesGroupTitle` / `hasGroupableMediaSeries` / `buildGroupedMediaEntries` / `MediaSeriesEntry`），媒体库改为调用同一实现，避免两处规则漂移。播放页在「不是正在播放某一部本地剧集、也不是远程分集网格」的通用播放列表场景（如从媒体库打开的独立视频、混合列表、远程列表尚未解析出分集）使用 `_SidePanelPlaylist`：属于同一 `seriesId`、同一「网页解析导入」列表或同一解析剧名的多集合并为可展开的剧集分组行（显示剧名与视频数），当前所在分组默认展开，其它分组默认折叠，可点击切换；保留当前队列顺序，单集与未匹配条目仍逐条显示。已播放的单个本地剧集仍使用原有「剧集 · 第 X/Y 集」分集列表，远程多集仍使用分页集号网格，这两类本身就是单剧视图。
+  - 保存文件直达：截图与录制保存后的通知带文件地址并可直接点击打开，新增「查看图片 / 播放片段」按钮和「在文件夹中显示」图标；控制器新增 `noticeFilePath` / `noticeFileActionLabel`、`lastScreenshotPath`、`openNoticeFile()`、`revealNoticeFile()`、`openSavedFile()`、`revealSavedFile()`。播放工具弹窗新增「最近截图」「最近录制」条目，可直接查看 / 播放或在资源管理器中选中，不再需要先到设置页找文件夹；保存提示被新通知替换或超时后，最近文件仍可在播放工具里重新打开。
+  - 验证：`flutter analyze` 0 问题；81 项测试通过（新增播放列表按剧集 / 导入列表 / 标题分组、排序与关闭分组断言）；`--saved-file-smoke`：`screenshotSaved=true`、`screenshotNoticeMatches=true`、`screenshotNoticeAction=查看图片`、`clipSaved=true`、`clipNoticeMatches=true`、`clipNoticeAction=播放片段`、`lastScreenshotRetained=true`；`--subtitle-local-smoke` 与 `--batch-download-smoke` 见上；`--web-smoke` 在本地规则页开启 `LUMAREEL_WEB_LIBRARY_RETURN=1`：切到媒体库再点当前视频，位置 4366→6866ms、流地址不变、`libraryReturnNoReopen=true`、`libraryReturnResolveTriggered=false`、继续播放、无错误；`--resolve-flow-smoke`：`singleResolvingAfterTap=false`，多集导入并播放、单集直链播放与失败弹窗关闭均正常；`--ui-shot player-queue / video-info / downloads / studio` 截图确认右侧剧集分组、来源地址、下载来源主机与本地字幕说明；`--queue-nav-smoke`、`--startup-resume-smoke`、`--minimal-chrome-smoke` 回归通过
+- [x] **第四十六阶段（片头片尾两点式相对时长、切回正在播放不刷新，0.37.5+43）**
+  - 片头片尾选点：弹窗默认改为两点进度条 `SegmentTimelinePicker`：左点「头」= 片头结束，右点「尾」= 片尾开始；拖动时实时写入「片头时长」「片尾时长」，当前播放位置以白色竖线显示，点击 / 拖动进度条可跳转取帧。简易模式固定片头从 00:00 开始、片尾到视频结束，因此只需设置两个时长：**片头前 N 秒、片尾最后 N 秒**；同剧集各集总时长不同也无需再改片尾结束时间。仍保留「高级四点」切换，用于片头从中间开始或片尾不到结尾等特殊情况。
+  - 数据与继承：`PlaybackSegments` 新增 `outroDurationMs`（最后 N 秒；0 表示按绝对时间点）；`media_segments` 表新增 `outro_duration_ms`（`user_version = 11`，启动自动迁移旧库）。保存简易模式时写入 `introEndMs`（前 N 秒）与 `outroDurationMs`，并把片尾终点记为 0（到结尾），`hasOutro` / `resolvedOutroStartMs()` / `resolvedOutroEndMs()` 按当前视频总时长解析；跳过逻辑按解析后的片头终点（不超过总时长）与片尾起止判断。旧版绝对值在继承到不同时长的同剧集视频时，靠近原片尾的终点会改按目标视频结尾、超过目标时长的值会夹取；高级模式显式片尾终点仍保留。
+  - 切回正在播放不刷新：新增 `_canKeepCurrentPlayback`（当前媒体健康、非临时下载、未加载中、远程有流地址）与 `_isCurrentLocalSource`（本地路径与当前一致且播放健康）。从任意标签切到「正在播放」时，`setSection()` 在当前视频表面 revision 未变且播放健康时设置 `_skipNextSurfaceRecovery`，`onVideoSurfaceMounted()` 对本地 / 远程统一跳过无意义的重开；从媒体库 / 列表点击的正是当前本地或远程视频时，`_openPathInternal()` / `playRemoteUrl()` / `playRemoteEpisode()` 只切回播放页，不重新打开、不重新解析、不重置当前位置，也不增加视频表面 revision。暂停状态切回也保持画面；加载失败、临时下载或新打开其它视频仍走正常打开 / 恢复流程，手动刷新与 F5 仍可强制重开。
+  - 小窗结束状态：此前自然播完 / 列表循环关闭且没有下一集 / 睡眠“播完暂停”时，mpv 会停在最后一帧；如果最后一帧恰好是视频自带的片尾、鸣谢或宣传卡，小窗又没有结束说明，看起来会像卡住或应用在显示广告（那是原视频最后一帧，不是 Lumareel 添加的内容）。现在控制器新增 `playbackEnded` 与 `sleepPaused`：`_handleCompleted()` 在休眠播完或真正结束时置 `playbackEnded=true`，`_triggerSleep()` 在定时到点暂停时置 `sleepPaused=true`；`_openMedia()` / `_replayCurrent()` / 继续播放 / `seekTo()` 会清除这两个状态。迷你小窗在任一状态显示半透明深色遮罩与说明（「已播放完毕」/「睡眠定时已到」）、「重播本视频 / 继续播放」和「恢复主窗口」按钮；主播放器也显示对应的小提示条。自然播完但开启列表循环并成功切到下一集时不会显示结束状态；手动暂停仍不显示。
+  - 极简全屏的上下遮罩：之前播放页顶部 / 底部一直绘制黑色可读性渐变（顶部约 34%、底部约 80% 不透明度），即使极简全屏里鼠标离开、控件与进度条淡出后仍然保留，所以底部会一直显得偏暗。现在 `_Stage` 把渐变放进 `chromeVisible` 的 `ValueListenableBuilder`：控件显示时用 180ms 同节奏淡入，控件隐藏时同步淡出到透明；普通播放页控件常驻，渐变仍与进度条 / 标题一起显示，可读性不变。极简全屏 `minimal_chrome_visible` / `minimal_chrome_hidden` 截图对比确认：控件显示时上下有遮罩，隐藏后画面恢复原始亮度。
+  - 验证：`flutter analyze` 0 问题；83 项测试通过（新增 `outroDurationMs` 跨时长解析、`media_segments` 旧库迁移默认值、`SegmentTimelinePicker` 组件双点拖动互不越界与点击跳转测试）；`--segments-skip-smoke`（演示视频 15023ms）：片头时长 2000ms 时从 400ms 跳到 2000ms 之后（实测 2200ms），片尾时长 3000ms 时从结尾前 1500ms 跳到 14966ms，`introSkipped=true`、`outroSkipped=true`、无错误；`--ui-shot segments` 及高级模式截图确认两点进度条、相对时长标签与四段高级布局；`--subtitle-local-smoke`（无云端、英文语音样片）复验 `stage=completed`、`originalPathExists=true`、`subtitleAttached=true`，并修复 pipeline 提前发出 completed 导致“已完成但字幕路径尚未写入”的时序问题；`--same-playback-smoke`：本地播放时切到媒体库再切回正在播放，`tabDidNotReopen=true`、位置 1900→3900ms、继续播放、无错误；从媒体库再次点击同一视频，`sameClickDidNotReopen=true`、位置 4099→6100ms；暂停后切回 `pausedTabDidNotReopen=true`、位置保持 6266ms、仍暂停；切回后截图均显示正常视频画面；`--web-smoke` 本地规则页：`libraryReturnNoReopen=true`、`libraryReturnResolveTriggered=false`，随后模拟标签切回 `tabReturnNoReopen=true`、`tabReturnResolveTriggered=false`、位置 7966→9466ms、继续播放；`--startup-resume-smoke`、`--queue-nav-smoke`、`--series-smoke`、`--library-first-play-smoke` 等回归在最终构建上复验；`--minimal-chrome-smoke` 验证控件显隐、悬停与 `visibleShotSaved` / `hiddenShotSaved` 等截图，确认隐藏后上下渐变遮罩淡出、画面恢复亮度；`--mini-end-smoke`（演示视频 15023ms，小窗模式）：自然播完 `playbackEnded=true`、`endedPlaying=false`、位置 15023ms；点重播后 `replayClearedEnded=true`、`replayPlaying=true`（位置 1066ms）；设置 1 秒睡眠定时后 `sleepPausedFlag=true`、`sleepPlaying=false`（位置 2366ms）；继续播放后 `sleepResumeCleared=true`、`sleepResumePlaying=true`；`endedShotSaved=true`、`sleepShotSaved=true`，截图确认「已播放完毕」「睡眠定时已到」遮罩与按钮
 - [ ] 能力提供方组件包市场、外部进程插件与云端 ASR
 - [ ] 代码签名、最终许可证确认与 macOS 实机验证/打包
 
@@ -412,9 +451,9 @@ pwsh -File tool\package_windows.ps1 -SkipBuild -NoInstaller
 
 输出：
 
-- 暂存目录：`build\package\Lumareel-0.37.0-windows-x64\`
-- 安装程序：`dist\Lumareel-0.37.0-windows-x64-setup.exe`
-- 便携压缩包：`dist\Lumareel-0.37.0-windows-x64-portable.zip`
+- 暂存目录：`build\package\Lumareel-0.37.5-windows-x64\`
+- 安装程序：`dist\Lumareel-0.37.5-windows-x64-setup.exe`
+- 便携压缩包：`dist\Lumareel-0.37.5-windows-x64-portable.zip`
 - 演示媒体（随发布另附的测试样片）：`dist\Lumareel-demo-media.zip`（15 秒彩条测试片段 + 字幕 + 双音轨样片）
 
 生成安装程序需要本机有 Inno Setup 6（`ISCC.exe` 在 PATH 中，或默认位于 `%LOCALAPPDATA%\Programs\Inno Setup 6` / `Program Files (x86)\Inno Setup 6`）；找不到时只跳过安装程序并给出警告，仍会生成便携 ZIP。安装程序默认按当前用户安装、卸载保留用户数据；安装向导提供简体中文与英文界面，按 Windows 显示语言自动选择（中文系统默认中文，其他系统回退英文，也可用 `/LANG=english` / `/LANG=chinese` 指定）。便携包默认不包含 ffmpeg / yt-dlp / whisper.cpp / 模型（见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）；压缩包内提供 `tool\fetch_tools.ps1` 与 `Install-Lumareel.ps1`。个人便携备份可用 `-IncludeTools` 把本机 `tools\` 一起打进包。
@@ -440,9 +479,9 @@ flutter analyze
 flutter test
 ```
 
-当前 79 项测试覆盖 SRT 解析、剧集文件名识别、SQLite 媒体/剧集/多列表/下载任务/字幕任务/片头片尾/书签（含 `hasSegments` 判定）、数据库重开与旧库迁移（封面帧 / 下载扩展列 / resolved_url / resolve_page）、媒体路径重命名、片头片尾同剧集继承候选顺序、列表循环推进 / 回绕顺序与手动上一项逆序、观看进度帧条件与播放中冻结 / 暂停恢复规则、下载 / 缓冲进度条比例（本地、边下边看、远程）、网页播放解析模板与 Cookie 挑战、规则包匹配 / htmlRegex / jsonScript / postJson / 字段校验 / htmlLinks 选集、应用内规则示例模板合法性校验、MacCMS 选集链接与 ninePlayData `eps` 识别、下载剧集标题解析（seriesTitle + 集号 / 带站点后缀）、缺集计算（`missingEpisodeNumbers`）、`resolve_page` 延迟解析标记、下载参数构建（`--continue` / `--no-part` / `--concurrent-fragments`）、yt-dlp 格式/进度解析、下载 URL 规范化/去重、文件名清理与防覆盖、剪贴板 URL 提取、字幕格式化、字幕延迟计算与格式化、睡眠定时剩余时间格式化、音轨显示名格式化、云端 Base URL/模型归一化与 Provider 就绪检查、媒体库多关键词搜索/状态筛选/时长筛选/5 种排序、滚轮音量换算与 media_kit 音量标度映射、A-B 循环默认区间与 A/B 夹取、十分之一秒时间戳格式化、时间轴 A/B 手柄拖动组件、工具校验文件解析/SHA-256/大小格式化、真实 ffmpeg 字幕流水线，以及录制参数构建与真实 MP4 / GIF / 字幕烧录导出。
+当前 83 项测试覆盖 SRT 解析、剧集文件名识别、SQLite 媒体/剧集/多列表/下载任务/字幕任务/片头片尾/书签（含 `hasSegments` 判定）、数据库重开与旧库迁移（封面帧 / 下载扩展列 / resolved_url / resolve_page / source_url / outro_duration_ms）、媒体路径重命名、片头片尾同剧集继承候选顺序、片头片尾相对片尾时长在不同视频总时长下的解析、两点选点组件双点拖动与点击取帧、列表循环推进 / 回绕顺序与手动上一项逆序、观看进度帧条件与播放中冻结 / 暂停恢复规则、下载 / 缓冲进度条比例（本地、边下边看、远程）、网页播放解析模板与 Cookie 挑战、规则包匹配 / htmlRegex / jsonScript / postJson / 字段校验 / htmlLinks 选集、应用内规则示例模板合法性校验、MacCMS 选集链接与 ninePlayData `eps` 识别、下载剧集标题解析（seriesTitle + 集号 / 带站点后缀）、播放列表剧集 / 导入列表 / 标题分组与排序、缺集计算（`missingEpisodeNumbers`）、`resolve_page` 延迟解析标记、下载参数构建（`--continue` / `--no-part` / `--concurrent-fragments`）、yt-dlp 格式/进度解析、下载 URL 规范化/去重、文件名清理与防覆盖、剪贴板 URL 提取、字幕格式化、无云端时字幕目标语言回退（`subtitle_mode`）、字幕延迟计算与格式化、睡眠定时剩余时间格式化、音轨显示名格式化、云端 Base URL/模型归一化与 Provider 就绪检查、媒体库多关键词搜索/状态筛选/时长筛选/5 种排序、滚轮音量换算与 media_kit 音量标度映射、A-B 循环默认区间与 A/B 夹取、十分之一秒时间戳格式化、时间轴 A/B 手柄拖动组件、工具校验文件解析/SHA-256/大小格式化、真实 ffmpeg 字幕流水线，以及录制参数构建与真实 MP4 / GIF / 字幕烧录导出。
 
-Windows 实机已验证：`--tray-smoke`、`--mini-smoke`、`--sleep-smoke`、`--audio-smoke`、`--frame-smoke`、`--cloud-smoke`、`--tools-smoke`、`--record-clip` 与真实本地 Whisper 识别；真实鼠标/键盘事件覆盖右键菜单、A-B 循环（含回跳与清除）、长按 2×、滚轮音量、单击暂停/恢复、双击极简全屏、悬停帧预览；0.23.0 追加验证标题栏拖动（45 步慢速拖动窗口位置与光标 1:1 同步）、单击标题栏不位移、双击最大化/还原、迷你小窗拖动与恢复按钮、静音恢复原音量、手型光标与媒体库卡片悬停；0.24.0 修复拖动掉帧根因；0.25.0 验证播放页右侧选集栏开合、剧集目录（空态/有剧集/点击分集播放）、字幕弹窗、视频信息弹窗，`--volume-smoke` 验证播放器实际音量为 80.0 / 静音 0.0 / 恢复 80.0；安装程序完成静默安装/卸载、升级验证与中英文向导截图检查。0.26.0 验证小窗自动隐藏与进度/音量调整、下载当前视频、手动剧集分组等；0.27.0 用 `--loop-smoke` 与组件测试验证 A-B 时间轴内联拖动、取消恢复与回跳。0.28.0 用隔离临时数据库完成 `--cover-smoke`（真实封面帧）、`--series-smoke`（手动剧集分组与非当前视频书签）与 `--download-smoke`（本地限速 HTTP：去重、重命名、边下边看、完成后入库与路径迁移）。0.29.0 用 `--series-smoke` 验证片头片尾按视频保存、同剧集未保存视频临时继承、保存后转自有、重置后停用继承；`--playlist-loop-smoke` 验证自动下一集、首尾循环与关闭后播完暂停；单实例测试验证第二次启动转交旧实例后退出；录制片段隔离播放并截图确认画面正常；通过应用内截图检查视频设置新分组、片头片尾弹窗、字幕文件管理、播放页选集缩略图与循环按钮、下载完成封面、整图遮罩视频列表卡片与三列详情。0.30.0 用 `--remote-smoke` 验证远程播放入库、去重、视频列表播放；截图确认远程标记/下载/置灰项；远程与录制片段隔离播放均确认正常渲染；本地列表循环回归通过；构建版本 0.30.0+30。0.31.0 用 `--cover-freeze-smoke` 对比播放中与暂停后的缩略图截图，验证播放冻结、暂停刷新；`--loop-context-smoke` 验证媒体库回退与侧栏点击后的列表循环；`--playlist-loop-smoke`、`--series-smoke`、`--remote-smoke` 回归通过；构建版本 0.31.0+31。0.32.0 用 `--queue-nav-smoke` 验证手动上一项 / 下一项保留当前进度并可续播、循环开启首尾回绕、循环关闭边界不动、单项列表不重播；应用内截图确认底栏新按钮；`--playlist-loop-smoke`、`--loop-context-smoke`、`--series-smoke`、`--cover-freeze-smoke` 回归通过；构建版本 0.32.0+32。0.33.0 用 `--startup-resume-smoke`、`--minimal-chrome-smoke`（含合成鼠标移入 / 移出）、`--web-smoke`、`--download-smoke`（500 KB/s 边下边看）与 `--ui-shot player` 验证启动画面、全屏控件、网页播放兜底及进度条三色 / 下载进度胶囊；`--queue-nav-smoke`、`--playlist-loop-smoke`、`--loop-context-smoke`、`--series-smoke` 回归通过；构建版本 0.33.0+33。0.34.0 用 `--resolver-rules-smoke`（本地规则包：匹配 / 启停 / 优先级 / 导入删除 / 无效规则）、`--resolve-flow-smoke`（顶部解析条、单集 / 多集 / 失败弹窗全流程）、`--web-smoke`（两个网页地址分别 29 / 206 集并切到第 2 集）、`--download-remote-smoke`（当前远程网页下载：解析中保持播放、胶囊 5%、完成后切本地并继续播放）、`--download-smoke`、`--ui-shot web-resolvers` 与既有回归通过；构建版本 0.34.0+34。0.35.0 用 `--download-current-smoke`（真实 206 集页面、本地规则页）、`--batch-download-smoke`（3 集懒解析批量下载 + 自动切换）、`--auto-refresh-smoke`（失效流自动刷新恢复）、扩展 `--web-smoke`（真实页面点击当前视频 / 当前集不重启、手动刷新保持位置）与 `--download-remote-smoke`、`--resolve-flow-smoke`、全部既有回归（隔离测试库音量 0）通过；以 `--ui-shot library / library-series / downloads` 截图确认剧集合并、分集弹窗与展开后的单集任务；构建版本 0.35.0+35。0.36.0 用 `--download-concurrency-smoke`（测试库同时任务数 2 / 分片并发 4：3 个任务中最多 2 个同时下载、第 3 个排队，最终全部完成且文件存在）、媒体库种子数据验证（导入列表标题被改写仍合并；带站点后缀的 1/2/5 集合并并显示缺少 3–4 集）与 `--ui-shot library / library-series / download-settings` 通过；构建版本 0.36.0+37。0.37.0 用 `--resolver-rules-smoke`（含导出自定义规则成功与内置提供方导出拒绝）、`--batch-download-smoke`（同时下载任务数 4 时 3 集全部完成，弹窗文案显示当前并发 4）与 `--ui-shot resolver-guide / web-resolvers / library-series` 通过；构建版本 0.37.0+38。
+Windows 实机已验证：`--tray-smoke`、`--mini-smoke`、`--sleep-smoke`、`--audio-smoke`、`--frame-smoke`、`--cloud-smoke`、`--tools-smoke`、`--record-clip` 与真实本地 Whisper 识别；真实鼠标/键盘事件覆盖右键菜单、A-B 循环（含回跳与清除）、长按 2×、滚轮音量、单击暂停/恢复、双击极简全屏、悬停帧预览；0.23.0 追加验证标题栏拖动（45 步慢速拖动窗口位置与光标 1:1 同步）、单击标题栏不位移、双击最大化/还原、迷你小窗拖动与恢复按钮、静音恢复原音量、手型光标与媒体库卡片悬停；0.24.0 修复拖动掉帧根因；0.25.0 验证播放页右侧选集栏开合、剧集目录（空态/有剧集/点击分集播放）、字幕弹窗、视频信息弹窗，`--volume-smoke` 验证播放器实际音量为 80.0 / 静音 0.0 / 恢复 80.0；安装程序完成静默安装/卸载、升级验证与中英文向导截图检查。0.26.0 验证小窗自动隐藏与进度/音量调整、下载当前视频、手动剧集分组等；0.27.0 用 `--loop-smoke` 与组件测试验证 A-B 时间轴内联拖动、取消恢复与回跳。0.28.0 用隔离临时数据库完成 `--cover-smoke`（真实封面帧）、`--series-smoke`（手动剧集分组与非当前视频书签）与 `--download-smoke`（本地限速 HTTP：去重、重命名、边下边看、完成后入库与路径迁移）。0.29.0 用 `--series-smoke` 验证片头片尾按视频保存、同剧集未保存视频临时继承、保存后转自有、重置后停用继承；`--playlist-loop-smoke` 验证自动下一集、首尾循环与关闭后播完暂停；单实例测试验证第二次启动转交旧实例后退出；录制片段隔离播放并截图确认画面正常；通过应用内截图检查视频设置新分组、片头片尾弹窗、字幕文件管理、播放页选集缩略图与循环按钮、下载完成封面、整图遮罩视频列表卡片与三列详情。0.30.0 用 `--remote-smoke` 验证远程播放入库、去重、视频列表播放；截图确认远程标记/下载/置灰项；远程与录制片段隔离播放均确认正常渲染；本地列表循环回归通过；构建版本 0.30.0+30。0.31.0 用 `--cover-freeze-smoke` 对比播放中与暂停后的缩略图截图，验证播放冻结、暂停刷新；`--loop-context-smoke` 验证媒体库回退与侧栏点击后的列表循环；`--playlist-loop-smoke`、`--series-smoke`、`--remote-smoke` 回归通过；构建版本 0.31.0+31。0.32.0 用 `--queue-nav-smoke` 验证手动上一项 / 下一项保留当前进度并可续播、循环开启首尾回绕、循环关闭边界不动、单项列表不重播；应用内截图确认底栏新按钮；`--playlist-loop-smoke`、`--loop-context-smoke`、`--series-smoke`、`--cover-freeze-smoke` 回归通过；构建版本 0.32.0+32。0.33.0 用 `--startup-resume-smoke`、`--minimal-chrome-smoke`（含合成鼠标移入 / 移出）、`--web-smoke`、`--download-smoke`（500 KB/s 边下边看）与 `--ui-shot player` 验证启动画面、全屏控件、网页播放兜底及进度条三色 / 下载进度胶囊；`--queue-nav-smoke`、`--playlist-loop-smoke`、`--loop-context-smoke`、`--series-smoke` 回归通过；构建版本 0.33.0+33。0.34.0 用 `--resolver-rules-smoke`（本地规则包：匹配 / 启停 / 优先级 / 导入删除 / 无效规则）、`--resolve-flow-smoke`（顶部解析条、单集 / 多集 / 失败弹窗全流程）、`--web-smoke`（两个网页地址分别 29 / 206 集并切到第 2 集）、`--download-remote-smoke`（当前远程网页下载：解析中保持播放、胶囊 5%、完成后切本地并继续播放）、`--download-smoke`、`--ui-shot web-resolvers` 与既有回归通过；构建版本 0.34.0+34。0.35.0 用 `--download-current-smoke`（真实 206 集页面、本地规则页）、`--batch-download-smoke`（3 集懒解析批量下载 + 自动切换）、`--auto-refresh-smoke`（失效流自动刷新恢复）、扩展 `--web-smoke`（真实页面点击当前视频 / 当前集不重启、手动刷新保持位置）与 `--download-remote-smoke`、`--resolve-flow-smoke`、全部既有回归（隔离测试库音量 0）通过；以 `--ui-shot library / library-series / downloads` 截图确认剧集合并、分集弹窗与展开后的单集任务；构建版本 0.35.0+35。0.36.0 用 `--download-concurrency-smoke`（测试库同时任务数 2 / 分片并发 4：3 个任务中最多 2 个同时下载、第 3 个排队，最终全部完成且文件存在）、媒体库种子数据验证（导入列表标题被改写仍合并；带站点后缀的 1/2/5 集合并并显示缺少 3–4 集）与 `--ui-shot library / library-series / download-settings` 通过；构建版本 0.36.0+37。0.37.0 用 `--resolver-rules-smoke`（含导出自定义规则成功与内置提供方导出拒绝）、`--batch-download-smoke`（同时下载任务数 4 时 3 集全部完成，弹窗文案显示当前并发 4）与 `--ui-shot resolver-guide / web-resolvers / library-series` 通过；构建版本 0.37.0+38。0.37.1 用 `--library-first-play-smoke` 验证安装 / 重启后首次从媒体库点击（被恢复的最近视频与另一个视频两种情形）都立即播放、位置推进、无错误，并截图确认画面；`--queue-nav-smoke`、`--startup-resume-smoke`、`--minimal-chrome-smoke` 回归通过；构建版本 0.37.1+39。0.37.2 用 `--download-remote-smoke`（本地限速网页：下载完成后输出媒体记录的 `source_url` 保留原页面地址）与 `--batch-download-smoke`（并发 2、3 集全部完成，自动切换后的本地条目来源地址匹配当前集页面）验证来源地址；`--ui-shot video-info / downloads` 截图确认来源地址面板与下载卡片来源主机。0.37.3 用 `--subtitle-local-smoke`（本地自制的英文语音样片、无云端密钥环境）验证请求 English 时回退为「仅识别原文」、任务完成并挂载 SRT；`--ui-shot studio` 截图确认本地字幕说明与禁用的翻译语言。0.37.4 用 `--saved-file-smoke` 验证截图 / 录制保存通知绑定文件与操作、播放工具保留最近文件；`--web-smoke` 本地规则页（`LUMAREEL_WEB_LIBRARY_RETURN=1`）验证切到媒体库再点当前视频位置 4366→6866ms、直链不变、无重开、无解析、继续播放；`--resolve-flow-smoke` 验证单集弹窗点击播放后 `singleResolvingAfterTap=false`、多集导入与播放 / 失败弹窗关闭；`--queue-nav-smoke`、`--startup-resume-smoke`、`--minimal-chrome-smoke` 回归通过；`--ui-shot player-queue / video-info / downloads / studio` 截图确认右侧剧集分组、来源地址与本地字幕；构建版本 0.37.4+42。0.37.5 用 `--segments-skip-smoke` 验证片头前 2 秒 / 片尾最后 3 秒自动跳过（400ms→2200ms、结尾前 1500ms→14966ms）；`--ui-shot segments` 与 `LUMAREEL_SEGMENTS_ADVANCED=1` 验证两点相对时长与高级四点界面；`--same-playback-smoke` 验证本地播放时切标签回来、从媒体库点当前视频、暂停后切标签回来均不重开视频面且画面正常（`tabDidNotReopen` / `sameClickDidNotReopen` / `pausedTabDidNotReopen` 均为 true）；`--web-smoke` 本地规则页验证媒体库返回与标签切回均不重开 / 不解析；`--startup-resume-smoke`、`--queue-nav-smoke`、`--minimal-chrome-smoke`、`--series-smoke`、`--library-first-play-smoke` 回归通过；`--saved-file-smoke`、`--subtitle-local-smoke`、`--resolve-flow-smoke`、`--download-remote-smoke`、`--batch-download-smoke` 在最终构建复验；`--mini-end-smoke` 验证小窗自然播完 / 定时睡眠的结束遮罩、重播与继续播放（`endedFlag=true`、`replayClearedEnded=true`、`sleepPausedFlag=true`、`sleepResumeCleared=true`，两张截图确认遮罩与按钮）；构建版本 0.37.5+43。
 
 ## 当前限制与未验证项
 
@@ -453,6 +492,14 @@ Windows 实机已验证：`--tray-smoke`、`--mini-smoke`、`--sleep-smoke`、`-
 - 云端翻译配置已通过 `--cloud-smoke` 验证 DPAPI 加密写入/读取/清除、密钥不落 SQLite 及测试连接失败路径；没有真实 API Key，因此未验证真实云端翻译成功响应（仅验证无 Key 与连接失败路径）。macOS Keychain 后备路径与设置页云端表单尚未人工点击验收。
 - 录制是「当前播放视频流片段」而非桌面录屏；字幕烧录按原始 SRT 时间与默认样式，不包含延迟和字号设置。已用真实 `--record-clip` 导出验证 3 秒 H.264/AAC + 烧录字幕 MP4，并验证 GIF 导出；截图 / 录制 / 悬停帧预览依赖 ffmpeg。
 - 剪贴板监听与快速打开为应用运行时轮询 + 应用内 `Ctrl+Shift+Space`，不是独立系统弹窗或系统级全局热键。
+- 0.37.2 来源地址：只记录下载任务创建时的原始 URL；如果下载页清空已完成任务或数据库来自更早且任务已删除的版本，旧本地文件无法回填来源地址。视频信息 / 剧集详情 / 下载卡片展示的是这个 URL 或主机，不会主动探测页面标题或更新为跳转后的地址；远程地址可能包含临时签名。多站点同剧名仍按剧名归入同一个本地剧集，这是当前分组规则，不按站点拆分；需要按站点区分时可看来源主机，手动分组可覆盖归属。
+- 0.37.3 本地字幕：本地识别需要 `whisper-cli.exe`、DLL 与模型；没有本地 Whisper 时云端 API 不能替代语音识别。无云端密钥时，请求非「仅识别原文」的目标语言会自动回退为原文识别，而不是翻译失败；如需翻译必须配置云端 API。Whisper 为本地模型，识别语言、标点与准确率受模型大小和音频质量影响；`-l auto` 可能判断错语言，长视频耗时较长。测试用的语音样片是本地 TTS 生成的英文，不代表其他语言 / 音乐 / 噪声场景。
+- 0.37.4 解析复用：`ResolvedInfo.playUrl` 是在解析阶段额外准备的直链；某些站点需要合并音视频或无法给出单文件直链时仍可能没有 `playUrl`，此时点播放会按原逻辑再解析一次。直链过期、播放出错或手动刷新仍会重新解析；自动刷新同一地址每分钟最多 2 次。点击正在健康播放的远程视频 / 当前集只回到播放页并保留缓冲；需要强制重取地址请用右侧刷新、F5 或右键「重新加载当前视频」。右侧剧集合并只作用于通用播放列表；正在播放某个本地剧集或远程多集时，右侧分别保持分集列表 / 集号网格，它们本身已是单剧视图。`--web-smoke` 的返回场景与 `--resolve-flow-smoke` 复用断言使用本地限速演示页验证，未在两个真实站点重复 0.37.4 的解析次数统计。
+- 0.37.4 保存文件快捷入口：截图 / 录制提示中的按钮与「在文件夹中显示」依赖 Windows Explorer / 系统默认图片查看器；自动化测试校验了通知与文件路径、最近文件记录和截图，但未用真实鼠标点击系统弹窗 / 资源管理器窗口验证。播放工具里的「最近截图」「最近录制」只保留本次运行中最近一次保存，应用重启后需从「文档 / Lumareel / Screenshots」或「Recordings」文件夹查找（设置页仍有打开文件夹按钮）。
+- 0.37.5 片头片尾：简易两点模式固定片头从 00:00 开始、片尾到视频结尾；若片头从中间开始或片尾不到结尾，需要切到「高级四点」。片尾改用「最后 N 秒」保存，片头改用「前 N 秒」保存，因此各集时长不同也会自动适配；但同一剧集如果各集片头长度本身不同，仍需在该集单独调整。旧版绝对值继承到不同时长视频时，仅对“靠近原片尾”的终点自动改按目标结尾，属于近似规则；对旧数据重新保存一次两点模式即可变为相对时长。自动跳过依赖播放器 seek，实际落点会受关键帧 / 解码影响（冒烟实测片头 400ms→2200ms、片尾结尾前 1500ms→14966ms）。切换为两点模式会强制片头起点 00:00、片尾终点为视频结尾，自定义的四段设置需留在高级模式。
+- 0.37.5 切回播放不刷新：为保持画面与缓冲，切到其它标签再回到「正在播放」，或点击正在播放的同一本地 / 远程视频时，会复用已挂载的视频表面（`videoSurfaceRevision` 不变）并跳过重开；首次启动挂载、普通 / 极简 / 迷你模式切换，以及手动刷新 / F5 / 播放失败自动恢复仍会重新打开或重新解析。正在加载中、失败状态、临时下载或新打开其它视频不走跳过路径。已用 `--same-playback-smoke`（本地播放 / 暂停 / 同一视频点击）与 `--web-smoke`（远程媒体库返回与标签切回）验证并截图确认画面；未用真实鼠标逐个点击侧栏标签与媒体库卡片做录屏，也未在多种显卡 / 音频设备组合下重复验证。
+- 0.37.5 小窗结束状态：只有“播放真正自然结束且没有自动下一集 / 重播”或“定时睡眠到点暂停”时才显示结束 / 睡眠遮罩；手动拖到末尾后暂停、手动暂停或列表循环自动切到下一集时不显示。遮罩上的按钮在冒烟中通过控制器调用验证，未用真实鼠标点击小窗遮罩按钮。若视频在片尾前被手动暂停，画面仍可能是任意一帧；结束遮罩只负责说明并覆盖最后一帧，不改变原视频内容。
+- 0.37.5 极简全屏上下遮罩：普通播放页的控件与进度条常驻，因此顶部 / 底部可读性渐变仍始终显示；极简全屏里渐变现在跟随 `chromeVisible` 以 180ms 淡入 / 淡出，控件隐藏时不再压暗画面。冒烟通过 `minimal_chrome_visible` / `minimal_chrome_hidden` 等截图确认，但未用真实鼠标在多种显示器 / HDR 环境下测量像素亮度；若你仍觉得控件显示时底部过暗，可以再调低渐变色强或改为只在进度条区域加深。
 - 书签仅对本地媒体持久化，在线播放暂不支持保存；书签面板与工具面板已做截图和逻辑/数据库测试，尚未逐项做真实鼠标点击验收。媒体库搜索/筛选/排序的过滤逻辑有单元测试和实际截图，搜索框输入与下拉排序尚未做真实点击验收；标题搜索不检索字幕文本。
 - 系统托盘已通过 `--tray-smoke` 验证隐藏/恢复/关闭到托盘，并用 UI Automation 与截图确认托盘图标出现在隐藏图标面板；托盘右键菜单点击未做人工验收。Windows 11 默认收进隐藏图标面板；macOS 托盘行为未实机验证。睡眠定时（到点真实暂停）与迷你小窗（尺寸/置顶/恢复）已通过 `--sleep-smoke` / `--mini-smoke` 验证；“播完暂停”分支未单独自动化测试。音轨切换与逐帧步进已通过 `--audio-smoke` / `--frame-smoke` 验证；音轨选择不跨重启保存，精确跳转提供 ±0.1 秒微调而非任意毫秒输入。
 - 真实鼠标事件（Win32 鼠标注入 + 截图）已验证：右键快捷菜单、设 A 点 / 设 B 点、时间轴 A/B 标记与区间高亮、步骤条「清除」、循环回跳（A=00:05 / B=00:09 时位置在 05–09 间循环，清除后继续播放到 00:12 / 00:14）、长按 2× 与松开恢复（不修改持久化 speed）、滚轮音量（1.00→0.95→1.00）、单击暂停/恢复、双击进入极简全屏、Esc 恢复、时间轴悬停帧预览。工具面板、书签面板、设置页开关、托盘右键菜单、搜索/筛选/排序控件尚未逐项做真实鼠标点击验收；极简全屏中的完整鼠标/键盘交互与 macOS 对应行为未验证。
@@ -482,6 +529,7 @@ Windows 实机已验证：`--tray-smoke`、`--mini-smoke`、`--sleep-smoke`、`-
 - 0.36.0 的未下载远程合并与剧集详情：已导入的远程集现在优先按「网页解析导入」视频列表的成员关系合并，即使标题被播放改写或缺少集号也能合并；不是通过该流程导入、也解析不出「第N集」的远程条目仍会单条显示。本地组与远程组同名时仍分成两张卡（本地 / 远程徽标），下载完成后不会自动把远程条目替换为本地条目或合并为一组。剧集详情里的「缺少」只统计编号最小到最大之间的空号，不判断编号之前是否缺集，也不检测重复集号；没有集号的条目不会产生缺集提示，列表中也不插入占位行，只在顶部显示缺失摘要。媒体库剧集卡、视频列表 →「剧集」卡片共用该详情弹窗；真实鼠标点击卡片未做录屏验收（点击行为由代码路径与截图验证）。
 - 0.36.0 的并发下载：设置页可调「同时下载任务数」1–4（默认 1）与「HLS / DASH 分片并发数」关 / 2 / 4 / 8（默认关）；分片并发只对分段流生效，普通 MP4 / WebM 单文件仍是单连接，**不支持单视频多段并发下载**（需要 aria2c 等外部下载器或自研 Range 分片下载器，本轮未接入）。多任务并发共享带宽，每个任务仍是独立的 yt-dlp 进程；没有单任务限速、整组暂停 / 继续或队列优先级设置；运行中调低并发数不会终止已运行任务，调高分片并发只对下次开始 / 继续的任务生效。暂停 / 继续沿用 yt-dlp `--continue`，要求目标服务器支持 Range 才能稳定续传（不支持时可能从头下载）；同时任务的进度持久化共用 550ms 节流，异常退出时可能落后于最后进度。并发能力只在本地限速服务器上做了 2 并发 + 4 分片参数验证，未对真实站点验证多任务同时下载或触发站点限速的情况；批量下载仍默认逐个任务顺序执行（除非手动把同时任务数调高）。
 - 0.37.0 的规则说明与示例：应用内「说明与示例」提供 3 个通用模板（`htmlRegex`、`player_aaaa` 风格 `jsonScript`、`ninePlayData` 风格 `postJson`），只是写法参考，不保证覆盖所有站点；模板只匹配 `example.com` 等演示域名，导入后不会自动适配真实站点，仍需按目标页面改写并测试。内置提供方由 Dart 代码实现，不能导出为规则文件；导出按钮只对自定义规则包可用，复制当前 JSON 文件（编辑中的未导入文件需直接复制原文件）；没有内置的规则包商店或在线目录。批量下载弹窗的并发提示在打开时读取当前设置，弹窗打开期间在设置页修改并发数需重新打开弹窗才会更新文案；实际 worker 始终按设置页当前值调度。示例导出通过系统文件对话框保存，尚未做真实鼠标点击导出录屏；导出服务与内置示例合法性已由规则冒烟和单元测试覆盖。
+- 0.37.1 的首次点击播放修复：首次播放 / 刚安装后从媒体库点击视频时若仍出现极少数异常（例如系统音频设备或显卡驱动初始化失败），可先按提示重试或点右侧列表再次打开；本次修复的是 `playing` 状态与首次视频画面挂载之间的竞争，未改动 mpv 解码层和驱动层。`--library-first-play-smoke` 使用两个本地样片在隔离数据库验证了被恢复视频和另一个视频的首次点击播放，并用应用内截图确认画面；未做真实鼠标从媒体库点击的录屏，也尚未在多种显卡 / 音频设备组合下重复验证。
 
 ## 目录
 

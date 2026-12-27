@@ -33,6 +33,10 @@ Future<void> resolveUrlForPlayback(
     }
     return;
   }
+  if (controller.isPlayingRemoteSource(url)) {
+    controller.returnToCurrentPlayer();
+    return;
+  }
   final host = Uri.tryParse(url)?.host ?? url;
   controller.beginUrlResolve('正在解析链接：$host');
   ResolvedInfo? info;
@@ -185,7 +189,7 @@ Future<void> _showSingleVideoDialog(
     await controller.playRemoteUrl(
       title: info.title,
       webpageUrl: url,
-      streamUrl: source?.streamUrl ?? info.resolvedUrl,
+      streamUrl: source?.streamUrl ?? info.playUrl ?? info.resolvedUrl,
     );
   }
 }

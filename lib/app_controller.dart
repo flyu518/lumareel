@@ -38,6 +38,7 @@ import 'services/player_gestures.dart';
 import 'services/secret_store.dart';
 import 'services/series_parser.dart';
 import 'services/subtitle_pipeline.dart';
+import 'services/subtitle_mode.dart';
 import 'services/subtitle_parser.dart';
 import 'services/subtitle_timing.dart';
 import 'services/tool_manager.dart';
@@ -71,6 +72,11 @@ class LumareelController extends ChangeNotifier with TrayListener {
   /// example normal <-> minimal/fullscreen or mini mode), which also needs a
   /// reopen or libmpv may present a black picture.
   int? _lastVideoSurfaceRevision;
+  /// Set when returning to the player for the already-playing remote media.
+  /// The remounted video surface must keep the current stream instead of
+  /// running the startup/recovery reopen (which used to resolve the page
+  /// again and restart buffering).
+  bool _skipNextSurfaceRecovery = false;
   bool _surfaceRefreshInFlight = false;
 
   final List<MediaItem> _library = [];
@@ -117,6 +123,10 @@ class LumareelController extends ChangeNotifier with TrayListener {
   String? subtitlePath;
   String? error;
   String? notice;
+  /// File tied to the current notice (screenshot / saved recording) and the
+  /// action label shown next to it. Cleared together with the notice.
+  String? noticeFilePath;
+  String? noticeFileActionLabel;
   int _urlResolveDepth = 0;
   /// Label of the persistent top-of-window URL resolving indicator.
   String? resolvingUrlLabel;
@@ -211,6 +221,13 @@ class LumareelController extends ChangeNotifier with TrayListener {
   Timer? _sleepTimer;
   DateTime? sleepEndsAt;
   bool sleepAtEnd = false;
+  /// True after the timed sleep countdown paused playback, until the user
+  /// resumes, seeks, or opens another video. The mini window uses it to show a
+  /// clear "睡眠定时已到" overlay instead of an unexplained last frame.
+  bool sleepPaused = false;
+  /// True when playback stopped at the natural end (including sleep-at-end)
+  /// without advancing/replaying. Cleared by replay, seek, or opening media.
+  bool playbackEnded = false;
   bool miniMode = false;
   Size? _miniPrevSize;
   Offset? _miniPrevPosition;
@@ -226,6 +243,9 @@ class LumareelController extends ChangeNotifier with TrayListener {
   String recordingFormat = 'mp4';
   bool recordSubtitles = false;
   String? recordingOutputPath;
+  /// Most recent successfully saved screenshot, used by Player Tools to let
+  /// the user reopen or reveal it without browsing to the settings folder.
+  String? lastScreenshotPath;
   String? recordingError;
   int _recordStartMs = 0;
   Future<void>? _recordingSave;
@@ -469,6 +489,59 @@ class LumareelController extends ChangeNotifier with TrayListener {
     return normalizeDownloadUrl(source) == normalizeDownloadUrl(target);
   }
 
+  /// True when the current media is healthy enough to keep as-is when the
+  /// player tab is shown again. A transient partial download or a failed /
+  /// still-loading item falls back to the normal open / recovery path.
+  bool get _canKeepCurrentPlayback {
+    final media = current;
+    if (media == null || media.transient || error != null || loading) {
+      return false;
+    }
+    if (media.isRemote) {
+      final stream = currentRemoteStreamUrl;
+      return stream != null && stream.trim().isNotEmpty;
+    }
+    return true;
+  }
+
+  /// True when [path] is the local video already loaded in the player and
+  /// playback is healthy. Clicking it again should only return to the player
+  /// and keep the current buffer / position instead of reopening the file.
+  bool _isCurrentLocalSource(String path) {
+    final media = current;
+    if (media == null || media.isRemote || !_canKeepCurrentPlayback) {
+      return false;
+    }
+    return p.equals(media.path, path);
+  }
+
+  /// Switches back to the player without reopening the current media when the
+  /// video surface mounts again. Used for a healthy current item (local or
+  /// remote); failures and transient downloads still take the normal path.
+  void _returnToPlayerKeepingCurrentPlayback() {
+    if (section != AppSection.player) {
+      _skipNextSurfaceRecovery = true;
+      setSection(AppSection.player);
+    }
+  }
+
+  /// True when [target] is the currently playing remote page and its stream is
+  /// healthy. UI flows use this to return to playback without resolving again.
+  bool isPlayingRemoteSource(String target) => _isCurrentRemoteSource(target);
+
+  /// Returns to the player for the current item without reloading it. Remote
+  /// playback keeps its existing stream and buffer; manual refresh and error
+  /// recovery remain the only paths that resolve the page again.
+  void returnToCurrentPlayer() {
+    final media = current;
+    if (media == null) return;
+    if (_canKeepCurrentPlayback) {
+      _returnToPlayerKeepingCurrentPlayback();
+    } else {
+      setSection(AppSection.player);
+    }
+  }
+
   MediaItem? _queueItemForPath(String path) {
     final item = mediaAtPath(path);
     if (item != null) return item;
@@ -605,6 +678,24 @@ class LumareelController extends ChangeNotifier with TrayListener {
         _db.upsertDownloadTask(task);
       }
     }
+    // Backfill source URLs for media downloaded by older versions while the
+    // completed download task (which still knows its original URL) exists.
+    var backfilledSources = false;
+    for (final task in downloadTasks) {
+      if (task.status != DownloadStatus.completed) continue;
+      final output = task.outputPath;
+      if (output == null || output.trim().isEmpty) continue;
+      final sourced = _sourceUrlForTask(task);
+      if (sourced == null) continue;
+      final media = mediaAtPath(output);
+      if (media == null || media.isRemote) continue;
+      if ((media.sourceUrl ?? '').trim().isEmpty) {
+        media.sourceUrl = sourced;
+        _db.upsertMedia(media);
+        backfilledSources = true;
+      }
+    }
+    if (backfilledSources) _reloadCollections();
 
     subtitleTasks = _db.loadSubtitleTasks();
     for (final task in subtitleTasks) {
@@ -965,6 +1056,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
       _sleepTimer?.cancel();
       _sleepTimer = null;
       sleepEndsAt = null;
+      playbackEnded = true;
+      sleepPaused = false;
       if (playing) {
         try {
           await player.pause();
@@ -995,6 +1088,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
       } catch (_) {}
     }
     position = duration;
+    playbackEnded = true;
+    sleepPaused = false;
     _notify();
   }
 
@@ -1004,6 +1099,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
     media.lastPositionMs = 0;
     if (!media.isRemote && !media.transient) _persistMedia(media);
     position = Duration.zero;
+    playbackEnded = false;
+    sleepPaused = false;
     playheadTick.value++;
     _notify();
     try {
@@ -1090,7 +1187,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     final remoteItem = item;
     if (remoteItem != null && remoteItem.isRemote) {
       if (_isCurrentRemoteSource(remoteItem.path)) {
-        setSection(AppSection.player);
+        _returnToPlayerKeepingCurrentPlayback();
         return;
       }
       remoteItem.lastPlayedAt = now;
@@ -1101,6 +1198,11 @@ class LumareelController extends ChangeNotifier with TrayListener {
         autoplay: autoplay,
         startAtMs: startAtMs,
       );
+      return;
+    }
+    final localItem = item;
+    if (localItem != null && _isCurrentLocalSource(localItem.path)) {
+      _returnToPlayerKeepingCurrentPlayback();
       return;
     }
     if (item == null) {
@@ -1162,11 +1264,25 @@ class LumareelController extends ChangeNotifier with TrayListener {
     final startupRestore =
         restorePath != null && current?.path == restorePath;
     if (restorePath != null) _startupVideoWarmupPath = null;
+    final firstSurfaceMount = _lastVideoSurfaceRevision == null;
     final revision = videoSurfaceRevision;
     final surfaceRemount =
         _lastVideoSurfaceRevision == revision && current != null;
     _lastVideoSurfaceRevision = revision;
-    if (!startupRestore && !surfaceRemount) return;
+    final skipRecovery = _skipNextSurfaceRecovery;
+    _skipNextSurfaceRecovery = false;
+    if (skipRecovery && !firstSurfaceMount && _canKeepCurrentPlayback) {
+      // Returning from another section / clicking the current video while the
+      // current playback is healthy: keep mpv's video surface, stream,
+      // position and buffer without reopening or resolving anything.
+      return;
+    }
+    // The first playback after launch may open before any Video surface exists
+    // (for example the first click from the library). Reopen once after the
+    // surface mounts, just like a startup restore or mode remount, so picture
+    // and playback state are synchronized.
+    final firstPlayback = firstSurfaceMount && current != null;
+    if (!startupRestore && !surfaceRemount && !firstPlayback) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_reopenCurrentForVideoSurface());
     });
@@ -1190,12 +1306,26 @@ class LumareelController extends ChangeNotifier with TrayListener {
       final savedLoopA = loopAms;
       final savedLoopB = loopBms;
       if (media.isRemote) {
-        await _openRemoteItem(
-          media,
-          autoplay: wasPlaying,
-          switchSection: false,
-          startAtMs: resumeMs,
-        );
+        final stream = currentRemoteStreamUrl;
+        if (stream != null && stream.trim().isNotEmpty) {
+          // Reuse the stream that was already resolved for this page. A
+          // surface remount (startup, minimal/mini switch, first playback)
+          // must never trigger another webpage resolve.
+          await _openMedia(
+            media,
+            autoplay: wasPlaying,
+            switchSection: false,
+            startAtMs: resumeMs,
+            streamUrl: stream,
+          );
+        } else {
+          await _openRemoteItem(
+            media,
+            autoplay: wasPlaying,
+            switchSection: false,
+            startAtMs: resumeMs,
+          );
+        }
       } else {
         await _openMedia(
           media,
@@ -1278,9 +1408,12 @@ class LumareelController extends ChangeNotifier with TrayListener {
     required String webpageUrl,
     String? streamUrl,
   }) async {
-    setSection(AppSection.player);
     final target = webpageUrl.trim();
-    if (_isCurrentRemoteSource(target)) return;
+    if (_isCurrentRemoteSource(target)) {
+      _returnToPlayerKeepingCurrentPlayback();
+      return;
+    }
+    setSection(AppSection.player);
     final direct = streamUrl ?? await _resolveDirectUrl(target);
     final now = DateTime.now().millisecondsSinceEpoch;
     final cleanTitle = title.trim().isEmpty ? '在线视频' : title.trim();
@@ -1504,7 +1637,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
   /// Plays one episode from the current remote webpage's episode list.
   Future<void> playRemoteEpisode(WebPlaybackEpisode episode) async {
     if (_isCurrentRemoteSource(episode.url)) {
-      setSection(AppSection.player);
+      _returnToPlayerKeepingCurrentPlayback();
       return;
     }
     WebPlaybackSource? source;
@@ -1635,7 +1768,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     } else if (!_segmentInheritanceDisabled.contains(item.path)) {
       final source = _inheritedSegmentSource(item);
       if (source != null) {
-        segments = _db.loadSegments(source.path);
+        segments = _inheritedSegmentsFrom(source, item);
         segmentsInherited = true;
         segmentsInheritedFrom = source;
       } else {
@@ -1654,10 +1787,17 @@ class LumareelController extends ChangeNotifier with TrayListener {
     position = Duration.zero;
     duration = Duration(milliseconds: item.durationMs);
     buffered = Duration.zero;
-    playing = false;
+    // Reflect the requested autoplay state immediately. The surface-mount
+    // recovery may read `playing` before mpv's async playing event arrives;
+    // leaving this false caused the first library click to reopen paused.
+    playing = autoplay;
     loading = true;
     error = null;
     notice = null;
+    playbackEnded = false;
+    sleepPaused = false;
+    noticeFilePath = null;
+    noticeFileActionLabel = null;
     _cues.clear();
     subtitleName = null;
     subtitlePath = null;
@@ -1696,6 +1836,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
       _notify();
     } catch (exception) {
       loading = false;
+      playing = false;
       error = '无法打开视频：$exception';
       _notify();
     }
@@ -1803,6 +1944,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
     if (playing) {
       await player.pause();
     } else {
+      playbackEnded = false;
+      sleepPaused = false;
       if (duration.inMilliseconds > 0 &&
           position.inMilliseconds >= duration.inMilliseconds - 300) {
         await player.seek(Duration.zero);
@@ -1823,6 +1966,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
         .clamp(0, maxMs > 0 ? maxMs : target.inMilliseconds)
         .toInt();
     final safe = Duration(milliseconds: math.max(0, ms));
+    playbackEnded = false;
+    sleepPaused = false;
     position = safe;
     playheadTick.value++;
     await player.seek(safe);
@@ -2076,27 +2221,37 @@ class LumareelController extends ChangeNotifier with TrayListener {
       }
       return;
     }
+    final currentDuration = duration.inMilliseconds > 0
+        ? duration.inMilliseconds
+        : (current?.durationMs ?? 0);
+    final introEnd = currentDuration > 0 && segments.introEndMs > currentDuration
+        ? currentDuration
+        : segments.introEndMs;
     if (segments.skipIntro &&
         segments.hasIntro &&
+        introEnd > segments.introStartMs &&
         ms >= segments.introStartMs &&
-        ms < segments.introEndMs) {
+        ms < introEnd) {
       _applyingSkip = true;
       unawaited(
         player
-            .seek(Duration(milliseconds: segments.introEndMs))
+            .seek(Duration(milliseconds: introEnd))
             .whenComplete(() => _applyingSkip = false),
       );
       _setNotice('已跳过片头');
       return;
     }
+    final outroStart = segments.resolvedOutroStartMs(currentDuration);
+    final outroEnd = segments.resolvedOutroEndMs(currentDuration);
     if (segments.skipOutro &&
         segments.hasOutro &&
-        ms >= segments.outroStartMs &&
-        ms < segments.outroEndMs) {
+        outroEnd > outroStart &&
+        ms >= outroStart &&
+        ms < outroEnd) {
       _applyingSkip = true;
       unawaited(
         player
-            .seek(Duration(milliseconds: segments.outroEndMs))
+            .seek(Duration(milliseconds: outroEnd))
             .whenComplete(() => _applyingSkip = false),
       );
       _setNotice('已跳过片尾');
@@ -2164,6 +2319,33 @@ class LumareelController extends ChangeNotifier with TrayListener {
     return null;
   }
 
+  /// Loads inherited intro/outro settings and adapts an older explicit outro
+  /// end to the target episode. A previous "end of video" value becomes the
+  /// target's own duration instead of cutting a longer episode short, and a
+  /// value longer than the target is clamped. New values should store 0
+  /// (to-end) and need no adaptation.
+  PlaybackSegments _inheritedSegmentsFrom(
+    MediaItem source,
+    MediaItem target,
+  ) {
+    final value = _db.loadSegments(source.path);
+    final targetTotal = target.durationMs;
+    if (value.outroDurationMs <= 0 && value.outroEndMs > 0) {
+      final sourceTotal = source.durationMs;
+      final wasAtEnd =
+          sourceTotal > 0 && value.outroEndMs >= sourceTotal - 1500;
+      if (targetTotal > 0 &&
+          (wasAtEnd || value.outroEndMs > targetTotal)) {
+        value.outroEndMs = targetTotal;
+      }
+    }
+    if (targetTotal > 0) {
+      if (value.outroStartMs > targetTotal) value.outroStartMs = targetTotal;
+      if (value.introEndMs > targetTotal) value.introEndMs = targetTotal;
+    }
+    return value;
+  }
+
   /// The saved or inherited intro/outro used for [media]. Inherited values
   /// are only a temporary fallback and are never written to the episode.
   PlaybackSegments segmentsFor(MediaItem media) {
@@ -2176,7 +2358,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     final source = _inheritedSegmentSource(media);
     return source == null
         ? PlaybackSegments()
-        : _db.loadSegments(source.path);
+        : _inheritedSegmentsFrom(source, media);
   }
 
   /// Non-null when [media] is currently showing inherited intro/outro values
@@ -2357,6 +2539,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
   void startSleepTimer(Duration duration) {
     _sleepTimer?.cancel();
     sleepAtEnd = false;
+    sleepPaused = false;
     sleepEndsAt = DateTime.now().add(duration);
     _sleepTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       final ends = sleepEndsAt;
@@ -2376,6 +2559,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     _sleepTimer = null;
     sleepEndsAt = null;
     sleepAtEnd = true;
+    sleepPaused = false;
     _notify();
     _setNotice('当前视频播放完后将暂停');
   }
@@ -2385,6 +2569,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     _sleepTimer = null;
     sleepEndsAt = null;
     sleepAtEnd = false;
+    sleepPaused = false;
     _notify();
     _setNotice('已取消睡眠定时');
   }
@@ -2394,6 +2579,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     _sleepTimer = null;
     sleepEndsAt = null;
     sleepAtEnd = false;
+    sleepPaused = true;
     if (playing) {
       try {
         await player.pause();
@@ -2590,7 +2776,12 @@ final args = <String>[
         workingDirectory: workingDirectory,
       ).timeout(const Duration(seconds: 60));
       if (result.exitCode == 0 && await File(target).exists()) {
-        _setNotice('截图已保存：$target');
+        lastScreenshotPath = target;
+        _setNotice(
+          '截图已保存：$target',
+          filePath: target,
+          fileActionLabel: '查看图片',
+        );
       } else {
         _setNotice('截图失败：${(result.stderr as String).trim()}');
       }
@@ -2735,7 +2926,11 @@ final args = <String>[
           await File(target).exists() &&
           await File(target).length() > 0) {
         recordingOutputPath = target;
-        _setNotice('录制已保存：$target');
+        _setNotice(
+          '录制已保存：$target',
+          filePath: target,
+          fileActionLabel: '播放片段',
+        );
         final pending = _pendingOpenAfterRecording;
         if (pending != null && p.equals(pending, target)) {
           _pendingOpenAfterRecording = null;
@@ -2781,6 +2976,72 @@ final args = <String>[
       );
     } catch (exception) {
       _setNotice('无法打开截图文件夹：$exception');
+    }
+  }
+
+  Future<void> openNoticeFile() async {
+    final path = noticeFilePath;
+    if (path == null || path.trim().isEmpty) return;
+    await openSavedFile(path);
+  }
+
+  Future<void> revealNoticeFile() async {
+    final path = noticeFilePath;
+    if (path == null || path.trim().isEmpty) return;
+    await revealSavedFile(path);
+  }
+
+  /// Opens a saved screenshot in the system image viewer or a saved recording
+  /// in the player. [inPlayer] overrides the extension-based choice.
+  Future<void> openSavedFile(String path, {bool? inPlayer}) async {
+    try {
+      if (!await File(path).exists()) {
+        _setNotice('文件已不存在：${p.basename(path)}');
+        return;
+      }
+      final ext = p.extension(path).toLowerCase();
+      const videoExtensions = {
+        '.mp4',
+        '.mkv',
+        '.webm',
+        '.mov',
+        '.m4v',
+        '.avi',
+        '.ts',
+        '.flv',
+      };
+      if (inPlayer ?? videoExtensions.contains(ext)) {
+        await openPath(path, autoplay: true);
+        return;
+      }
+      if (Platform.isWindows) {
+        await Process.start('explorer.exe', [path]);
+      } else if (Platform.isMacOS) {
+        await Process.start('open', [path]);
+      } else {
+        await Process.start('xdg-open', [path]);
+      }
+    } catch (exception) {
+      _setNotice('无法打开文件：$exception');
+    }
+  }
+
+  /// Opens the containing folder and selects [path] in Explorer/Finder.
+  Future<void> revealSavedFile(String path) async {
+    try {
+      if (!await File(path).exists()) {
+        _setNotice('文件已不存在：${p.basename(path)}');
+        return;
+      }
+      if (Platform.isWindows) {
+        await Process.start('explorer.exe', ['/select,', path]);
+      } else if (Platform.isMacOS) {
+        await Process.start('open', ['-R', path]);
+      } else {
+        await Process.start('xdg-open', [p.dirname(path)]);
+      }
+    } catch (exception) {
+      _setNotice('无法打开文件位置：$exception');
     }
   }
 
@@ -2974,6 +3235,14 @@ final args = <String>[
 
   void setSection(AppSection value) {
     if (section == value) return;
+    // Switching tabs back to "正在播放" must not reopen the media or flash a
+    // black frame when the same video surface revision is already running.
+    if (value == AppSection.player &&
+        section != AppSection.player &&
+        _canKeepCurrentPlayback &&
+        _lastVideoSurfaceRevision == videoSurfaceRevision) {
+      _skipNextSurfaceRecovery = true;
+    }
     section = value;
     _notify();
   }
@@ -3764,6 +4033,7 @@ final args = <String>[
               if (active != null && active.path == path) {
                 active.transient = false;
                 active.title = task.title;
+                active.sourceUrl ??= _sourceUrlForTask(task);
                 active.lastPlayedAt = DateTime.now().millisecondsSinceEpoch;
                 media = active;
               } else {
@@ -3771,15 +4041,27 @@ final args = <String>[
                   path: path,
                   title: task.title,
                   addedAt: task.createdAt,
+                  sourceUrl: _sourceUrlForTask(task),
                 );
               }
               _library.insert(0, media);
               _tryAssignSeries(media);
               _db.upsertMedia(media);
               _reloadCollections();
-            } else if (media.title != task.title) {
-              media.title = task.title;
-              _db.upsertMedia(media);
+            } else {
+              var changed = false;
+              if (media.title != task.title) {
+                media.title = task.title;
+                changed = true;
+              }
+              if ((media.sourceUrl ?? '').trim().isEmpty) {
+                final sourced = _sourceUrlForTask(task);
+                if (sourced != null) {
+                  media.sourceUrl = sourced;
+                  changed = true;
+                }
+              }
+              if (changed) _db.upsertMedia(media);
             }
             final switchedToLocal =
                 await _switchToDownloadedFileIfWatching(task, path);
@@ -3869,6 +4151,12 @@ final args = <String>[
     for (final task in downloadTasks) {
       if (task.id == id) return task;
     }
+    return null;
+  }
+
+  String? _sourceUrlForTask(DownloadTask task) {
+    final url = task.url.trim();
+    if (url.startsWith('http://') || url.startsWith('https://')) return url;
     return null;
   }
 
@@ -4359,18 +4647,27 @@ final args = <String>[
     required String targetLanguage,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
+    final requested = targetLanguage.trim();
+    final effective = effectiveSubtitleTargetLanguage(
+      requested,
+      cloudReady: cloudTranslationReady,
+    );
     final task = SubtitleTask(
       id: 'st-$now',
       mediaPath: media.path,
       title: media.title,
-      targetLanguage: targetLanguage,
-      useTranslation: targetLanguage != '仅识别原文',
+      targetLanguage: effective,
+      useTranslation: subtitleNeedsTranslation(effective),
       createdAt: now,
       updatedAt: now,
     );
     subtitleTasks.insert(0, task);
     _db.upsertSubtitleTask(task);
-    _setNotice('已加入字幕任务：${task.title}');
+    _setNotice(
+      requested != effective
+          ? '未配置云端翻译 API，已改为仅识别原文并生成字幕：${task.title}'
+          : '已加入字幕任务：${task.title}',
+    );
     unawaited(_scheduleSubtitleJobs());
   }
 
@@ -4401,14 +4698,22 @@ final args = <String>[
           '未检测到 whisper.cpp 或模型。请把 whisper-cli.exe 与 ggml-*.bin 放到应用数据目录的 tools 文件夹。',
         );
       }
-      final translator = task.useTranslation
-          ? cloudTranslator
-          : NoTranslationProvider();
-      if (task.useTranslation && !translator.isAvailable) {
-        throw const FormatException(
-          '未配置云端翻译 API 密钥。请在 设置 → 云端翻译 中保存 API Key，或设置 LUMAREEL_OPENAI_API_KEY 环境变量后重试，或选择「仅识别原文」。',
-        );
-      }
+    if (task.useTranslation && !cloudTranslationReady) {
+      task.useTranslation = false;
+      task.targetLanguage = subtitleOriginalOnly;
+      task.updatedAt = DateTime.now().millisecondsSinceEpoch;
+      _db.upsertSubtitleTask(task);
+      _notify();
+      _setNotice('未配置云端翻译 API，已改为仅识别原文并生成字幕：${task.title}');
+    }
+    final translator = task.useTranslation
+        ? cloudTranslator
+        : NoTranslationProvider();
+    if (task.useTranslation && !translator.isAvailable) {
+      throw const FormatException(
+        '未配置云端翻译 API 密钥。请在 设置 → 云端翻译 中保存 API Key，或设置 LUMAREEL_OPENAI_API_KEY 环境变量后重试，或选择「仅识别原文」。',
+      );
+    }
 
       final pipeline = SubtitlePipeline(
         ffmpegPath: ffmpeg,
@@ -4420,6 +4725,11 @@ final args = <String>[
       final result = await pipeline.run(
         task.mediaPath,
         onStage: (stage, progress) {
+          // The pipeline emits completed just before returning the output
+          // paths. Keep the task in "exporting" until those paths are stored
+          // together with the completed state below, so observers (UI / smoke
+          // tests) never see a completed task with no subtitle file yet.
+          if (stage == SubtitleStage.completed) return;
           task.stage = stage;
           task.progress = progress;
           task.updatedAt = DateTime.now().millisecondsSinceEpoch;
@@ -4467,12 +4777,21 @@ final args = <String>[
       if (candidate.id == id) task = candidate;
     }
     if (task == null || task.isRunning || task.isCompleted) return;
+    var fellBackToOriginal = false;
+    if (task.useTranslation && !cloudTranslationReady) {
+      task.useTranslation = false;
+      task.targetLanguage = subtitleOriginalOnly;
+      fellBackToOriginal = true;
+    }
     task.stage = SubtitleStage.queued;
     task.progress = 0;
     task.error = null;
     task.updatedAt = DateTime.now().millisecondsSinceEpoch;
     _db.upsertSubtitleTask(task);
     _notify();
+    if (fellBackToOriginal) {
+      _setNotice('未配置云端翻译 API，已改为仅识别原文重试：${task.title}');
+    }
     unawaited(_scheduleSubtitleJobs());
   }
 
@@ -4821,11 +5140,19 @@ final args = <String>[
   // Persistence helpers
   // ---------------------------------------------------------------------------
 
-  void _setNotice(String message) {
+  void _setNotice(
+    String message, {
+    String? filePath,
+    String? fileActionLabel,
+  }) {
     notice = message;
+    noticeFilePath = filePath;
+    noticeFileActionLabel = fileActionLabel;
     _noticeTimer?.cancel();
     _noticeTimer = Timer(const Duration(milliseconds: 3200), () {
       notice = null;
+      noticeFilePath = null;
+      noticeFileActionLabel = null;
       _notify();
     });
     _notify();

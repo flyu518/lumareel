@@ -6,6 +6,7 @@ import '../app_controller.dart';
 import '../models/media_item.dart';
 import '../models/subtitle_task.dart';
 import '../services/providers.dart';
+import '../services/subtitle_mode.dart';
 import '../theme.dart';
 import 'widgets.dart';
 
@@ -28,11 +29,23 @@ class StudioPage extends StatefulWidget {
 
 class _StudioPageState extends State<StudioPage> {
   String? _selectedPath;
-  String _targetLanguage = '简体中文';
+  String _targetLanguage = subtitleOriginalOnly;
+
+  @override
+  void initState() {
+    super.initState();
+    _targetLanguage = defaultSubtitleTargetLanguage(
+      cloudReady: widget.controller.cloudTranslationReady,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
+    final cloudReady = c.cloudTranslationReady;
+    final effectiveTarget = cloudReady
+        ? _targetLanguage
+        : subtitleOriginalOnly;
     final library = c.libraryItems.where((item) => !item.isRemote).toList();
     MediaItem? selected;
     for (final item in library) {
@@ -114,10 +127,10 @@ class _StudioPageState extends State<StudioPage> {
                       flex: 8,
                       child: _Selector(
                         label: '目标语言',
-                        value: _targetLanguage,
-                        items: const [
+                        value: effectiveTarget,
+                        items: [
                           DropdownMenuItem(
-                            value: '仅识别原文',
+                            value: subtitleOriginalOnly,
                             child: Text(
                               '仅识别原文（不翻译）',
                               style: TextStyle(fontSize: 13),
@@ -125,14 +138,17 @@ class _StudioPageState extends State<StudioPage> {
                           ),
                           DropdownMenuItem(
                             value: '简体中文',
+                            enabled: cloudReady,
                             child: Text('简体中文', style: TextStyle(fontSize: 13)),
                           ),
                           DropdownMenuItem(
                             value: '繁體中文',
+                            enabled: cloudReady,
                             child: Text('繁體中文', style: TextStyle(fontSize: 13)),
                           ),
                           DropdownMenuItem(
                             value: 'English',
+                            enabled: cloudReady,
                             child: Text(
                               'English',
                               style: TextStyle(fontSize: 13),
@@ -140,15 +156,19 @@ class _StudioPageState extends State<StudioPage> {
                           ),
                           DropdownMenuItem(
                             value: '日本語',
+                            enabled: cloudReady,
                             child: Text('日本語', style: TextStyle(fontSize: 13)),
                           ),
                           DropdownMenuItem(
                             value: '한국어',
+                            enabled: cloudReady,
                             child: Text('한국어', style: TextStyle(fontSize: 13)),
                           ),
                         ],
-                        onChanged: (value) =>
-                            setState(() => _targetLanguage = value ?? '简体中文'),
+                        onChanged: (value) => setState(
+                          () => _targetLanguage =
+                              value ?? subtitleOriginalOnly,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -164,7 +184,7 @@ class _StudioPageState extends State<StudioPage> {
                             : () async {
                                 await c.startSubtitleJob(
                                   media: selected!,
-                                  targetLanguage: _targetLanguage,
+                                  targetLanguage: effectiveTarget,
                                 );
                               },
                       ),
@@ -176,7 +196,6 @@ class _StudioPageState extends State<StudioPage> {
                 future: WhisperCppAsrProvider.discover(),
                 builder: (context, snapshot) {
                   final ready = snapshot.data != null;
-                  final cloudReady = c.cloudTranslationReady;
                   return Wrap(
                     spacing: 7,
                     runSpacing: 6,
@@ -188,12 +207,17 @@ class _StudioPageState extends State<StudioPage> {
                         dot: true,
                       ),
                       LTag(
-                        label: '翻译：${cloudReady ? '云端 API 已配置' : '未配置云端 API'}',
+                        label:
+                            '翻译：${cloudReady ? '云端 API 已配置' : '未配置云端 API（可仅识别原文）'}',
                         color: cloudReady ? _stSage : LColors.amber,
                         dot: true,
                       ),
-                      const Text(
-                        '本地识别需要 tools/whisper-cli.exe 与 ggml-*.bin；云端翻译在「设置 → 云端翻译」保存 API Key，或读取 LUMAREEL_OPENAI_* 环境变量。',
+                      Text(
+                        ready
+                            ? (cloudReady
+                                  ? '本地 Whisper 可直接识别原文；选择非「仅识别原文」的目标语言时会调用云端 API 翻译。'
+                                  : '本地 Whisper 可以直接生成原文字幕：目标语言已默认并限制为「仅识别原文（不翻译）」。云端 API 只用于翻译，不是本地识别的前提；在「设置 → 云端翻译」配置后才可翻译成其他语言。')
+                            : '未检测到可用的本地 Whisper。字幕识别始终需要本地 whisper-cli.exe 与 ggml-*.bin；云端 API 只负责翻译，不能替代语音识别。',
                         style: TextStyle(fontSize: 11, color: LColors.muted2),
                       ),
                     ],

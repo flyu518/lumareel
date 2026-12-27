@@ -41,6 +41,7 @@ import 'ui/cover_picker_dialog.dart';
 import 'ui/downloads_page.dart';
 import 'ui/library_series_dialog.dart';
 import 'ui/media_settings_dialog.dart';
+import 'ui/player_page.dart';
 import 'ui/resolver_guide_dialog.dart';
 import 'ui/segments_dialog.dart';
 import 'ui/subtitle_dialog.dart';
@@ -83,6 +84,12 @@ const Set<String> _devInvocationFlags = {
   '--download-current-smoke',
   '--batch-download-smoke',
   '--download-concurrency-smoke',
+  '--library-first-play-smoke',
+  '--subtitle-local-smoke',
+  '--saved-file-smoke',
+  '--segments-skip-smoke',
+  '--same-playback-smoke',
+  '--mini-end-smoke',
   '--auto-refresh-smoke',
   '--remote-smoke',
   '--ui-shot',
@@ -382,6 +389,51 @@ Future<void> main(List<String> args) async {
         : '';
     unawaited(_runDownloadConcurrencySmoke(controller, url));
   }
+  if (args.contains('--library-first-play-smoke')) {
+    unawaited(_runLibraryFirstPlaySmoke(controller));
+  }
+  final subtitleLocalSmokeIndex = args.indexOf('--subtitle-local-smoke');
+  if (subtitleLocalSmokeIndex >= 0 &&
+      subtitleLocalSmokeIndex + 1 < args.length) {
+    unawaited(
+      _runSubtitleLocalSmoke(
+        controller,
+        args[subtitleLocalSmokeIndex + 1],
+      ),
+    );
+  }
+  final savedFileSmokeIndex = args.indexOf('--saved-file-smoke');
+  if (savedFileSmokeIndex >= 0 && savedFileSmokeIndex + 1 < args.length) {
+    unawaited(
+      _runSavedFileSmoke(controller, args[savedFileSmokeIndex + 1]),
+    );
+  }
+  final segmentsSkipSmokeIndex = args.indexOf('--segments-skip-smoke');
+  if (segmentsSkipSmokeIndex >= 0 &&
+      segmentsSkipSmokeIndex + 1 < args.length) {
+    unawaited(
+      _runSegmentsSkipSmoke(
+        controller,
+        args[segmentsSkipSmokeIndex + 1],
+      ),
+    );
+  }
+  final samePlaybackSmokeIndex = args.indexOf('--same-playback-smoke');
+  if (samePlaybackSmokeIndex >= 0 &&
+      samePlaybackSmokeIndex + 1 < args.length) {
+    unawaited(
+      _runSamePlaybackSmoke(
+        controller,
+        args[samePlaybackSmokeIndex + 1],
+      ),
+    );
+  }
+  final miniEndSmokeIndex = args.indexOf('--mini-end-smoke');
+  if (miniEndSmokeIndex >= 0 && miniEndSmokeIndex + 1 < args.length) {
+    unawaited(
+      _runMiniEndSmoke(controller, args[miniEndSmokeIndex + 1]),
+    );
+  }
   final autoRefreshSmokeIndex = args.indexOf('--auto-refresh-smoke');
   if (autoRefreshSmokeIndex >= 0) {
     final url = autoRefreshSmokeIndex + 1 < args.length
@@ -471,7 +523,29 @@ Future<void> main(List<String> args) async {
       args.contains('--download-current-smoke') ||
       args.contains('--batch-download-smoke') ||
       args.contains('--auto-refresh-smoke') ||
-      (Platform.environment['LUMAREEL_SHOT_PATH'] ?? '').trim().isNotEmpty;
+      args.contains('--library-first-play-smoke') ||
+      (Platform.environment['LUMAREEL_SHOT_PATH'] ?? '').trim().isNotEmpty ||
+      (Platform.environment['LUMAREEL_SHOT_PATH_RETURN'] ?? '')
+          .trim()
+          .isNotEmpty ||
+      (Platform.environment['LUMAREEL_SHOT_PATH_NOTICE'] ?? '')
+          .trim()
+          .isNotEmpty ||
+      (Platform.environment['LUMAREEL_SHOT_PATH_TAB'] ?? '')
+          .trim()
+          .isNotEmpty ||
+      (Platform.environment['LUMAREEL_SHOT_PATH_CLICK'] ?? '')
+          .trim()
+          .isNotEmpty ||
+      (Platform.environment['LUMAREEL_SHOT_PATH_PAUSED'] ?? '')
+          .trim()
+          .isNotEmpty ||
+      (Platform.environment['LUMAREEL_SHOT_PATH_ENDED'] ?? '')
+          .trim()
+          .isNotEmpty ||
+      (Platform.environment['LUMAREEL_SHOT_PATH_SLEEP'] ?? '')
+          .trim()
+          .isNotEmpty;
   runApp(
     screenshotMode
         ? RepaintBoundary(key: _appScreenshotKey, child: app)
@@ -1235,10 +1309,11 @@ Future<void> _runSeriesSmoke(LumareelController controller) async {
         await controller.saveSegmentsFor(
           first,
           PlaybackSegments(
-            introStartMs: 1000,
+            introStartMs: 0,
             introEndMs: 3000,
-            outroStartMs: 12000,
-            outroEndMs: 15000,
+            outroStartMs: 11000,
+            outroEndMs: 0,
+            outroDurationMs: 4000,
             skipIntro: true,
             skipOutro: true,
           ),
@@ -1247,15 +1322,15 @@ Future<void> _runSeriesSmoke(LumareelController controller) async {
         await Future<void>.delayed(const Duration(milliseconds: 500));
         result['firstOwnSegmentsLoaded'] = controller.hasOwnSegments(first) &&
             controller.segments.introEndMs == 3000 &&
+            controller.segments.outroDurationMs == 4000 &&
             controller.segments.skipIntro &&
             !controller.segmentsInherited;
         await controller.openPath(second.path, autoplay: false);
         await Future<void>.delayed(const Duration(milliseconds: 500));
         result['secondInheritsPrevious'] =
-            controller.segments.introStartMs == 1000 &&
+            controller.segments.introStartMs == 0 &&
             controller.segments.introEndMs == 3000 &&
-            controller.segments.outroStartMs == 12000 &&
-            controller.segments.outroEndMs == 15000 &&
+            controller.segments.outroDurationMs == 4000 &&
             controller.segments.skipIntro &&
             controller.segments.skipOutro &&
             controller.segmentsInherited &&
@@ -1264,7 +1339,8 @@ Future<void> _runSeriesSmoke(LumareelController controller) async {
         result['inheritedSourceForSecond'] =
             controller.inheritedSegmentsSourceFor(second)?.path == first.path;
         result['segmentsForSecondInherited'] =
-            controller.segmentsFor(second).introEndMs == 3000;
+            controller.segmentsFor(second).introEndMs == 3000 &&
+            controller.segmentsFor(second).outroDurationMs == 4000;
         await controller.saveSegmentsFor(
           second,
           PlaybackSegments(
@@ -2229,6 +2305,11 @@ Future<void> _runDownloadRemoteSmoke(
         result['currentPathIsLocalAfterDone'] =
             controller.current?.path == task.outputPath &&
             controller.current?.isRemote == false;
+        result['currentSourceUrlRetained'] =
+            controller.current?.sourceUrl == target;
+        result['outputMediaSourceUrlRetained'] =
+            task.outputPath != null &&
+            controller.mediaAtPath(task.outputPath!)?.sourceUrl == target;
         result['currentFileExists'] =
             controller.current != null &&
             await File(controller.current!.path).exists();
@@ -2448,14 +2529,26 @@ Future<void> _runResolveFlowSmoke(
           _appNavigatorKey.currentState?.pop();
         }
       }
-      await singleFuture.timeout(
+      var singleResolvingAfterTap = false;
+      var singleFinished = false;
+      final singleTracked = singleFuture.whenComplete(() {
+        singleFinished = true;
+      });
+      final singleWaitDeadline = DateTime.now().add(
         const Duration(seconds: 35),
-        onTimeout: () {},
       );
+      while (!singleFinished && DateTime.now().isBefore(singleWaitDeadline)) {
+        if (singleTapped && controller.resolvingUrl) {
+          singleResolvingAfterTap = true;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+      await singleTracked.timeout(const Duration(seconds: 5), onTimeout: () {});
       result['singleDialogShown'] = singleDialogShown;
       result['singleDialogShotSaved'] = singleShotSaved;
       result['singleDialogTapped'] = singleTapped;
       result['singleResolvingCleared'] = !controller.resolvingUrl;
+      result['singleResolvingAfterTap'] = singleResolvingAfterTap;
       await _waitForMediaReady(controller, timeout: const Duration(seconds: 25));
       await Future<void>.delayed(const Duration(milliseconds: 1000));
       result['singleCurrentIsDirect'] = controller.current?.path == directUrl;
@@ -2797,6 +2890,9 @@ Future<void> _runBatchDownloadSmoke(
           }
           result['outputFilesExistCount'] = outputsExist;
           result['finalCurrentIsLocal'] = controller.current?.isRemote == false;
+          result['currentSourceUrlMatchesEpisode'] =
+              currentEpisode != null &&
+              controller.current?.sourceUrl == currentEpisode.url;
           result['currentLocalExists'] =
               controller.current != null &&
               await File(controller.current!.path).exists();
@@ -2810,6 +2906,432 @@ Future<void> _runBatchDownloadSmoke(
     result['error'] = exception.toString();
   }
   await _writeSmokeResult('lumareel_batch_download_smoke.txt', result);
+  await controller.quitFromTray();
+}
+
+/// Verifies that local Whisper can produce subtitles without any cloud
+/// translation API. Requests a translated target language (English); without
+/// a cloud key the controller must fall back to original-only recognition and
+/// complete the task.
+Future<void> _runSubtitleLocalSmoke(
+  LumareelController controller,
+  String path,
+) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  try {
+    final target = path.trim();
+    if (target.isEmpty) {
+      result['error'] = 'no video path supplied';
+    } else {
+      if (controller.current?.path != target) {
+        await controller.openPath(target, autoplay: false);
+      }
+      final media = controller.current;
+      if (media == null) {
+        result['error'] = 'no media opened';
+      } else {
+        result['cloudTranslationReady'] = controller.cloudTranslationReady;
+        await controller.startSubtitleJob(
+          media: media,
+          targetLanguage: 'English',
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        final task = controller.subtitleTasks.isEmpty
+            ? null
+            : controller.subtitleTasks.first;
+        result['taskCreated'] = task != null;
+        if (task != null) {
+          result['effectiveTargetLanguage'] = task.targetLanguage;
+          result['useTranslation'] = task.useTranslation;
+          final deadline = DateTime.now().add(const Duration(seconds: 180));
+          while (DateTime.now().isBefore(deadline) &&
+              !task.isCompleted &&
+              !task.isFailed) {
+            await Future<void>.delayed(const Duration(milliseconds: 500));
+          }
+          result['stage'] = task.stage.name;
+          result['progress'] = task.progress;
+          result['error'] = task.error;
+          result['originalPathExists'] =
+              task.originalPath != null &&
+              await File(task.originalPath!).exists();
+          final mediaNow = controller.mediaAtPath(media.path);
+          result['subtitleAttached'] =
+              mediaNow?.subtitlePath != null &&
+              await File(mediaNow!.subtitlePath!).exists();
+        }
+      }
+    }
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  await _writeSmokeResult('lumareel_subtitle_local_smoke.txt', result);
+  await controller.quitFromTray();
+}
+
+/// Verifies that a saved screenshot / recording produces a clickable notice
+/// (file path + action label) and keeps the recent files available for Player
+/// Tools. Does not actually launch Explorer or a viewer from automation.
+Future<void> _runSavedFileSmoke(
+  LumareelController controller,
+  String path,
+) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  try {
+    final target = path.trim();
+    if (target.isEmpty || !File(target).existsSync()) {
+      result['error'] = 'no existing video path supplied';
+    } else {
+      if (controller.current?.path != target) {
+        await controller.openPath(target, autoplay: false);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+      final media = controller.current;
+      if (media == null) {
+        result['error'] = 'no media opened';
+      } else {
+        await controller.takeScreenshot();
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+        final shot = controller.lastScreenshotPath;
+        result['screenshotSaved'] =
+            shot != null && await File(shot).exists();
+        result['screenshotNoticeMatches'] =
+            shot != null && controller.noticeFilePath == shot;
+        result['screenshotNoticeAction'] = controller.noticeFileActionLabel;
+        final noticeShot =
+            (Platform.environment['LUMAREEL_SHOT_PATH_NOTICE'] ?? '').trim();
+        if (noticeShot.isNotEmpty) {
+          result['screenshotNoticeShotSaved'] =
+              await _captureAppScreenshot(noticeShot);
+        }
+        await controller.exportClip(
+          media: controller.mediaAtPath(target) ?? media,
+          startMs: 0,
+          endMs: 1500,
+          format: 'mp4',
+          burnSubtitles: false,
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+        final clip = controller.recordingOutputPath;
+        result['clipSaved'] = clip != null && await File(clip).exists();
+        result['clipNoticeMatches'] =
+            clip != null && controller.noticeFilePath == clip;
+        result['clipNoticeAction'] = controller.noticeFileActionLabel;
+        result['lastScreenshotRetained'] =
+            controller.lastScreenshotPath == shot;
+        await controller.pause();
+      }
+    }
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  await _writeSmokeResult('lumareel_saved_file_smoke.txt', result);
+  await controller.quitFromTray();
+}
+
+/// Verifies the simple two-point intro/outro settings on real playback:
+/// saves a 2-second intro length and a 3-second outro length (last N seconds),
+/// seeks into each skipped region and expects playback to jump past it.
+Future<void> _runSegmentsSkipSmoke(
+  LumareelController controller,
+  String path,
+) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  try {
+    final target = path.trim();
+    if (target.isEmpty || !File(target).existsSync()) {
+      result['error'] = 'no existing video path supplied';
+    } else {
+      if (controller.current?.path != target) {
+        await controller.openPath(target, autoplay: false);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      final media = controller.current;
+      if (media == null) {
+        result['error'] = 'no media opened';
+      } else {
+        final total = controller.duration.inMilliseconds > 0
+            ? controller.duration.inMilliseconds
+            : media.durationMs;
+        result['totalMs'] = total;
+        await controller.saveSegmentsFor(
+          media,
+          PlaybackSegments(
+            introStartMs: 0,
+            introEndMs: 2000,
+            outroStartMs: total > 3000 ? total - 3000 : 0,
+            outroEndMs: 0,
+            outroDurationMs: 3000,
+            skipIntro: true,
+            skipOutro: true,
+          ),
+        );
+        await controller.openPath(media.path, autoplay: false);
+        await _waitForMediaReady(controller, timeout: const Duration(seconds: 20));
+        await controller.seekTo(const Duration(milliseconds: 400));
+        if (!controller.playing) await controller.togglePlay();
+        final introDeadline = DateTime.now().add(const Duration(seconds: 8));
+        while (DateTime.now().isBefore(introDeadline) &&
+            controller.position.inMilliseconds <= 2100) {
+          await Future<void>.delayed(const Duration(milliseconds: 80));
+        }
+        result['introSkipPositionMs'] = controller.position.inMilliseconds;
+        result['introSkipped'] = controller.position.inMilliseconds >= 2000;
+        final outroProbeMs = total > 3000 ? total - 1500 : 0;
+        await controller.seekTo(Duration(milliseconds: outroProbeMs));
+        await Future<void>.delayed(const Duration(milliseconds: 1000));
+        result['outroSkipPositionMs'] = controller.position.inMilliseconds;
+        result['outroSkipped'] =
+            total > 3000 && controller.position.inMilliseconds >= total - 900;
+        result['playingAfterSkip'] = controller.playing;
+        result['error'] = controller.error;
+        await controller.pause();
+      }
+    }
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  await _writeSmokeResult('lumareel_segments_skip_smoke.txt', result);
+  await controller.quitFromTray();
+}
+
+/// Verifies the "don't refresh the same video" behavior for local playback:
+/// switching to another section and back to the player tab, then clicking the
+/// same video from the library, must keep the current media surface revision,
+/// position and playback state. Paused tab return is checked separately.
+Future<void> _runSamePlaybackSmoke(
+  LumareelController controller,
+  String path,
+) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  try {
+    final target = path.trim();
+    if (target.isEmpty || !File(target).existsSync()) {
+      result['error'] = 'no existing video path supplied';
+    } else {
+      if (controller.current?.path != target) {
+        await controller.openPath(target, autoplay: true);
+      }
+      await _waitForMediaReady(controller, timeout: const Duration(seconds: 20));
+      if (!controller.playing) await controller.togglePlay();
+      await Future<void>.delayed(const Duration(milliseconds: 2200));
+      final media = controller.current;
+      if (media == null) {
+        result['error'] = 'no media opened';
+      } else {
+        result['playingBeforeTab'] = controller.playing;
+        final tabPosBefore = controller.position.inMilliseconds;
+        final tabRevBefore = controller.videoSurfaceRevision;
+        controller.setSection(AppSection.library);
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        controller.setSection(AppSection.player);
+        await Future<void>.delayed(const Duration(milliseconds: 1300));
+        result['tabKeptPlaying'] = controller.playing;
+        result['tabPositionBeforeMs'] = tabPosBefore;
+        result['tabPositionAfterMs'] = controller.position.inMilliseconds;
+        result['tabDidNotReopen'] =
+            controller.videoSurfaceRevision == tabRevBefore;
+        result['tabDidNotRestart'] =
+            controller.position.inMilliseconds >= tabPosBefore;
+        result['tabError'] = controller.error;
+        final tabShot =
+            (Platform.environment['LUMAREEL_SHOT_PATH_TAB'] ?? '').trim();
+        if (tabShot.isNotEmpty) {
+          result['tabShotSaved'] = await _captureAppScreenshot(tabShot);
+        }
+
+        final clickPosBefore = controller.position.inMilliseconds;
+        final clickRevBefore = controller.videoSurfaceRevision;
+        controller.setSection(AppSection.library);
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        await controller.openPath(media.path, autoplay: true);
+        await Future<void>.delayed(const Duration(milliseconds: 1300));
+        result['sameClickPlaying'] = controller.playing;
+        result['sameClickSection'] = controller.section.name;
+        result['sameClickPositionBeforeMs'] = clickPosBefore;
+        result['sameClickPositionAfterMs'] = controller.position.inMilliseconds;
+        result['sameClickDidNotReopen'] =
+            controller.videoSurfaceRevision == clickRevBefore;
+        result['sameClickDidNotRestart'] =
+            controller.position.inMilliseconds >= clickPosBefore;
+        result['sameClickError'] = controller.error;
+        final clickShot =
+            (Platform.environment['LUMAREEL_SHOT_PATH_CLICK'] ?? '').trim();
+        if (clickShot.isNotEmpty) {
+          result['clickShotSaved'] = await _captureAppScreenshot(clickShot);
+        }
+
+        await controller.pause();
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        final pausedPosBefore = controller.position.inMilliseconds;
+        final pausedRevBefore = controller.videoSurfaceRevision;
+        controller.setSection(AppSection.library);
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+        controller.setSection(AppSection.player);
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+        result['pausedTabDidNotReopen'] =
+            controller.videoSurfaceRevision == pausedRevBefore;
+        result['pausedTabPositionBeforeMs'] = pausedPosBefore;
+        result['pausedTabPositionAfterMs'] = controller.position.inMilliseconds;
+        result['pausedTabStillPaused'] = !controller.playing;
+        result['pausedTabError'] = controller.error;
+        final pausedShot =
+            (Platform.environment['LUMAREEL_SHOT_PATH_PAUSED'] ?? '').trim();
+        if (pausedShot.isNotEmpty) {
+          result['pausedShotSaved'] = await _captureAppScreenshot(pausedShot);
+        }
+      }
+    }
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  await _writeSmokeResult('lumareel_same_playback_smoke.txt', result);
+  await controller.quitFromTray();
+}
+
+/// Verifies the mini-window end / sleep overlays:
+/// natural completion sets playbackEnded (screenshot), replay clears it, and a
+/// timed sleep pause sets sleepPaused (screenshot) until playback resumes.
+Future<void> _runMiniEndSmoke(
+  LumareelController controller,
+  String path,
+) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  try {
+    final target = path.trim();
+    if (target.isEmpty || !File(target).existsSync()) {
+      result['error'] = 'no existing video path supplied';
+    } else {
+      if (controller.current?.path != target) {
+        await controller.openPath(target, autoplay: true);
+      }
+      await _waitForMediaReady(controller, timeout: const Duration(seconds: 20));
+      await controller.setLoopPlaylist(false);
+      final total = controller.duration.inMilliseconds > 0
+          ? controller.duration.inMilliseconds
+          : (controller.current?.durationMs ?? 0);
+      result['totalMs'] = total;
+      if (total < 4000) {
+        result['error'] = 'video too short for mini end smoke';
+      } else {
+        await controller.setMiniMode(true);
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+        await controller.seekTo(Duration(milliseconds: total - 1200));
+        if (!controller.playing) await controller.togglePlay();
+        final endDeadline = DateTime.now().add(const Duration(seconds: 8));
+        while (!controller.playbackEnded &&
+            DateTime.now().isBefore(endDeadline)) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+        result['endedFlag'] = controller.playbackEnded;
+        result['endedPlaying'] = controller.playing;
+        result['endedPositionMs'] = controller.position.inMilliseconds;
+        result['endedError'] = controller.error;
+        final endedShot =
+            (Platform.environment['LUMAREEL_SHOT_PATH_ENDED'] ?? '').trim();
+        if (endedShot.isNotEmpty) {
+          result['endedShotSaved'] = await _captureAppScreenshot(endedShot);
+        }
+
+        await controller.togglePlay();
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+        result['replayClearedEnded'] = !controller.playbackEnded;
+        result['replayPlaying'] = controller.playing;
+        result['replayPositionMs'] = controller.position.inMilliseconds;
+
+        if (!controller.playing) await controller.togglePlay();
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        controller.startSleepTimer(const Duration(seconds: 1));
+        final sleepDeadline = DateTime.now().add(const Duration(seconds: 6));
+        while (!controller.sleepPaused &&
+            DateTime.now().isBefore(sleepDeadline)) {
+          await Future<void>.delayed(const Duration(milliseconds: 150));
+        }
+        result['sleepPausedFlag'] = controller.sleepPaused;
+        result['sleepPlaying'] = controller.playing;
+        result['sleepPositionMs'] = controller.position.inMilliseconds;
+        result['sleepError'] = controller.error;
+        final sleepShot =
+            (Platform.environment['LUMAREEL_SHOT_PATH_SLEEP'] ?? '').trim();
+        if (sleepShot.isNotEmpty) {
+          result['sleepShotSaved'] = await _captureAppScreenshot(sleepShot);
+        }
+
+        await controller.togglePlay();
+        await Future<void>.delayed(const Duration(milliseconds: 800));
+        result['sleepResumeCleared'] = !controller.sleepPaused;
+        result['sleepResumePlaying'] = controller.playing;
+        await controller.pause();
+        await controller.setMiniMode(false);
+      }
+    }
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  await _writeSmokeResult('lumareel_mini_end_smoke.txt', result);
+  await controller.quitFromTray();
+}
+
+/// Reproduces the first playback after launch from the library section:
+/// either the restored media (`LUMAREEL_FIRST_PLAY_OTHER=0`) or another
+/// library item (`=1`). The first click must actually start playing.
+Future<void> _runLibraryFirstPlaySmoke(LumareelController controller) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  try {
+    final restored = controller.current;
+    result['restoredBasename'] = restored == null
+        ? null
+        : p.basename(restored.path);
+    result['restoredSection'] = controller.section.name;
+    result['restoredPlaying'] = controller.playing;
+    final pickOther =
+        (Platform.environment['LUMAREEL_FIRST_PLAY_OTHER'] ?? '') == '1';
+    MediaItem? target;
+    if (pickOther) {
+      for (final item in controller.libraryItems) {
+        if (!item.isRemote &&
+            item.path != restored?.path &&
+            File(item.path).existsSync()) {
+          target = item;
+          break;
+        }
+      }
+    }
+    target ??= restored;
+    result['targetBasename'] = target == null ? null : p.basename(target.path);
+    result['targetIsRestored'] =
+        target != null && restored != null && target.path == restored.path;
+    if (target == null) {
+      result['error'] = 'no local media to open';
+    } else {
+      await controller.openPath(target.path, autoplay: true);
+      await Future<void>.delayed(const Duration(milliseconds: 2800));
+      result['firstClickPlaying'] = controller.playing;
+      result['firstClickLoading'] = controller.loading;
+      result['firstClickPositionMs'] = controller.position.inMilliseconds;
+      result['firstClickError'] = controller.error;
+      result['firstClickSection'] = controller.section.name;
+      final shot = (Platform.environment['LUMAREEL_SHOT_PATH'] ?? '').trim();
+      if (shot.isNotEmpty) {
+        result['shotSaved'] = await _captureAppScreenshot(shot);
+      }
+      await controller.openPath(target.path, autoplay: true);
+      await Future<void>.delayed(const Duration(milliseconds: 2200));
+      result['secondClickPlaying'] = controller.playing;
+      result['secondClickPositionMs'] = controller.position.inMilliseconds;
+      result['secondClickError'] = controller.error;
+      await controller.pause();
+    }
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  await _writeSmokeResult('lumareel_library_first_play_smoke.txt', result);
   await controller.quitFromTray();
 }
 
@@ -3054,6 +3576,78 @@ Future<void> _runWebSmoke(LumareelController controller, String url) async {
         result['sameEpisodeClickStillPlaying'] = controller.playing;
         result['sameEpisodeClickError'] = controller.error;
       }
+      if ((Platform.environment['LUMAREEL_WEB_LIBRARY_RETURN'] ?? '') == '1') {
+        final progressDeadline = DateTime.now().add(
+          const Duration(seconds: 8),
+        );
+        while (DateTime.now().isBefore(progressDeadline) &&
+            controller.position.inMilliseconds < 1200) {
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        }
+        final returnPosBefore = controller.position.inMilliseconds;
+        final returnStreamBefore = controller.currentRemoteStreamUrl;
+        final returnRevisionBefore = controller.videoSurfaceRevision;
+        final returnPath = controller.current!.path;
+        controller.setSection(AppSection.library);
+        await Future<void>.delayed(const Duration(milliseconds: 900));
+        var sawResolvingAfterReturn = false;
+        final resolveWatch = Timer.periodic(
+          const Duration(milliseconds: 20),
+          (_) {
+            if (controller.resolvingUrl) sawResolvingAfterReturn = true;
+          },
+        );
+        await controller.openPath(returnPath);
+        await Future<void>.delayed(const Duration(milliseconds: 1600));
+        resolveWatch.cancel();
+        result['libraryReturnPositionBeforeMs'] = returnPosBefore;
+        result['libraryReturnPositionAfterMs'] =
+            controller.position.inMilliseconds;
+        result['libraryReturnSection'] = controller.section.name;
+        result['libraryReturnKeptStream'] =
+            controller.currentRemoteStreamUrl == returnStreamBefore;
+        result['libraryReturnDidNotRestart'] =
+            controller.position.inMilliseconds >= returnPosBefore;
+        result['libraryReturnNoReopen'] =
+            controller.videoSurfaceRevision == returnRevisionBefore;
+        result['libraryReturnStillPlaying'] = controller.playing;
+        result['libraryReturnError'] = controller.error;
+        result['libraryReturnResolveTriggered'] = sawResolvingAfterReturn;
+        result['libraryReturnCurrentKept'] = controller.current?.path == target;
+        final returnShot =
+            (Platform.environment['LUMAREEL_SHOT_PATH_RETURN'] ?? '').trim();
+        if (returnShot.isNotEmpty) {
+          result['libraryReturnShotSaved'] =
+              await _captureAppScreenshot(returnShot);
+        }
+        controller.setSection(AppSection.library);
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        final tabPosBefore = controller.position.inMilliseconds;
+        final tabRevBefore = controller.videoSurfaceRevision;
+        var sawResolvingAfterTab = false;
+        final tabWatch = Timer.periodic(
+          const Duration(milliseconds: 20),
+          (_) {
+            if (controller.resolvingUrl) sawResolvingAfterTab = true;
+          },
+        );
+        controller.setSection(AppSection.player);
+        await Future<void>.delayed(const Duration(milliseconds: 1500));
+        tabWatch.cancel();
+        result['tabReturnPositionBeforeMs'] = tabPosBefore;
+        result['tabReturnPositionAfterMs'] = controller.position.inMilliseconds;
+        result['tabReturnDidNotRestart'] =
+            controller.position.inMilliseconds >= tabPosBefore;
+        result['tabReturnNoReopen'] =
+            controller.videoSurfaceRevision == tabRevBefore;
+        result['tabReturnStillPlaying'] = controller.playing;
+        result['tabReturnResolveTriggered'] = sawResolvingAfterTab;
+        result['tabReturnError'] = controller.error;
+        if (returnShot.isNotEmpty) {
+          result['tabReturnShotSaved'] =
+              await _captureAppScreenshot(returnShot);
+        }
+      }
       if ((Platform.environment['LUMAREEL_WEB_REFRESH'] ?? '') == '1' &&
           episodes.isNotEmpty) {
         final progressDeadline = DateTime.now().add(
@@ -3284,16 +3878,28 @@ Future<void> _runUiShot(LumareelController controller, String target) async {
         await Future<void>.delayed(const Duration(milliseconds: 2000));
       } else if (target == 'segments') {
         final media = controller.mediaAtPath(first.path) ?? first;
+        final advanced =
+            (Platform.environment['LUMAREEL_SEGMENTS_ADVANCED'] ?? '') == '1';
         await controller.saveSegmentsFor(
           media,
-          PlaybackSegments(
-            introStartMs: 1000,
-            introEndMs: 3000,
-            outroStartMs: 12000,
-            outroEndMs: 14500,
-            skipIntro: true,
-            skipOutro: true,
-          ),
+          advanced
+              ? PlaybackSegments(
+                  introStartMs: 1000,
+                  introEndMs: 3000,
+                  outroStartMs: 12000,
+                  outroEndMs: 14500,
+                  skipIntro: true,
+                  skipOutro: true,
+                )
+              : PlaybackSegments(
+                  introStartMs: 0,
+                  introEndMs: 3000,
+                  outroStartMs: 11000,
+                  outroEndMs: 0,
+                  outroDurationMs: 4000,
+                  skipIntro: true,
+                  skipOutro: true,
+                ),
         );
         await controller.openPath(media.path, autoplay: false);
         await Future<void>.delayed(const Duration(milliseconds: 600));
@@ -3372,6 +3978,20 @@ Future<void> _runUiShot(LumareelController controller, String target) async {
       } else if (target == 'downloads') {
         controller.setSection(AppSection.downloads);
         await Future<void>.delayed(const Duration(milliseconds: 1500));
+      } else if (target == 'video-info') {
+        controller.setSection(AppSection.player);
+        await Future<void>.delayed(const Duration(milliseconds: 900));
+        final navContext = _appNavigatorKey.currentContext;
+        if (navContext != null) {
+          unawaited(showVideoInfoDialog(navContext, controller));
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 1500));
+      } else if (target == 'player-queue') {
+        controller.setSection(AppSection.player);
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+      } else if (target == 'studio') {
+        controller.setSection(AppSection.studio);
+        await Future<void>.delayed(const Duration(milliseconds: 1400));
       } else if (target == 'download-settings') {
         controller.setSection(AppSection.settings);
         await Future<void>.delayed(const Duration(milliseconds: 1200));

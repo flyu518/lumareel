@@ -201,14 +201,24 @@ class _LibrarySeriesDialog extends StatelessWidget {
                         : item.title;
                     final isCurrent = controller.current?.path == item.path;
                     final isRemote = item.isRemote;
-                    final progressLabel = isRemote
-                        ? '远程 · 播放时按需解析'
+                    final sourceUrl = (isRemote
+                            ? item.path
+                            : (item.sourceUrl ?? ''))
+                        .trim();
+                    final sourceHost = sourceUrl.isEmpty
+                        ? ''
+                        : (Uri.tryParse(sourceUrl)?.host ?? '');
+                    final baseProgress = isRemote
+                        ? '远程 · ${sourceHost.isEmpty ? '在线地址' : sourceHost} · 播放时按需解析'
                         : item.durationMs > 0 && item.lastPositionMs > 1000
                         ? '看到 ${_clock(item.lastPositionMs)} / ${_clock(item.durationMs)}'
                         : item.durationMs > 0
                         ? '时长 ${_clock(item.durationMs)}'
                         : '本地视频';
-                    return Material(
+                    final progressLabel = !isRemote && sourceHost.isNotEmpty
+                        ? '$baseProgress · 来源 $sourceHost'
+                        : baseProgress;
+                    final row = Material(
                       color: isCurrent
                           ? LColors.accent.withValues(alpha: 0.10)
                           : LColors.panelSoft,
@@ -222,7 +232,7 @@ class _LibrarySeriesDialog extends StatelessWidget {
                               controller.current?.path == item.path;
                           Navigator.of(context).pop();
                           if (alreadyCurrent) {
-                            controller.setSection(AppSection.player);
+                            controller.returnToCurrentPlayer();
                             return;
                           }
                           unawaited(controller.openPath(item.path));
@@ -314,6 +324,13 @@ class _LibrarySeriesDialog extends StatelessWidget {
                           ),
                         ),
                       ),
+                    );
+                    if (sourceUrl.isEmpty) return row;
+                    return Tooltip(
+                      message:
+                          '${isRemote ? '远程地址' : '来源地址'}：$sourceUrl',
+                      waitDuration: const Duration(milliseconds: 450),
+                      child: row,
                     );
                   },
                 ),

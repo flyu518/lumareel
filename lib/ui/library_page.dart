@@ -49,101 +49,30 @@ class _LibraryPageState extends State<LibraryPage> {
     if (mounted) setState(() {});
   }
 
-  String? _groupKey(MediaItem item) {
-    if (item.seriesId != null) {
-      final series = c.seriesForId(item.seriesId);
-      if (series != null) return 'series:${series.id}';
-    }
-    for (final list in c.videoLists) {
-      if (!list.description.startsWith('网页解析导入')) continue;
-      if (list.paths.contains(item.path)) return 'import:${list.id}';
-    }
-    final parts = parseEpisodeTitle(item.title);
-    return parts == null ? null : 'title:${parts.seriesTitle}';
-  }
-
-  String _groupTitle(String key, MediaItem fallback) {
-    if (key.startsWith('series:')) {
-      final id = key.substring('series:'.length);
-      final title = (c.seriesForId(id)?.title ?? '')
-          .trim()
-          .replaceAll(RegExp(r'[·•\-–—:：\s]+$'), '')
-          .trim();
-      if (title.isNotEmpty) return title;
-    }
-    if (key.startsWith('import:')) {
-      final id = key.substring('import:'.length);
-      for (final list in c.videoLists) {
-        if (list.id != id) continue;
-        final title = list.title.trim();
-        if (title.isNotEmpty) return title;
-      }
-    }
-    return parseEpisodeTitle(fallback.title)?.seriesTitle ?? fallback.title;
-  }
-
   bool _hasGroupableSeries(List<MediaItem> source) {
-    final counts = <String, int>{};
-    for (final item in source) {
-      final key = _groupKey(item);
-      if (key != null) counts[key] = (counts[key] ?? 0) + 1;
-    }
-    return counts.values.any((count) => count > 1);
+    return hasGroupableMediaSeries(
+      source,
+      seriesList: c.allSeries,
+      videoLists: c.videoLists,
+    );
   }
 
   List<_LibraryEntry> _buildEntries(
     List<MediaItem> filtered, {
     required bool group,
   }) {
-    if (!group) {
-      return [for (final item in filtered) _LibraryEntry.item(item)];
-    }
-    final grouped = <String, List<MediaItem>>{};
-    for (final item in filtered) {
-      final key = _groupKey(item);
-      if (key != null) grouped.putIfAbsent(key, () => []).add(item);
-    }
-    final active = grouped.entries
-        .where((entry) => entry.value.length > 1)
-        .map((entry) => entry.key)
-        .toSet();
-    if (active.isEmpty) {
-      return [for (final item in filtered) _LibraryEntry.item(item)];
-    }
-    final emitted = <String>{};
-    final entries = <_LibraryEntry>[];
-    for (final item in filtered) {
-      final key = _groupKey(item);
-      if (key != null && active.contains(key)) {
-        if (!emitted.add(key)) continue;
-        final episodes = List<MediaItem>.of(grouped[key]!);
-        final hasNumbers = episodes.any(
-          (episode) =>
-              (episode.episodeNumber ??
-                  parseEpisodeTitle(episode.title)?.episodeNumber ??
-                  0) >
-              0,
-        );
-        if (hasNumbers) {
-          episodes.sort((a, b) {
-            final aNumber =
-                a.episodeNumber ??
-                parseEpisodeTitle(a.title)?.episodeNumber ??
-                0;
-            final bNumber =
-                b.episodeNumber ??
-                parseEpisodeTitle(b.title)?.episodeNumber ??
-                0;
-            if (aNumber != bNumber) return aNumber.compareTo(bNumber);
-            return a.lastPlayedAt.compareTo(b.lastPlayedAt);
-          });
-        }
-        entries.add(_LibraryEntry.group(_groupTitle(key, item), episodes));
-      } else {
-        entries.add(_LibraryEntry.item(item));
-      }
-    }
-    return entries;
+    return [
+      for (final entry in buildGroupedMediaEntries(
+        filtered,
+        seriesList: c.allSeries,
+        videoLists: c.videoLists,
+        group: group,
+      ))
+        if (entry.item != null)
+          _LibraryEntry.item(entry.item!)
+        else
+          _LibraryEntry.group(entry.title!, entry.items),
+    ];
   }
 
   @override

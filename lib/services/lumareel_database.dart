@@ -73,6 +73,7 @@ class LumareelDatabase {
         season_number INTEGER,
         episode_number INTEGER,
         cover_ms INTEGER,
+        source_url TEXT,
         FOREIGN KEY (series_id) REFERENCES series(id) ON DELETE SET NULL
       );
     ''');
@@ -149,6 +150,7 @@ class LumareelDatabase {
         intro_end_ms INTEGER NOT NULL DEFAULT 0,
         outro_start_ms INTEGER NOT NULL DEFAULT 0,
         outro_end_ms INTEGER NOT NULL DEFAULT 0,
+        outro_duration_ms INTEGER NOT NULL DEFAULT 0,
         skip_intro INTEGER NOT NULL DEFAULT 0,
         skip_outro INTEGER NOT NULL DEFAULT 0,
         FOREIGN KEY (media_path) REFERENCES media(path) ON DELETE CASCADE
@@ -171,13 +173,19 @@ class LumareelDatabase {
       'CREATE INDEX IF NOT EXISTS idx_bookmarks_media ON bookmarks(media_path, time_ms);',
     );
     _ensureColumn('media', 'cover_ms', 'INTEGER');
+    _ensureColumn('media', 'source_url', 'TEXT');
     _ensureColumn('download_tasks', 'partial_path', 'TEXT');
     _ensureColumn('download_tasks', 'file_base', 'TEXT');
     _ensureColumn('download_tasks', 'ext', "TEXT NOT NULL DEFAULT 'mp4'");
   _ensureColumn('download_tasks', 'watchable', 'INTEGER NOT NULL DEFAULT 0');
   _ensureColumn('download_tasks', 'resolved_url', 'TEXT');
   _ensureColumn('download_tasks', 'resolve_page', 'INTEGER NOT NULL DEFAULT 0');
-  db.execute('PRAGMA user_version = 9;');
+  _ensureColumn(
+    'media_segments',
+    'outro_duration_ms',
+    'INTEGER NOT NULL DEFAULT 0',
+  );
+  db.execute('PRAGMA user_version = 11;');
   }
 
   void _ensureColumn(String table, String column, String definition) {
@@ -212,14 +220,15 @@ class LumareelDatabase {
       seasonNumber: row['season_number'] as int?,
       episodeNumber: row['episode_number'] as int?,
       coverMs: row['cover_ms'] as int?,
+      sourceUrl: row['source_url'] as String?,
     );
   }
 
   void upsertMedia(MediaItem item) {
     _database.execute(
       '''
-      INSERT INTO media (path, title, duration_ms, last_position_ms, last_played_at, added_at, subtitle_path, series_id, season_number, episode_number, cover_ms)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO media (path, title, duration_ms, last_position_ms, last_played_at, added_at, subtitle_path, series_id, season_number, episode_number, cover_ms, source_url)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(path) DO UPDATE SET
         title = excluded.title,
         duration_ms = excluded.duration_ms,
@@ -229,7 +238,8 @@ class LumareelDatabase {
         series_id = excluded.series_id,
         season_number = excluded.season_number,
         episode_number = excluded.episode_number,
-        cover_ms = excluded.cover_ms;
+        cover_ms = excluded.cover_ms,
+        source_url = excluded.source_url;
     ''',
       [
         item.path,
@@ -243,6 +253,7 @@ class LumareelDatabase {
         item.seasonNumber,
         item.episodeNumber,
         item.coverMs,
+        item.sourceUrl,
       ],
     );
   }
@@ -658,6 +669,7 @@ class LumareelDatabase {
       'intro_end_ms': row['intro_end_ms'],
       'outro_start_ms': row['outro_start_ms'],
       'outro_end_ms': row['outro_end_ms'],
+      'outro_duration_ms': row['outro_duration_ms'],
       'skip_intro': row['skip_intro'],
       'skip_outro': row['skip_outro'],
     });
@@ -675,13 +687,14 @@ class LumareelDatabase {
     final data = segments.toMap();
     _database.execute(
       '''
-      INSERT INTO media_segments (media_path, intro_start_ms, intro_end_ms, outro_start_ms, outro_end_ms, skip_intro, skip_outro)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO media_segments (media_path, intro_start_ms, intro_end_ms, outro_start_ms, outro_end_ms, outro_duration_ms, skip_intro, skip_outro)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(media_path) DO UPDATE SET
         intro_start_ms = excluded.intro_start_ms,
         intro_end_ms = excluded.intro_end_ms,
         outro_start_ms = excluded.outro_start_ms,
         outro_end_ms = excluded.outro_end_ms,
+        outro_duration_ms = excluded.outro_duration_ms,
         skip_intro = excluded.skip_intro,
         skip_outro = excluded.skip_outro;
     ''',
@@ -691,6 +704,7 @@ class LumareelDatabase {
         data['intro_end_ms'],
         data['outro_start_ms'],
         data['outro_end_ms'],
+        data['outro_duration_ms'],
         data['skip_intro'],
         data['skip_outro'],
       ],
