@@ -68,6 +68,14 @@ class AppShell extends StatelessWidget {
                   controller.setMiniMode(false),
               const SingleActivator(LogicalKeyboardKey.keyP): () =>
                   controller.setMiniMode(false),
+              const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
+                  controller.seekBy(-10),
+              const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
+                  controller.seekBy(10),
+              const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+                  controller.adjustVolumeByStep(1),
+              const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+                  controller.adjustVolumeByStep(-1),
               const SingleActivator(LogicalKeyboardKey.keyR): () =>
                   controller.recording
                   ? controller.stopRecording()
@@ -124,6 +132,14 @@ class AppShell extends StatelessWidget {
                   controller.setMinimalMode(false),
               const SingleActivator(LogicalKeyboardKey.keyB): () =>
                   controller.setMinimalMode(false),
+              const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
+                  controller.seekBy(-10),
+              const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
+                  controller.seekBy(10),
+              const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+                  controller.adjustVolumeByStep(1),
+              const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+                  controller.adjustVolumeByStep(-1),
               const SingleActivator(LogicalKeyboardKey.keyR): () =>
                   controller.recording
                   ? controller.stopRecording()
@@ -163,64 +179,7 @@ class AppShell extends StatelessWidget {
               autofocus: true,
               child: Scaffold(
                 backgroundColor: Colors.black,
-                body: Stack(
-                  children: [
-                    Positioned(
-                      left: 0,
-                      top: 0,
-                      child: _WindowMoveListener(controller: controller),
-                    ),
-                    Positioned.fill(
-                      child: ValueListenableBuilder<int>(
-                        valueListenable: controller.playheadTick,
-                        builder: (_, _, _) =>
-                            PlayerPage(controller: controller, minimal: true),
-                      ),
-                    ),
-                    Positioned(
-                      top: 16,
-                      right: 18,
-                      child: Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: const Color(0x990A0C10),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: LColors.line),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (controller.sleepActive) ...[
-                              _SleepIndicator(controller: controller),
-                              const SizedBox(width: 8),
-                            ],
-                            if (controller.isRecordingActive) ...[
-                              _RecordingIndicator(controller: controller),
-                              const SizedBox(width: 8),
-                            ],
-                            const Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 6),
-                              child: Text(
-                                '极简模式 · Esc 退出',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: LColors.muted,
-                                ),
-                              ),
-                            ),
-                            LButton(
-                              label: '退出极简',
-                              icon: Icons.close_rounded,
-                              height: 30,
-                              kind: LButtonKind.primary,
-                              onTap: () => controller.setMinimalMode(false),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                body: _MinimalPlaybackView(controller: controller),
               ),
             ),
           );
@@ -269,6 +228,14 @@ class AppShell extends StatelessWidget {
                   controller.setMiniMode(true),
               const SingleActivator(LogicalKeyboardKey.keyB): () =>
                   controller.setMinimalMode(true),
+              const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
+                  controller.seekBy(-10),
+              const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
+                  controller.seekBy(10),
+              const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+                  controller.adjustVolumeByStep(1),
+              const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+                  controller.adjustVolumeByStep(-1),
               const SingleActivator(LogicalKeyboardKey.keyL): () =>
                   showSeriesForCurrent(context, controller),
               const SingleActivator(LogicalKeyboardKey.pageUp): () =>
@@ -357,6 +324,195 @@ class AppShell extends StatelessWidget {
                     ),
                 ],
               ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Fullscreen/minimal playback view with auto-hiding chrome. Moving the mouse
+/// shows the bottom controls and exit button; leaving the window (or keeping
+/// the pointer still over the video) hides them again. Recording/sleep
+/// indicators stay visible while active.
+class _MinimalPlaybackView extends StatefulWidget {
+  const _MinimalPlaybackView({required this.controller});
+
+  final LumareelController controller;
+
+  @override
+  State<_MinimalPlaybackView> createState() => _MinimalPlaybackViewState();
+}
+
+class _MinimalPlaybackViewState extends State<_MinimalPlaybackView> {
+  final ValueNotifier<bool> _chromeVisible = ValueNotifier<bool>(true);
+  Timer? _hideTimer;
+  bool _pointerOverChrome = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleHide(const Duration(seconds: 3));
+  }
+
+  @override
+  void dispose() {
+    _hideTimer?.cancel();
+    _chromeVisible.dispose();
+    super.dispose();
+  }
+
+  void _scheduleHide([
+    Duration delay = const Duration(milliseconds: 2800),
+  ]) {
+    _hideTimer?.cancel();
+    _hideTimer = Timer(delay, () {
+      if (!mounted) return;
+      if (_pointerOverChrome) {
+        _scheduleHide();
+        return;
+      }
+      if (_chromeVisible.value) _chromeVisible.value = false;
+    });
+  }
+
+  void _showChrome() {
+    _hideTimer?.cancel();
+    if (!_chromeVisible.value) _chromeVisible.value = true;
+    _scheduleHide();
+  }
+
+  bool _overChrome(Offset local, BoxConstraints constraints) {
+    return local.dy <= 64 || local.dy >= constraints.maxHeight - 150;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = widget.controller;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return MouseRegion(
+          onEnter: (event) {
+            _pointerOverChrome = _overChrome(
+              event.localPosition,
+              constraints,
+            );
+            _showChrome();
+          },
+          onHover: (event) {
+            _pointerOverChrome = _overChrome(
+              event.localPosition,
+              constraints,
+            );
+            _showChrome();
+          },
+          onExit: (_) {
+            _pointerOverChrome = false;
+            _scheduleHide(const Duration(milliseconds: 420));
+          },
+          child: Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (_) => _showChrome(),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  child: _WindowMoveListener(controller: controller),
+                ),
+                Positioned.fill(
+                  child: ValueListenableBuilder<int>(
+                    valueListenable: controller.playheadTick,
+                    builder: (_, _, _) => PlayerPage(
+                      controller: controller,
+                      minimal: true,
+                      chromeVisible: _chromeVisible,
+                    ),
+                  ),
+                ),
+                if (controller.sleepActive || controller.isRecordingActive)
+                  Positioned(
+                    top: 16,
+                    left: 18,
+                    child: Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: const Color(0x990A0C10),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: LColors.line),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (controller.sleepActive) ...[
+                            _SleepIndicator(controller: controller),
+                            if (controller.isRecordingActive)
+                              const SizedBox(width: 8),
+                          ],
+                          if (controller.isRecordingActive)
+                            _RecordingIndicator(controller: controller),
+                        ],
+                      ),
+                    ),
+                  ),
+                if (controller.currentPartialDownload != null)
+                  Positioned(
+                    top: 16,
+                    left: 0,
+                    right: 0,
+                    child: Center(
+                      child: ValueListenableBuilder<bool>(
+                        valueListenable: _chromeVisible,
+                        builder: (context, visible, child) => IgnorePointer(
+                          ignoring: !visible,
+                          child: AnimatedOpacity(
+                            opacity: visible ? 1 : 0,
+                            duration: const Duration(milliseconds: 180),
+                            curve: Curves.easeOut,
+                            child: child,
+                          ),
+                        ),
+                        child: WatchDownloadChip(
+                          task: controller.currentPartialDownload!,
+                          duration: controller.duration,
+                        ),
+                      ),
+                    ),
+                  ),
+                Positioned(
+                  top: 16,
+                  right: 18,
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: _chromeVisible,
+                    builder: (context, visible, _) => IgnorePointer(
+                      ignoring: !visible,
+                      child: AnimatedOpacity(
+                        opacity: visible ? 1 : 0,
+                        duration: const Duration(milliseconds: 180),
+                        curve: Curves.easeOut,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: const Color(0x990A0C10),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: LColors.line),
+                          ),
+                          child: MiniIconButton(
+                            icon: Icons.close_rounded,
+                            tooltip: '退出极简全屏 · Esc',
+                            size: 36,
+                            iconSize: 18,
+                            color: const Color(0xE6FFFFFF),
+                            onTap: () =>
+                                unawaited(controller.setMinimalMode(false)),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         );

@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:media_kit/media_kit.dart' hide SubtitleTrack;
 import 'package:media_kit/media_kit.dart' as mk show SubtitleTrack;
 import 'package:media_kit_video/media_kit_video.dart';
@@ -59,6 +60,17 @@ class LumareelController extends ChangeNotifier with TrayListener {
   /// Bumped when the video surface should be reattached (new media or manual
   /// reload) so a stale/black texture is replaced even for the same file.
   int videoSurfaceRevision = 0;
+  /// Media path restored during [init] before the first frame. The video
+  /// surface reopens it once after mounting; otherwise libmpv can play audio
+  /// and advance the timeline while the picture stays black until the media
+  /// is opened a second time.
+  String? _startupVideoWarmupPath;
+  /// Last [videoSurfaceRevision] that had a mounted video host. A new host
+  /// mounting under the same revision means only the surface was swapped (for
+  /// example normal <-> minimal/fullscreen or mini mode), which also needs a
+  /// reopen or libmpv may present a black picture.
+  int? _lastVideoSurfaceRevision;
+  bool _surfaceRefreshInFlight = false;
 
   final List<MediaItem> _library = [];
   final List<SubtitleCue> _cues = [];
@@ -76,6 +88,9 @@ class LumareelController extends ChangeNotifier with TrayListener {
   MediaItem? current;
   Duration position = Duration.zero;
   Duration duration = Duration.zero;
+  /// End time of mpv's demuxer cache while streaming; drives the downloaded /
+  /// buffered grey segment on the timeline.
+  Duration buffered = Duration.zero;
   bool playing = false;
   bool loading = false;
   bool subtitlesEnabled = true;
@@ -109,6 +124,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
   StreamSubscription<bool>? _playingSub;
   StreamSubscription<bool>? _completedSub;
   StreamSubscription<bool>? _bufferingSub;
+  StreamSubscription<Duration>? _bufferSub;
   StreamSubscription<String>? _errorSub;
   StreamSubscription<Tracks>? _tracksSub;
   StreamSubscription<Track>? _trackSub;
@@ -408,6 +424,14 @@ class LumareelController extends ChangeNotifier with TrayListener {
   List<MediaItem> get currentSeriesEpisodes =>
       episodesForSeries(current?.seriesId);
 
+  /// The active download task when the current transient item is a growing
+  /// file being watched while downloading. Null for normal library media.
+  DownloadTask? get currentPartialDownload {
+    final media = current;
+    if (media == null || !media.transient) return null;
+    return _downloadTaskForPartialPath(media.path);
+  }
+
   // ---------------------------------------------------------------------------
   // Init / streams
   // ---------------------------------------------------------------------------
@@ -512,6 +536,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
           ..sort((a, b) => b.lastPlayedAt.compareTo(a.lastPlayedAt));
     if (existing.isNotEmpty) {
       _setQueueForItem(existing.first);
+      _startupVideoWarmupPath = existing.first.path;
       await _openMedia(existing.first, autoplay: false, switchSection: false);
     }
     _startClipboardWatch();
@@ -738,6 +763,14 @@ class LumareelController extends ChangeNotifier with TrayListener {
 
     _bufferingSub = player.stream.buffering.listen((value) {
       if (loading == value) return;
+      _notify();
+    });
+
+    _bufferSub = player.stream.buffer.listen((value) {
+      // Throttle to meaningful changes; local files use the full-download path
+      // in downloadedRatioFor and do not depend on this value.
+      if ((value - buffered).inMilliseconds.abs() < 500) return;
+      buffered = value;
       _notify();
     });
 
@@ -1008,6 +1041,70 @@ class LumareelController extends ChangeNotifier with TrayListener {
     await openPath(media.path, autoplay: true, startAtMs: timeMs);
   }
 
+  /// Called by a mounted video surface. The startup restore opens the last
+  /// media while no video surface/frame exists yet; reopening it once here (at
+  /// the saved position and play state) makes libmpv present the picture
+  /// instead of only audio and a moving timeline.
+  void onVideoSurfaceMounted() {
+    final restorePath = _startupVideoWarmupPath;
+    final startupRestore =
+        restorePath != null && current?.path == restorePath;
+    if (restorePath != null) _startupVideoWarmupPath = null;
+    final revision = videoSurfaceRevision;
+    final surfaceRemount =
+        _lastVideoSurfaceRevision == revision && current != null;
+    _lastVideoSurfaceRevision = revision;
+    if (!startupRestore && !surfaceRemount) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_reopenCurrentForVideoSurface());
+    });
+  }
+
+  Future<void> _reopenCurrentForVideoSurface() async {
+    if (_surfaceRefreshInFlight) return;
+    _surfaceRefreshInFlight = true;
+    try {
+      final media = current;
+      if (media == null) return;
+      final deadline = DateTime.now().add(const Duration(seconds: 5));
+      while ((loading || duration.inMilliseconds <= 0) &&
+          DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      if (current?.path != media.path) return;
+      var resumeMs = position.inMilliseconds;
+      if (resumeMs <= 0) resumeMs = media.lastPositionMs;
+      final wasPlaying = playing;
+      final savedLoopA = loopAms;
+      final savedLoopB = loopBms;
+      if (media.isRemote) {
+        await _openRemoteItem(
+          media,
+          autoplay: wasPlaying,
+          switchSection: false,
+          startAtMs: resumeMs,
+        );
+      } else {
+        await _openMedia(
+          media,
+          autoplay: wasPlaying,
+          startAtMs: resumeMs,
+        );
+      }
+      if (current?.path == media.path &&
+          savedLoopA != null &&
+          savedLoopB != null &&
+          loopAms == null &&
+          loopBms == null) {
+        loopAms = savedLoopA;
+        loopBms = savedLoopB;
+        _notify();
+      }
+    } finally {
+      _surfaceRefreshInFlight = false;
+    }
+  }
+
   /// Reopens the current media at the same position and rebuilds the video
   /// surface. Used as a recovery action for a stale/black video picture.
   Future<void> reloadCurrentMedia() async {
@@ -1169,6 +1266,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     _leaveLoopEditingState();
     position = Duration.zero;
     duration = Duration(milliseconds: item.durationMs);
+    buffered = Duration.zero;
     playing = false;
     loading = true;
     error = null;
@@ -1476,6 +1574,15 @@ class LumareelController extends ChangeNotifier with TrayListener {
       _scrollVolumeAccumulator -= notches * 40;
     }
     final next = volumeAfterNotch(volume, notches);
+    if ((next - volume).abs() < 0.001 && !volumeMuted) return;
+    await setVolume(next);
+    _setNotice('音量 ${(next * 100).round()}%');
+  }
+
+  /// Keyboard volume step: 5% per press, matching one mouse-wheel notch.
+  Future<void> adjustVolumeByStep(int steps) async {
+    if (steps == 0) return;
+    final next = volumeAfterNotch(volume, steps);
     if ((next - volume).abs() < 0.001 && !volumeMuted) return;
     await setVolume(next);
     _setNotice('音量 ${(next * 100).round()}%');
@@ -2768,10 +2875,11 @@ final args = <String>[
     required String title,
     required String formatSelector,
     required String formatLabel,
-    String? saveName,
-    bool watchable = false,
-    String extension = 'mp4',
-  }) async {
+  String? saveName,
+  bool watchable = false,
+  String extension = 'mp4',
+  String? resolvedUrl,
+}) async {
     final existing = findDuplicateDownloadTask(downloadTasks, url);
     if (existing != null) {
       _setNotice(_duplicateDownloadNotice(existing));
@@ -2789,9 +2897,10 @@ final args = <String>[
       url: url.trim(),
       title: resolvedTitle.isEmpty ? '未命名视频' : resolvedTitle,
       formatSelector: formatSelector,
-      formatLabel: formatLabel,
-      ext: extension,
-      watchable: watchable,
+    formatLabel: formatLabel,
+    ext: extension,
+    resolvedUrl: resolvedUrl,
+    watchable: watchable,
       createdAt: now,
       updatedAt: now,
     );
@@ -2903,6 +3012,19 @@ final args = <String>[
     _db.upsertDownloadTask(task);
     _notify();
 
+    var downloadUrl = task.url;
+    final resolvedUrl = task.resolvedUrl;
+    if (resolvedUrl != null && resolvedUrl.trim().isNotEmpty) {
+      downloadUrl = await YtDlpService.refreshDownloadUrl(
+        task.url,
+        resolvedUrl,
+      );
+      if (downloadUrl != resolvedUrl) {
+        task.resolvedUrl = downloadUrl;
+        _db.upsertDownloadTask(task);
+      }
+    }
+
     final args = <String>[
       '--no-playlist',
       '--no-warnings',
@@ -2919,7 +3041,7 @@ final args = <String>[
       '-o',
       template,
       if (ffmpeg != null) ...['--ffmpeg-location', ffmpeg],
-      task.url,
+      downloadUrl,
     ];
 
     String? outputPath;
@@ -4139,6 +4261,7 @@ final args = <String>[
     _playingSub?.cancel();
     _completedSub?.cancel();
     _bufferingSub?.cancel();
+    _bufferSub?.cancel();
     _errorSub?.cancel();
     _tracksSub?.cancel();
     _trackSub?.cancel();

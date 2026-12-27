@@ -106,6 +106,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
         saveName: choice.saveName,
         watchable: choice.watchable,
         extension: choice.option.ext,
+        resolvedUrl: info.resolvedUrl,
       );
       _urlController.clear();
     } catch (exception) {
@@ -771,6 +772,7 @@ Future<void> showDownloadForUrlFlow(
       saveName: choice.saveName,
       watchable: choice.watchable,
       extension: choice.option.ext,
+      resolvedUrl: info.resolvedUrl,
     );
   } catch (exception) {
     controller.showNotice('下载解析失败：${exception.toString().replaceFirst('YtDlpException: ', '')}');

@@ -298,6 +298,8 @@ class _SettingsPageState extends State<SettingsPage> {
                               _KeyHint(keys: 'R', label: '开始 / 停止录制'),
                               _KeyHint(keys: 'S', label: '截图当前帧'),
                               _KeyHint(keys: 'M', label: '添加书签'),
+                              _KeyHint(keys: '← / →', label: '后退 / 前进 10 秒'),
+                              _KeyHint(keys: '↑ / ↓', label: '音量加 / 减 5%'),
                               _KeyHint(keys: ', / .', label: '逐帧后退 / 前进'),
                               _KeyHint(keys: '[ / ]', label: '字幕延迟 ±0.1s'),
                               _KeyHint(keys: 'T', label: '播放工具面板'),
@@ -686,7 +688,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const SizedBox(height: 10),
                           const _InfoLine(
                             label: '版本',
-                            value: '0.32.0 · 上一集 / 下一集与队列导航',
+                            value: '0.33.0 · 全屏自动隐藏、启动修复与网页播放',
                           ),
                           const _InfoLine(
                             label: 'Flutter',

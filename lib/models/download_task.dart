@@ -10,6 +10,7 @@ class DownloadTask {
     this.ext = 'mp4',
     this.partialPath,
     this.fileBase,
+    this.resolvedUrl,
     this.watchable = false,
     this.outputPath,
     this.error,
@@ -36,6 +37,10 @@ class DownloadTask {
   /// Base filename chosen when the download started. Kept stable across
   /// pause/resume so yt-dlp can continue writing the same file.
   String? fileBase;
+  /// Direct stream URL resolved from a webpage template (e.g. an HLS manifest)
+  /// that yt-dlp cannot extract by itself. Signed URLs are refreshed from the
+  /// original [url] before the download starts or resumes.
+  String? resolvedUrl;
   /// Whether the chosen format is a single progressive file that can be
   /// played while it is still downloading.
   bool watchable;
@@ -62,6 +67,7 @@ class DownloadTask {
         'ext': ext,
         'partial_path': partialPath,
         'file_base': fileBase,
+        'resolved_url': resolvedUrl,
         'watchable': watchable ? 1 : 0,
         'output_path': outputPath,
         'error': error,
@@ -92,6 +98,7 @@ class DownloadTask {
       ext: map['ext'] as String? ?? 'mp4',
       partialPath: map['partial_path'] as String?,
       fileBase: map['file_base'] as String?,
+      resolvedUrl: map['resolved_url'] as String?,
       watchable: ((map['watchable'] as int?) ?? 0) != 0,
       outputPath: map['output_path'] as String?,
       error: map['error'] as String?,

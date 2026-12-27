@@ -8,6 +8,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart'
+    show
+        PointerAddedEvent,
+        PointerDeviceKind,
+        PointerHoverEvent,
+        PointerRemovedEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -56,6 +62,9 @@ const Set<String> _devInvocationFlags = {
   '--cover-freeze-smoke',
   '--loop-context-smoke',
   '--queue-nav-smoke',
+  '--startup-resume-smoke',
+  '--minimal-chrome-smoke',
+  '--web-smoke',
   '--remote-smoke',
   '--ui-shot',
   '--record-clip',
@@ -146,6 +155,7 @@ Future<void> main(List<String> args) async {
           formatLabel: format.label,
           extension: format.ext,
           watchable: !format.requiresFfmpeg,
+          resolvedUrl: info.resolvedUrl,
         );
         controller.setSection(AppSection.downloads);
       }
@@ -296,6 +306,19 @@ Future<void> main(List<String> args) async {
   if (args.contains('--queue-nav-smoke')) {
     unawaited(_runQueueNavSmoke(controller));
   }
+  if (args.contains('--startup-resume-smoke')) {
+    unawaited(_runStartupResumeSmoke(controller));
+  }
+  if (args.contains('--minimal-chrome-smoke')) {
+    unawaited(_runMinimalChromeSmoke(controller));
+  }
+  final webSmokeIndex = args.indexOf('--web-smoke');
+  if (webSmokeIndex >= 0) {
+    final url = webSmokeIndex + 1 < args.length
+        ? args[webSmokeIndex + 1]
+        : '';
+    unawaited(_runWebSmoke(controller, url));
+  }
   final remoteSmokeIndex = args.indexOf('--remote-smoke');
   if (remoteSmokeIndex >= 0) {
     final url = remoteSmokeIndex + 1 < args.length
@@ -371,6 +394,8 @@ Future<void> main(List<String> args) async {
   final screenshotMode =
       args.contains('--loop-edit-shot') ||
       args.contains('--cover-freeze-smoke') ||
+      args.contains('--startup-resume-smoke') ||
+      args.contains('--minimal-chrome-smoke') ||
       (Platform.environment['LUMAREEL_SHOT_PATH'] ?? '').trim().isNotEmpty;
   runApp(
     screenshotMode
@@ -956,6 +981,14 @@ Future<void> _runDownloadSmoke(
       result['watchDurationMs'] = controller.duration.inMilliseconds;
       result['watchPositionAfter2s'] = controller.position.inMilliseconds;
       result['watchError'] = controller.error;
+      result['watchDownloadProgress'] = activeTask.progress;
+      result['watchDownloadedBytes'] = activeTask.downloadedBytes;
+      result['watchTaskStatus'] = activeTask.status.name;
+      final watchShot = (Platform.environment['LUMAREEL_SHOT_PATH_WATCH'] ?? '')
+          .trim();
+      if (watchShot.isNotEmpty) {
+        result['watchShotSaved'] = await _captureAppScreenshot(watchShot);
+      }
       await Future<void>.delayed(const Duration(milliseconds: 2500));
       result['watchPlayingLater'] = controller.playing;
       result['watchPositionLater'] = controller.position.inMilliseconds;
@@ -1728,6 +1761,216 @@ Future<void> _runQueueNavSmoke(LumareelController controller) async {
     result['error'] = exception.toString();
   }
   await _writeSmokeResult('lumareel_queue_nav_smoke.txt', result);
+  await controller.quitFromTray();
+}
+
+/// Reproduces the "restored while playing, reopen, press play, audio but black
+/// picture" path: expects a database whose last-played media is restored by
+/// `init()` (start without a file argument). Captures the picture before and
+/// after the user's workaround (library -> click the same video again).
+/// Verifies fullscreen/minimal chrome: enters minimal mode, captures while the
+/// controls and exit button are freshly shown, waits past the inactivity
+/// timeout, then captures again. The screenshots should differ in the bottom
+/// control bar and top-right exit button and must not contain a persistent
+/// "极简模式" label.
+Future<void> _runMinimalChromeSmoke(LumareelController controller) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  final outDir = Directory(p.join(Directory.current.path, 'build', 'screens'));
+  try {
+    await _waitForMediaReady(controller);
+    if (!controller.playing) await controller.togglePlay();
+    await controller.setMinimalMode(true);
+    // The mode switch remounts the video surface and reopens the media at the
+    // same position; allow that refresh to settle before capturing the chrome.
+    await Future<void>.delayed(const Duration(milliseconds: 1700));
+    result['visiblePlaying'] = controller.playing;
+    result['visiblePositionMs'] = controller.position.inMilliseconds;
+    final visible = p.join(outDir.path, 'minimal_chrome_visible.png');
+    result['visibleShotSaved'] = await _captureAppScreenshot(visible);
+    await Future<void>.delayed(const Duration(milliseconds: 3300));
+    result['hiddenPlaying'] = controller.playing;
+    result['hiddenPositionMs'] = controller.position.inMilliseconds;
+    final hidden = p.join(outDir.path, 'minimal_chrome_hidden.png');
+    result['hiddenShotSaved'] = await _captureAppScreenshot(hidden);
+
+    // Synthetic mouse hover (no OS input): moving inside the window must show
+    // the chrome again, moving outside must let it hide again.
+    final view = WidgetsBinding.instance.platformDispatcher.views.first;
+    final logicalSize = view.physicalSize / view.devicePixelRatio;
+    const pointer = 911;
+    WidgetsBinding.instance.handlePointerEvent(
+      const PointerAddedEvent(pointer: pointer, kind: PointerDeviceKind.mouse),
+    );
+    WidgetsBinding.instance.handlePointerEvent(
+      PointerHoverEvent(
+        pointer: pointer,
+        position: Offset(
+          logicalSize.width * 0.5,
+          logicalSize.height * 0.5,
+        ),
+        kind: PointerDeviceKind.mouse,
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    final shown = p.join(outDir.path, 'minimal_chrome_shown_again.png');
+    result['shownAgainShotSaved'] = await _captureAppScreenshot(shown);
+    WidgetsBinding.instance.handlePointerEvent(
+      PointerHoverEvent(
+        pointer: pointer,
+        position: const Offset(-10, -10),
+        kind: PointerDeviceKind.mouse,
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    final left = p.join(outDir.path, 'minimal_chrome_left.png');
+    result['leftShotSaved'] = await _captureAppScreenshot(left);
+    WidgetsBinding.instance.handlePointerEvent(
+      const PointerRemovedEvent(
+        pointer: pointer,
+        kind: PointerDeviceKind.mouse,
+      ),
+    );
+    result['error'] = controller.error;
+    await controller.setMinimalMode(false);
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    await controller.pause();
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  await _writeSmokeResult('lumareel_minimal_chrome_smoke.txt', result);
+  await controller.quitFromTray();
+}
+
+Future<void> _runStartupResumeSmoke(LumareelController controller) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  final outDir = Directory(p.join(Directory.current.path, 'build', 'screens'));
+  try {
+    final restored = controller.current;
+    result['restoredAtStartup'] = restored != null;
+    result['restoredFile'] = restored == null ? null : p.basename(restored.path);
+    await _waitForMediaReady(controller, timeout: const Duration(seconds: 15));
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    result['restoredPositionMs'] = controller.position.inMilliseconds;
+    result['restoredSection'] = controller.section.name;
+    if (!controller.playing) await controller.togglePlay();
+    final startDeadline = DateTime.now().add(const Duration(seconds: 8));
+    while (DateTime.now().isBefore(startDeadline) && !controller.playing) {
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 1800));
+    result['playingBeforeShot'] = controller.playing;
+    result['positionBeforeShotMs'] = controller.position.inMilliseconds;
+    final before = p.join(outDir.path, 'startup_resume_before.png');
+    result['beforeShotSaved'] = await _captureAppScreenshot(before);
+
+    // The user's workaround: switch to the library and open the same video.
+    controller.setSection(AppSection.library);
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    final current = controller.current;
+    if (current != null) {
+      await controller.openPath(current.path, autoplay: true);
+      await _waitForMediaReady(controller);
+      await Future<void>.delayed(const Duration(milliseconds: 1800));
+      result['playingAfterReopen'] = controller.playing;
+      result['positionAfterReopenMs'] = controller.position.inMilliseconds;
+      final after = p.join(outDir.path, 'startup_resume_after.png');
+      result['afterShotSaved'] = await _captureAppScreenshot(after);
+    }
+    result['error'] = controller.error;
+    await controller.pause();
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  await _writeSmokeResult('lumareel_startup_resume_smoke.txt', result);
+  await controller.quitFromTray();
+}
+
+/// Verifies the webpage playback fallback end to end: resolves formats and a
+/// direct stream, plays it online (remote item in the library), and optionally
+/// downloads it when `LUMAREEL_WEB_DOWNLOAD=1`.
+Future<void> _runWebSmoke(LumareelController controller, String url) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  try {
+    final target = url.trim();
+    if (target.isEmpty) {
+      result['error'] = 'no url supplied';
+    } else {
+      final info = await YtDlpService.resolve(target);
+      result['infoIsPlaylist'] = info.isPlaylist;
+      result['infoFormatCount'] = info.formats.length;
+      result['infoDurationMs'] = info.durationMs;
+      result['infoTitleLen'] = info.title.length;
+      final resolved = info.resolvedUrl;
+      result['infoResolvedHost'] = resolved == null
+          ? null
+          : Uri.tryParse(resolved)?.host;
+      result['infoResolvedLooksHls'] =
+          resolved?.toLowerCase().contains('.m3u8') == true;
+      final direct = await YtDlpService.directUrl(target);
+      result['directHost'] = Uri.tryParse(direct)?.host;
+      result['directLooksHls'] = direct.toLowerCase().contains('.m3u8');
+      result['formats'] = info.formats.map((format) => format.selector).toList();
+      await controller.playRemoteUrl(
+        title: info.title,
+        webpageUrl: target,
+      );
+      await _waitForMediaReady(controller, timeout: const Duration(seconds: 25));
+      await Future<void>.delayed(const Duration(milliseconds: 3500));
+      result['playing'] = controller.playing;
+      result['loading'] = controller.loading;
+      result['positionMs'] = controller.position.inMilliseconds;
+      result['durationMs'] = controller.duration.inMilliseconds;
+      result['playbackError'] = controller.error;
+      result['streamResolved'] = controller.currentRemoteStreamUrl != null;
+      result['remoteCurrent'] = controller.current?.path == target;
+      result['inLibrary'] = controller.libraryItems.any(
+        (item) => item.isRemote && item.path == target,
+      );
+      final shotPath = (Platform.environment['LUMAREEL_SHOT_PATH'] ?? '')
+          .trim();
+      if (shotPath.isNotEmpty) {
+        result['shotSaved'] = await _captureAppScreenshot(shotPath);
+      }
+      if ((Platform.environment['LUMAREEL_WEB_DOWNLOAD'] ?? '') == '1' &&
+          info.formats.isNotEmpty &&
+          info.resolvedUrl != null) {
+        await controller.pause();
+        final format = info.formats.first;
+        final task = await controller.enqueueDownload(
+          url: target,
+          title: info.title,
+          formatSelector: format.selector,
+          formatLabel: format.label,
+          extension: format.ext,
+          watchable: !format.requiresFfmpeg,
+          resolvedUrl: info.resolvedUrl,
+        );
+        result['downloadEnqueued'] = task != null;
+        if (task != null) {
+          final deadline = DateTime.now().add(const Duration(seconds: 150));
+          while (DateTime.now().isBefore(deadline) &&
+              (task.status == DownloadStatus.queued ||
+                  task.status == DownloadStatus.downloading)) {
+            await Future<void>.delayed(const Duration(milliseconds: 500));
+          }
+          result['downloadStatus'] = task.status.name;
+          result['downloadError'] = task.error;
+          result['downloadProgress'] = task.progress;
+          final output = task.outputPath;
+          final exists = output != null && await File(output).exists();
+          result['downloadOutputExists'] = exists;
+          result['downloadOutputBytes'] = exists ? await File(output).length() : 0;
+        }
+      }
+      await controller.pause();
+    }
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  await _writeSmokeResult('lumareel_web_smoke.txt', result);
   await controller.quitFromTray();
 }
 

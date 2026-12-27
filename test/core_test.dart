@@ -20,6 +20,7 @@ import 'package:lumareel/services/media_cover.dart'
 import 'package:lumareel/services/playlist_queue.dart';
 import 'package:lumareel/services/providers.dart';
 import 'package:lumareel/services/player_gestures.dart';
+import 'package:lumareel/services/playback_buffer.dart';
 import 'package:lumareel/services/recording.dart';
 import 'package:lumareel/services/series_parser.dart';
 import 'package:lumareel/services/sleep_timer.dart';
@@ -28,6 +29,7 @@ import 'package:lumareel/services/subtitle_pipeline.dart';
 import 'package:lumareel/services/subtitle_parser.dart';
 import 'package:lumareel/services/subtitle_timing.dart';
 import 'package:lumareel/services/tool_manager.dart';
+import 'package:lumareel/services/web_playback_resolver.dart';
 import 'package:lumareel/services/ytdlp_service.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart' as sqlite;
@@ -279,6 +281,7 @@ void main() {
           formatLabel: '单文件',
           partialPath: r'D:\downloads\边下边看.mp4',
           fileBase: '边下边看',
+          resolvedUrl: 'https://cdn.example.com/video/index.m3u8?sign=abc',
           watchable: true,
           status: DownloadStatus.downloading,
           createdAt: now,
@@ -288,6 +291,7 @@ void main() {
       final task = db.loadDownloadTasks().single;
       expect(task.partialPath, r'D:\downloads\边下边看.mp4');
       expect(task.fileBase, '边下边看');
+      expect(task.resolvedUrl, 'https://cdn.example.com/video/index.m3u8?sign=abc');
       expect(task.watchable, isTrue);
     });
 
@@ -1591,6 +1595,194 @@ void main() {
           ignorePath: p.join(dir, '标题.mp4'),
         ),
         p.join(dir, '标题.mp4'),
+      );
+    });
+  });
+
+  group('web playback resolver', () {
+    test('extracts JS anti-spider challenge cookie', () {
+      const body =
+          "<script>document.cookie='antispider=verified; path=/; max-age=86400'; window.location.reload();</script>";
+      expect(
+        WebPlaybackResolver.extractChallengeCookie(body),
+        'antispider=verified',
+      );
+      expect(
+        WebPlaybackResolver.extractChallengeCookie('<html>normal</html>'),
+        isNull,
+      );
+    });
+
+    test('reads a direct HLS URL from a player config block', () {
+      const html =
+          '<html><head><title>示例视频</title></head><body>'
+          '<script type="text/javascript">var player_aaaa={"flag":"play","encrypt":0,"url":"https:\\/\\/cdn.example.com\\/video\\/index.m3u8","url_next":"https:\\/\\/cdn.example.com\\/next\\/index.m3u8"}</script>'
+          '</body></html>';
+      final source = WebPlaybackResolver.resolveFromHtml(
+        'https://example.com/vodplay/6-1-1.html',
+        html,
+      );
+      expect(source, isNotNull);
+      expect(source!.streamUrl, 'https://cdn.example.com/video/index.m3u8');
+      expect(source.title, '示例视频');
+    });
+
+    test('rejects encrypted player configs', () {
+      const html =
+          '<script>var player_aaaa={"encrypt":1,"url":"https://cdn.example.com/a.m3u8"}</script>';
+      expect(
+        () => WebPlaybackResolver.resolveFromHtml(
+          'https://example.com/vodplay/6-1-1.html',
+          html,
+        ),
+        throwsA(isA<WebPlaybackException>()),
+      );
+    });
+
+    test('builds the episode playback POST request and keeps its title', () {
+      const html =
+          '<html><head><title>示例短剧 第2集</title></head><body>'
+          '<script id="ninePlayData" type="application/json">'
+          '{"id":"13601","title":"示例短剧","playBase":"/video/13601/",'
+          '"playbackEndpoint":"/api/videos/13601/episodes/__EP__/playback",'
+          '"startEp":2,"epTotal":29,"current":{"n":2,"src":"","title":""},'
+          '"eps":[{"n":1},{"n":2}]}'
+          '</script></body></html>';
+      final data = WebPlaybackResolver.extractNinePlayData(html);
+      expect(data, isNotNull);
+      final request = WebPlaybackResolver.ninePlaybackRequest(
+        'https://example.com/video/13601/2/',
+        data!,
+        html: html,
+      );
+      expect(request, isNotNull);
+      expect(
+        request!.endpoint.toString(),
+        'https://example.com/api/videos/13601/episodes/2/playback',
+      );
+      expect(request.episode, 2);
+      expect(request.episodeCount, 29);
+      expect(request.title, '示例短剧 第2集');
+    });
+
+    test('uses an inline ninePlayData stream when one is already present', () {
+      const html =
+          '<script id="ninePlayData" type="application/json">'
+          '{"id":"42","title":"示例","startEp":1,'
+          '"current":{"n":1,"src":"https://cdn.example.com/stream/index.m3u8"}}'
+          '</script>';
+      final source = WebPlaybackResolver.resolveFromHtml(
+        'https://example.com/video/42/',
+        html,
+      );
+      expect(
+        source?.streamUrl,
+        'https://cdn.example.com/stream/index.m3u8',
+      );
+    });
+  });
+
+  group('timeline downloaded segment', () {
+    test('local videos are fully available', () {
+      final local = MediaItem(path: r'D:\videos\local.mp4', title: '本地');
+      expect(
+        downloadedRatioFor(
+          media: local,
+          partialDownload: null,
+          buffered: Duration.zero,
+          duration: const Duration(seconds: 60),
+        ),
+        1.0,
+      );
+      expect(
+        downloadedRatioFor(
+          media: null,
+          partialDownload: null,
+          buffered: Duration.zero,
+          duration: const Duration(seconds: 60),
+        ),
+        0,
+      );
+      expect(
+        downloadedRatioFor(
+          media: local,
+          partialDownload: null,
+          buffered: Duration.zero,
+          duration: Duration.zero,
+        ),
+        0,
+      );
+    });
+
+    test('growing downloads use the active task progress', () {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final transient = MediaItem(
+        path: r'D:\downloads\growing.mp4',
+        title: '下载中',
+        transient: true,
+      );
+      final task = DownloadTask(
+        id: 'dl-ratio',
+        url: 'https://example.com/video',
+        title: '下载中',
+        formatSelector: 'best',
+        formatLabel: '',
+        progress: 0.42,
+        status: DownloadStatus.downloading,
+        createdAt: now,
+        updatedAt: now,
+      );
+      expect(
+        downloadedRatioFor(
+          media: transient,
+          partialDownload: task,
+          buffered: Duration.zero,
+          duration: const Duration(seconds: 60),
+        ),
+        closeTo(0.42, 1e-9),
+      );
+      expect(
+        downloadedRatioFor(
+          media: transient,
+          partialDownload: null,
+          buffered: Duration.zero,
+          duration: const Duration(seconds: 60),
+        ),
+        0,
+      );
+    });
+
+    test('remote streams use the mpv buffer end', () {
+      final remote = MediaItem(
+        path: 'https://example.com/video',
+        title: '远程',
+      );
+      expect(
+        downloadedRatioFor(
+          media: remote,
+          partialDownload: null,
+          buffered: const Duration(seconds: 15),
+          duration: const Duration(seconds: 60),
+        ),
+        closeTo(0.25, 1e-9),
+      );
+      expect(
+        downloadedRatioFor(
+          media: remote,
+          partialDownload: null,
+          buffered: Duration.zero,
+          duration: const Duration(seconds: 60),
+        ),
+        0,
+      );
+      expect(
+        downloadedRatioFor(
+          media: remote,
+          partialDownload: null,
+          buffered: const Duration(seconds: 90),
+          duration: const Duration(seconds: 60),
+        ),
+        1,
       );
     });
   });

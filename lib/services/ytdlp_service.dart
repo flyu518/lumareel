@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'web_playback_resolver.dart';
+
 class FormatOption {
   const FormatOption({
     required this.selector,
@@ -44,6 +46,7 @@ class ResolvedInfo {
     required this.isPlaylist,
     required this.formats,
     required this.entries,
+    this.resolvedUrl,
   });
 
   final String url;
@@ -53,6 +56,9 @@ class ResolvedInfo {
   final bool isPlaylist;
   final List<FormatOption> formats;
   final List<PlaylistEntry> entries;
+  /// Direct stream URL extracted from a webpage template that yt-dlp cannot
+  /// resolve itself. Downloads should use (and refresh) this URL.
+  final String? resolvedUrl;
 }
 
 class YtDlpException implements Exception {
@@ -220,6 +226,56 @@ class YtDlpService {
   }
 
   static Future<ResolvedInfo> resolve(String url) async {
+    try {
+      return await _resolveWithYtDlp(url);
+    } on YtDlpException {
+      final source = await _resolveWebPlayback(url);
+      if (source == null) rethrow;
+      ResolvedInfo? pageInfo;
+      try {
+        pageInfo = await _resolveWithYtDlp(source.streamUrl);
+      } on YtDlpException {
+        pageInfo = null;
+      }
+      final canMerge = await ffmpegPath() != null;
+      final formats = pageInfo?.formats ?? const <FormatOption>[];
+      return ResolvedInfo(
+        url: url,
+        title: source.title.isNotEmpty
+            ? source.title
+            : (pageInfo?.title ?? '在线视频'),
+        durationMs: pageInfo?.durationMs,
+        uploader: pageInfo?.uploader ?? '',
+        isPlaylist: false,
+        formats: formats.isNotEmpty
+            ? formats
+            : [
+                FormatOption(
+                  selector: canMerge
+                      ? 'bestvideo*+bestaudio/best'
+                      : 'best[ext=mp4]/best',
+                  label: canMerge
+                      ? '最佳画质 · 自动选择（必要时合并音视频）'
+                      : '最佳可用 · 单文件',
+                  ext: 'mp4',
+                  requiresFfmpeg: canMerge,
+                ),
+              ],
+        entries: const [],
+        resolvedUrl: source.streamUrl,
+      );
+    }
+  }
+
+  static Future<WebPlaybackSource?> _resolveWebPlayback(String url) async {
+    try {
+      return await WebPlaybackResolver.resolve(url);
+    } on WebPlaybackException catch (exception) {
+      throw YtDlpException(exception.message);
+    }
+  }
+
+  static Future<ResolvedInfo> _resolveWithYtDlp(String url) async {
     final exe = await executable();
     if (exe == null) {
       throw const YtDlpException(
@@ -319,6 +375,19 @@ class YtDlpService {
     String url, {
     String selector = 'best[ext=mp4]/best',
   }) async {
+    try {
+      return await _directUrlWithYtDlp(url, selector: selector);
+    } on YtDlpException {
+      final source = await _resolveWebPlayback(url);
+      if (source != null) return source.streamUrl;
+      rethrow;
+    }
+  }
+
+  static Future<String> _directUrlWithYtDlp(
+    String url, {
+    String selector = 'best[ext=mp4]/best',
+  }) async {
     final exe = await executable();
     if (exe == null) {
       throw const YtDlpException('未找到 yt-dlp，无法解析在线播放地址。');
@@ -364,6 +433,20 @@ class YtDlpService {
       throw const YtDlpException('所选画质需要分别下载音视频再合并；请先下载，或在下载格式中选择单文件格式。');
     }
     throw const YtDlpException('没有找到可在线播放的直链。');
+  }
+
+  /// Refreshes a signed webpage stream URL before starting or resuming a
+  /// download. Falls back to [fallbackUrl] when the page cannot be resolved.
+  static Future<String> refreshDownloadUrl(
+    String pageUrl,
+    String fallbackUrl,
+  ) async {
+    try {
+      final source = await WebPlaybackResolver.resolve(pageUrl);
+      return source?.streamUrl ?? fallbackUrl;
+    } catch (_) {
+      return fallbackUrl;
+    }
   }
 
   /// Builds the format options shown in the UI. Exposed for tests.

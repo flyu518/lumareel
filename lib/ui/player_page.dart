@@ -6,6 +6,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart'
     show PointerEnterEvent, PointerExitEvent, PointerScrollEvent;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
@@ -13,6 +14,8 @@ import '../app_controller.dart';
 import '../models/download_task.dart';
 import '../models/media_item.dart';
 import '../models/subtitle_cue.dart';
+import '../services/playback_buffer.dart';
+import '../services/ytdlp_service.dart';
 import '../theme.dart';
 import 'bookmarks_dialog.dart';
 import 'dialogs.dart';
@@ -74,10 +77,18 @@ Future<void> _handleRemoteDownload(
 }
 
 class PlayerPage extends StatefulWidget {
-  const PlayerPage({super.key, required this.controller, this.minimal = false});
+  const PlayerPage({
+    super.key,
+    required this.controller,
+    this.minimal = false,
+    this.chromeVisible,
+  });
 
   final LumareelController controller;
   final bool minimal;
+  /// Optional visibility controller for the bottom controls (used by the
+  /// fullscreen/minimal mode to hide its chrome while the mouse is away).
+  final ValueListenable<bool>? chromeVisible;
 
   @override
   State<PlayerPage> createState() => _PlayerPageState();
@@ -90,7 +101,13 @@ class _PlayerPageState extends State<PlayerPage> {
   Widget build(BuildContext context) {
     final c = widget.controller;
     if (widget.minimal) {
-      return SizedBox.expand(child: _Stage(controller: c, minimal: true));
+      return SizedBox.expand(
+        child: _Stage(
+          controller: c,
+          minimal: true,
+          chromeVisible: widget.chromeVisible,
+        ),
+      );
     }
     // Tencent-style player layout: full video stage on the left and an optional
     // "选集" side panel (series episodes / playlist) on the right. Subtitles
@@ -104,6 +121,7 @@ class _PlayerPageState extends State<PlayerPage> {
             controller: c,
             minimal: false,
             sidePanelOpen: showPanel,
+            chromeVisible: widget.chromeVisible,
             onToggleSidePanel: () {
               setState(() => _sidePanelOpen = !_sidePanelOpen);
             },
@@ -173,12 +191,14 @@ class _Stage extends StatelessWidget {
     required this.controller,
     required this.minimal,
     this.sidePanelOpen = false,
+    this.chromeVisible,
     this.onToggleSidePanel,
   });
 
   final LumareelController controller;
   final bool minimal;
   final bool sidePanelOpen;
+  final ValueListenable<bool>? chromeVisible;
   final VoidCallback? onToggleSidePanel;
 
   @override
@@ -186,6 +206,7 @@ class _Stage extends StatelessWidget {
     final c = controller;
     final media = c.current;
     final cue = c.activeCue;
+    final watchDownload = c.currentPartialDownload;
 
     return Container(
       decoration: BoxDecoration(
@@ -283,6 +304,13 @@ class _Stage extends StatelessWidget {
                       dot: c.hasSubtitles,
                       accent: c.hasSubtitles ? LColors.mint : null,
                     ),
+                  if (watchDownload != null) ...[
+                    const SizedBox(width: 7),
+                    WatchDownloadChip(
+                      task: watchDownload,
+                      duration: c.duration,
+                    ),
+                  ],
                   const Spacer(),
                   if (media != null)
                     _GlassChip(
@@ -392,13 +420,32 @@ class _Stage extends StatelessWidget {
               left: 0,
               right: 0,
               bottom: 0,
-                child: _PlayerControls(
-                  controller: c,
-                  sidePanelOpen: sidePanelOpen,
-                  onToggleSidePanel: onToggleSidePanel,
-                ),
+              child: _buildControls(c),
             ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildControls(LumareelController c) {
+    final controls = _PlayerControls(
+      controller: c,
+      sidePanelOpen: sidePanelOpen,
+      onToggleSidePanel: onToggleSidePanel,
+    );
+    final visible = chromeVisible;
+    if (visible == null) return controls;
+    return ValueListenableBuilder<bool>(
+      valueListenable: visible,
+      child: controls,
+      builder: (context, shown, child) => IgnorePointer(
+        ignoring: !shown,
+        child: AnimatedOpacity(
+          opacity: shown ? 1 : 0,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          child: child,
+        ),
       ),
     );
   }
@@ -422,6 +469,12 @@ class _VideoHostState extends State<_VideoHost> {
     fit: BoxFit.contain,
     fill: Colors.black,
   );
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.onVideoSurfaceMounted();
+  }
 
   @override
   Widget build(BuildContext context) => _video;
@@ -647,6 +700,69 @@ class _SubtitleOverlay extends StatelessWidget {
   }
 }
 
+/// Compact status chip shown while watching a growing download file. It shows
+/// the download percentage and how much of the video is approximately cached,
+/// so the user does not need to open the downloads page mid-playback.
+class WatchDownloadChip extends StatelessWidget {
+  const WatchDownloadChip({
+    super.key,
+    required this.task,
+    required this.duration,
+  });
+
+  final DownloadTask task;
+  final Duration duration;
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = task.progress.clamp(0.0, 1.0);
+    final percent = (progress * 100).round();
+    final durationMs = duration.inMilliseconds;
+    final cachedMs = durationMs > 0 ? (durationMs * progress).round() : 0;
+    final cachedLabel = cachedMs > 0 ? _clockLabel(cachedMs) : null;
+    final String label;
+    final Color accent;
+    switch (task.status) {
+      case DownloadStatus.downloading:
+        accent = LColors.mint;
+        if (percent <= 0) {
+          label = '边下边看 · 下载中';
+        } else {
+          label = cachedLabel == null
+              ? '下载中 $percent%'
+              : '下载中 $percent% · 已缓存 $cachedLabel';
+        }
+      case DownloadStatus.paused:
+        accent = LColors.amber;
+        label = '下载已暂停 $percent%';
+      case DownloadStatus.failed:
+        accent = LColors.danger;
+        label = '下载中断 $percent%';
+      case DownloadStatus.queued:
+        accent = LColors.accent;
+        label = '下载排队中';
+      case DownloadStatus.canceled:
+      case DownloadStatus.completed:
+        accent = LColors.mint;
+        label = '下载完成';
+    }
+    final bytes = YtDlpService.formatBytes(task.downloadedBytes);
+    final total = task.totalBytes > 0
+        ? ' / ${YtDlpService.formatBytes(task.totalBytes)}'
+        : '';
+    final tip = StringBuffer('已下载 $bytes$total');
+    if (cachedLabel != null) {
+      tip.write(
+        ' · 约可看到 $cachedLabel / ${_clockLabel(durationMs)}',
+      );
+    }
+    return Tooltip(
+      message: tip.toString(),
+      child: _GlassChip(label: label, dot: true, accent: accent),
+    );
+  }
+}
+
 class _GlassChip extends StatelessWidget {
   const _GlassChip({required this.label, this.dot = false, this.accent});
 
@@ -783,6 +899,17 @@ class _PlayerControls extends StatefulWidget {
 
 class _PlayerControlsState extends State<_PlayerControls> {
   double? _dragValue;
+  final FocusNode _volumeFocus = FocusNode(
+    canRequestFocus: false,
+    skipTraversal: true,
+    debugLabel: 'lumareel-volume-slider',
+  );
+
+  @override
+  void dispose() {
+    _volumeFocus.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -924,6 +1051,7 @@ class _PlayerControlsState extends State<_PlayerControls> {
                     overlayColor: Colors.white24,
                   ),
                   child: Slider(
+                    focusNode: _volumeFocus,
                     value: c.volume.clamp(0.0, 1.0),
                     min: 0,
                     max: 1,
@@ -2183,6 +2311,16 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
   bool _hovering = false;
   Timer? _hideTimer;
   double? _dragValue;
+  final FocusNode _progressFocus = FocusNode(
+    canRequestFocus: false,
+    skipTraversal: true,
+    debugLabel: 'lumareel-mini-progress',
+  );
+  final FocusNode _volumeFocus = FocusNode(
+    canRequestFocus: false,
+    skipTraversal: true,
+    debugLabel: 'lumareel-mini-volume',
+  );
 
   @override
   void initState() {
@@ -2193,6 +2331,8 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
   @override
   void dispose() {
     _hideTimer?.cancel();
+    _progressFocus.dispose();
+    _volumeFocus.dispose();
     super.dispose();
   }
 
@@ -2349,6 +2489,7 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
                 child: SliderTheme(
                   data: _progressTheme(context),
                   child: Slider(
+                    focusNode: _progressFocus,
                     value: progress,
                     onChanged: totalMs > 0
                         ? (value) {
@@ -2442,6 +2583,7 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
                 child: SliderTheme(
                   data: _volumeTheme(context),
                   child: Slider(
+                    focusNode: _volumeFocus,
                     value: c.volume.clamp(0.0, 1.0),
                     onChanged: c.setVolume,
                   ),
@@ -2804,6 +2946,12 @@ class _TimelineScrubberState extends State<_TimelineScrubber> {
       0.0,
       1.0,
     );
+    final downloadedRatio = downloadedRatioFor(
+      media: c.current,
+      partialDownload: c.currentPartialDownload,
+      buffered: c.buffered,
+      duration: c.duration,
+    );
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
@@ -2897,6 +3045,19 @@ class _TimelineScrubberState extends State<_TimelineScrubber> {
                       ),
                     ),
                   ),
+                  if (total > 0 && downloadedRatio > 0.001)
+                    Positioned(
+                      left: 0,
+                      width: downloadedRatio * width,
+                      top: trackTop,
+                      height: trackHeight,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: const Color(0x73FFFFFF),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
+                    ),
                   Positioned(
                     left: 0,
                     width: x,
