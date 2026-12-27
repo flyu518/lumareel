@@ -41,9 +41,11 @@ import 'services/player_gestures.dart';
 import 'services/secret_store.dart';
 import 'services/series_parser.dart';
 import 'services/subtitle_pipeline.dart';
+import 'services/subtitle_filter.dart';
 import 'services/subtitle_layout.dart';
 import 'services/subtitle_mode.dart';
 import 'services/subtitle_parser.dart';
+import 'services/subtitle_profile_store.dart';
 import 'services/subtitle_timing.dart';
 import 'services/tool_manager.dart';
 import 'services/web_playback_resolver.dart';
@@ -142,6 +144,19 @@ class LumareelController extends ChangeNotifier with TrayListener {
   double subtitleFontSize = 26;
   double subtitlePosition = defaultSubtitlePosition;
   bool subtitleOutline = true;
+  /// Built-in cleanup plus private scene profiles loaded from
+  /// `<app support>/subtitle_profiles/*.json`.
+  List<SubtitleOptimizationProfile> subtitleProfiles = const [
+    subtitleDefaultProfile,
+  ];
+  List<String> subtitleProfileIssues = const [];
+  String subtitleProfileId = subtitleDefaultProfileId;
+  SubtitleOptimizationProfile get activeSubtitleProfile {
+    for (final profile in subtitleProfiles) {
+      if (profile.id == subtitleProfileId) return profile;
+    }
+    return subtitleDefaultProfile;
+  }
   /// Video picture dimensions reported by the player (used to keep subtitles
   /// inside the real picture instead of the letterbox bars).
   int? videoWidth;
@@ -186,7 +201,14 @@ class LumareelController extends ChangeNotifier with TrayListener {
   int downloadConcurrency = 1;
   int downloadFragments = 1;
   DateTime _lastDownloadPersist = DateTime.fromMillisecondsSinceEpoch(0);
-  bool _subtitleWorking = false;
+  /// Recognition (extract + ASR) and translation/export are scheduled
+  /// independently so one task can be translated while the next is recognized.
+  bool _subtitleRecognizing = false;
+  bool _subtitleTranslating = false;
+  int _subtitleIdSeq = 0;
+  /// Recognized-but-not-yet-fully-exported tasks, keyed by task id. Lets a
+  /// failed / interrupted translation retry without re-running Whisper.
+  final Map<String, SubtitleRecognitionResult> _recognizedSubtasks = {};
   PlaybackSegments segments = PlaybackSegments();
   /// True when the current video has no saved intro/outro of its own and is
   /// temporarily using another episode's saved values from the same series.
@@ -691,6 +713,11 @@ class LumareelController extends ChangeNotifier with TrayListener {
       layoutVersion: settings['subtitlePositionVersion'],
     );
     subtitleOutline = settings['subtitleOutline'] as bool? ?? true;
+    final savedSubtitleProfile = (settings['subtitleProfile'] as String? ?? '')
+        .trim();
+    subtitleProfileId = savedSubtitleProfile.isEmpty
+        ? subtitleDefaultProfileId
+        : savedSubtitleProfile;
     final savedLibraryFilter = settings['libraryFilter'] as String?;
     libraryFilter = libraryFilterKeys.contains(savedLibraryFilter)
         ? savedLibraryFilter!
@@ -717,6 +744,12 @@ class LumareelController extends ChangeNotifier with TrayListener {
         (settings['localTranslationEnabled'] as bool?) ?? true;
     await _loadCloudApiKey();
     localTranslationAssets = await _localLlamaServer.refreshAssets();
+    final profileCatalog = await loadSubtitleProfileCatalog();
+    subtitleProfiles = profileCatalog.profiles;
+    subtitleProfileIssues = profileCatalog.issues;
+    if (!subtitleProfiles.any((profile) => profile.id == subtitleProfileId)) {
+      subtitleProfileId = subtitleDefaultProfileId;
+    }
 
     _bindStreams();
     try {
@@ -1922,10 +1955,16 @@ class LumareelController extends ChangeNotifier with TrayListener {
   Future<void> _loadSubtitleFor(MediaItem item) async {
     SubtitleTrack? track;
     if (item.subtitlePath != null && await File(item.subtitlePath!).exists()) {
-      track = await loadSubtitleFile(item.subtitlePath!);
+      track = await loadSubtitleFile(
+        item.subtitlePath!,
+        profile: activeSubtitleProfile,
+      );
     }
     if (track == null && autoLoadSubtitles) {
-      track = await findSidecarSubtitle(item.path);
+      track = await findSidecarSubtitle(
+        item.path,
+        profile: activeSubtitleProfile,
+      );
     }
     if (track != null) {
       _cues
@@ -1965,7 +2004,10 @@ class LumareelController extends ChangeNotifier with TrayListener {
       confirmButtonText: '加载字幕',
     );
     if (file == null) return false;
-    final track = await loadSubtitleFile(file.path);
+    final track = await loadSubtitleFile(
+      file.path,
+      profile: activeSubtitleProfile,
+    );
     if (track == null) {
       final message = '字幕无法解析：${p.basename(file.path)}。目前支持 SRT。';
       if (current?.path == media.path) {
@@ -5041,6 +5083,48 @@ final args = <String>[
   // Subtitle studio (async pipeline)
   // ---------------------------------------------------------------------------
 
+  /// Switches the active private optimization profile for subtitle filtering /
+  /// translation and re-applies it to the current subtitle track.
+  Future<void> setSubtitleProfile(String id) async {
+    if (subtitleProfileId == id) return;
+    if (!subtitleProfiles.any((profile) => profile.id == id)) return;
+    subtitleProfileId = id;
+    await _saveSettings();
+    final media = current;
+    if (media != null) await _loadSubtitleFor(media);
+    _notify();
+    _setNotice('字幕优化配置：${activeSubtitleProfile.name}');
+  }
+
+  /// Re-reads private JSON profiles from disk (after the user edits them).
+  Future<void> reloadSubtitleProfiles({bool announce = true}) async {
+    final catalog = await loadSubtitleProfileCatalog();
+    subtitleProfiles = catalog.profiles;
+    subtitleProfileIssues = catalog.issues;
+    if (!subtitleProfiles.any((profile) => profile.id == subtitleProfileId)) {
+      subtitleProfileId = subtitleDefaultProfileId;
+      await _saveSettings();
+    }
+    final media = current;
+    if (media != null) await _loadSubtitleFor(media);
+    _notify();
+    if (announce) {
+      _setNotice(
+        catalog.issues.isEmpty
+            ? '已加载 ${subtitleProfiles.length} 个字幕优化配置'
+            : '已加载 ${subtitleProfiles.length} 个字幕优化配置，${catalog.issues.length} 条问题',
+      );
+    }
+  }
+
+  Future<void> openSubtitleProfileFolder() async {
+    try {
+      await _openDirectory(await subtitleProfileDirectory());
+    } catch (exception) {
+      _setNotice('无法打开字幕优化配置目录：$exception');
+    }
+  }
+
   Future<void> startSubtitleJob({
     required MediaItem media,
     required String targetLanguage,
@@ -5052,7 +5136,7 @@ final args = <String>[
       cloudReady: translationReady,
     );
     final task = SubtitleTask(
-      id: 'st-$now',
+      id: 'st-$now-${_subtitleIdSeq++}',
       mediaPath: media.path,
       title: media.title,
       targetLanguage: effective,
@@ -5071,7 +5155,12 @@ final args = <String>[
   }
 
   Future<void> _scheduleSubtitleJobs() async {
-    if (_subtitleWorking) return;
+    _scheduleSubtitleRecognition();
+    _scheduleSubtitleTranslation();
+  }
+
+  void _scheduleSubtitleRecognition() {
+    if (_subtitleRecognizing) return;
     SubtitleTask? next;
     for (final task in subtitleTasks) {
       if (task.stage == SubtitleStage.queued) {
@@ -5079,62 +5168,238 @@ final args = <String>[
       }
     }
     if (next == null) return;
-    _subtitleWorking = true;
-    unawaited(_runSubtitleTask(next));
+    _subtitleRecognizing = true;
+    unawaited(_runSubtitleRecognition(next));
   }
 
-  Future<void> _runSubtitleTask(SubtitleTask task) async {
+  void _scheduleSubtitleTranslation() {
+    if (_subtitleTranslating) return;
+    SubtitleTask? next;
+    for (final task in subtitleTasks) {
+      if (task.stage == SubtitleStage.waitingTranslation) {
+        if (next == null || task.createdAt < next.createdAt) next = task;
+      }
+    }
+    if (next == null) return;
+    _subtitleTranslating = true;
+    unawaited(_runSubtitleTranslation(next));
+  }
+
+  /// Starts llama-server while Whisper is recognizing, so local model loading
+  /// is hidden behind the first recognition stage.
+  Future<void> _prewarmLocalTranslator() async {
+    if (!localTranslationEnabled ||
+        !translationReady ||
+        _localLlamaServer.isRunning) {
+      return;
+    }
     try {
-      final ffmpeg = await YtDlpService.ffmpegPath();
-      if (ffmpeg == null) {
-        throw const FormatException(
-          '未找到 ffmpeg。请运行 tool/fetch_tools.ps1 或把 ffmpeg.exe 放到应用 tools 目录。',
-        );
+      await _ensureLocalTranslator();
+    } catch (_) {
+      // The translation worker retries and surfaces a clear error if needed.
+    }
+  }
+
+  Future<void> _completeSubtitleTask(
+    SubtitleTask task,
+    SubtitlePipelineResult result,
+  ) async {
+    task.stage = SubtitleStage.completed;
+    task.progress = 1;
+    task.originalPath = result.originalPath;
+    task.translatedPath = result.translatedPath;
+    task.dualPath = result.dualPath;
+    task.error = null;
+    task.updatedAt = DateTime.now().millisecondsSinceEpoch;
+    _recognizedSubtasks.remove(task.id);
+    _db.upsertSubtitleTask(task);
+
+    final media = mediaAtPath(task.mediaPath);
+    if (media != null) {
+      media.subtitlePath = result.dualPath ?? result.originalPath;
+      _db.upsertMedia(media);
+      if (current?.path == media.path) {
+        await _loadSubtitleFor(media);
+        subtitlesEnabled = true;
+        await _saveSettings();
       }
-      final whisper = await WhisperCppAsrProvider.discover();
-      if (whisper == null) {
-        throw const FormatException(
-          '未检测到 whisper.cpp 或模型。请把 whisper-cli.exe 与 ggml-*.bin 放到应用数据目录的 tools 文件夹。',
-        );
+    }
+    _setNotice('字幕已生成：${task.title}');
+  }
+
+  Future<void> _failSubtitleTask(SubtitleTask task, Object exception) async {
+    final recognized = _recognizedSubtasks[task.id];
+    if (recognized != null && (task.originalPath ?? '').trim().isEmpty) {
+      task.originalPath = recognized.originalPath;
+    }
+    task.stage = SubtitleStage.failed;
+    task.error = exception.toString().replaceFirst('FormatException: ', '');
+    task.updatedAt = DateTime.now().millisecondsSinceEpoch;
+    _db.upsertSubtitleTask(task);
+    _setNotice('字幕任务失败：${task.title}');
+  }
+
+  /// Recognition worker: validate tools, transcribe, write the original SRT and
+  /// hand the task over to the translation queue (or finish original-only
+  /// tasks immediately). It never waits for translation, so the next queued
+  /// task can start extracting / transcribing while translation is in flight.
+  Future<void> _runSubtitleRecognition(SubtitleTask task) async {
+    try {
+      SubtitleRecognitionResult? recognized = _recognizedSubtasks[task.id];
+      if (recognized != null && !await File(recognized.originalPath).exists()) {
+        _recognizedSubtasks.remove(task.id);
+        recognized = null;
       }
-    if (task.useTranslation && !translationReady) {
-      task.useTranslation = false;
-      task.targetLanguage = subtitleOriginalOnly;
+      if (recognized == null) {
+        final previousOriginal = (task.originalPath ?? '').trim();
+        if (previousOriginal.isNotEmpty) {
+          recognized = await loadRecognizedSubtitle(
+            previousOriginal,
+            profile: activeSubtitleProfile,
+          );
+          if (recognized != null) _recognizedSubtasks[task.id] = recognized;
+        }
+      }
+
+      if (task.useTranslation && !translationReady) {
+        task.useTranslation = false;
+        task.targetLanguage = subtitleOriginalOnly;
+        task.updatedAt = DateTime.now().millisecondsSinceEpoch;
+        _db.upsertSubtitleTask(task);
+        _notify();
+        _setNotice('未配置可用的翻译服务，已改为仅识别原文并生成字幕：${task.title}');
+      }
+
+      if (recognized == null) {
+        if (task.useTranslation && localTranslationEnabled) {
+          // Model loading overlaps ffmpeg + Whisper.
+          unawaited(_prewarmLocalTranslator());
+        }
+        final ffmpeg = await YtDlpService.ffmpegPath();
+        if (ffmpeg == null) {
+          throw const FormatException(
+            '未找到 ffmpeg。请运行 tool/fetch_tools.ps1 或把 ffmpeg.exe 放到应用 tools 目录。',
+          );
+        }
+        final whisper = await WhisperCppAsrProvider.discover();
+        if (whisper == null) {
+          throw const FormatException(
+            '未检测到 whisper.cpp 或模型。请把 whisper-cli.exe 与 ggml-*.bin 放到应用数据目录的 tools 文件夹。',
+          );
+        }
+        final pipeline = SubtitlePipeline(
+          ffmpegPath: ffmpeg,
+          asr: whisper,
+          profile: activeSubtitleProfile,
+        );
+        recognized = await pipeline.recognize(
+          task.mediaPath,
+          onStage: (stage, progress) {
+            if (stage == SubtitleStage.completed) return;
+            task.stage = stage;
+            task.progress = progress;
+            task.updatedAt = DateTime.now().millisecondsSinceEpoch;
+            _db.upsertSubtitleTask(task);
+            _notify();
+          },
+        );
+        _recognizedSubtasks[task.id] = recognized;
+      }
+
+      task.originalPath = recognized.originalPath;
       task.updatedAt = DateTime.now().millisecondsSinceEpoch;
-      _db.upsertSubtitleTask(task);
+      if (task.useTranslation && translationReady) {
+        task.stage = SubtitleStage.waitingTranslation;
+        task.progress = 0.66;
+        task.error = null;
+        _db.upsertSubtitleTask(task);
+        _notify();
+      } else {
+        // Original-only tasks are done as soon as recognition finishes; they do
+        // not sit behind another task's translation.
+        task.stage = SubtitleStage.exporting;
+        task.progress = 0.9;
+        _db.upsertSubtitleTask(task);
+        _notify();
+        await _completeSubtitleTask(
+          task,
+          SubtitlePipelineResult(
+            originalPath: recognized.originalPath,
+            segments: recognized.segments,
+          ),
+        );
+      }
+    } catch (exception) {
+      await _failSubtitleTask(task, exception);
+    } finally {
+      _subtitleRecognizing = false;
       _notify();
-      _setNotice('未配置可用的翻译服务，已改为仅识别原文并生成字幕：${task.title}');
+      unawaited(_scheduleSubtitleJobs());
     }
-    TranslationProvider translator;
-    if (!task.useTranslation) {
-      translator = NoTranslationProvider();
-    } else if (localTranslationEnabled) {
-      translator = await _ensureLocalTranslator();
-    } else {
-      translator = cloudTranslator;
-    }
-    if (task.useTranslation && !translator.isAvailable) {
-      throw FormatException(
-        localTranslationEnabled
-            ? '本地翻译服务未就绪，请检查 设置 → 本地翻译。'
-            : '未配置云端翻译 API 密钥。请在 设置 → 云端翻译 中保存 API Key，或设置 LUMAREEL_OPENAI_API_KEY 环境变量后重试，或选择「仅识别原文」。',
-      );
-    }
+  }
+
+  /// Translation worker: translate + export the oldest recognized task. While
+  /// it runs (llama-server or cloud), the recognition worker can keep working
+  /// on the next queued video.
+  Future<void> _runSubtitleTranslation(SubtitleTask task) async {
+    try {
+      var recognized = _recognizedSubtasks[task.id];
+      if (recognized == null) {
+        final original = (task.originalPath ?? '').trim();
+        if (original.isNotEmpty) {
+          recognized = await loadRecognizedSubtitle(
+            original,
+            profile: activeSubtitleProfile,
+          );
+          if (recognized != null) _recognizedSubtasks[task.id] = recognized;
+        }
+      }
+      if (recognized == null) {
+        // Recognition output vanished; requeue so the recognition worker can
+        // rebuild it from scratch.
+        task.stage = SubtitleStage.queued;
+        task.progress = 0;
+        task.updatedAt = DateTime.now().millisecondsSinceEpoch;
+        _db.upsertSubtitleTask(task);
+        _notify();
+        return;
+      }
+
+      if (task.useTranslation && !translationReady) {
+        task.useTranslation = false;
+        task.targetLanguage = subtitleOriginalOnly;
+        task.updatedAt = DateTime.now().millisecondsSinceEpoch;
+        _db.upsertSubtitleTask(task);
+        _notify();
+        _setNotice('未配置可用的翻译服务，已改为仅识别原文并生成字幕：${task.title}');
+      }
+
+      TranslationProvider translator;
+      if (!task.useTranslation) {
+        translator = NoTranslationProvider();
+      } else if (localTranslationEnabled) {
+        translator = await _ensureLocalTranslator();
+      } else {
+        translator = cloudTranslator;
+      }
+      if (task.useTranslation && !translator.isAvailable) {
+        throw FormatException(
+          localTranslationEnabled
+              ? '本地翻译服务未就绪，请检查 设置 → 本地翻译。'
+              : '未配置云端翻译 API 密钥。请在 设置 → 云端翻译 中保存 API Key，或设置 LUMAREEL_OPENAI_API_KEY 环境变量后重试，或选择「仅识别原文」。',
+        );
+      }
 
       final pipeline = SubtitlePipeline(
-        ffmpegPath: ffmpeg,
-        asr: whisper,
         translator: translator,
         targetLanguage: task.targetLanguage,
         useTranslation: task.useTranslation,
+        profile: activeSubtitleProfile,
       );
-      final result = await pipeline.run(
+      final result = await pipeline.translateAndExport(
+        recognized,
         task.mediaPath,
         onStage: (stage, progress) {
-          // The pipeline emits completed just before returning the output
-          // paths. Keep the task in "exporting" until those paths are stored
-          // together with the completed state below, so observers (UI / smoke
-          // tests) never see a completed task with no subtitle file yet.
           if (stage == SubtitleStage.completed) return;
           task.stage = stage;
           task.progress = progress;
@@ -5143,35 +5408,11 @@ final args = <String>[
           _notify();
         },
       );
-
-      task.stage = SubtitleStage.completed;
-      task.progress = 1;
-      task.originalPath = result.originalPath;
-      task.translatedPath = result.translatedPath;
-      task.dualPath = result.dualPath;
-      task.error = null;
-      task.updatedAt = DateTime.now().millisecondsSinceEpoch;
-      _db.upsertSubtitleTask(task);
-
-      final media = mediaAtPath(task.mediaPath);
-      if (media != null) {
-        media.subtitlePath = result.dualPath ?? result.originalPath;
-        _db.upsertMedia(media);
-        if (current?.path == media.path) {
-          await _loadSubtitleFor(media);
-          subtitlesEnabled = true;
-          await _saveSettings();
-        }
-      }
-      _setNotice('字幕已生成：${task.title}');
+      await _completeSubtitleTask(task, result);
     } catch (exception) {
-      task.stage = SubtitleStage.failed;
-      task.error = exception.toString().replaceFirst('FormatException: ', '');
-      task.updatedAt = DateTime.now().millisecondsSinceEpoch;
-      _db.upsertSubtitleTask(task);
-      _setNotice('字幕任务失败：${task.title}');
+      await _failSubtitleTask(task, exception);
     } finally {
-      _subtitleWorking = false;
+      _subtitleTranslating = false;
       _notify();
       unawaited(_scheduleSubtitleJobs());
     }
@@ -5205,6 +5446,7 @@ final args = <String>[
     final task = subtitleTasks.where((task) => task.id == id).toList();
     if (task.isEmpty || task.first.isRunning) return;
     subtitleTasks.removeWhere((entry) => entry.id == id);
+    _recognizedSubtasks.remove(id);
     _db.deleteSubtitleTask(id);
     _notify();
   }
@@ -5609,6 +5851,7 @@ final args = <String>[
         'subtitlePosition': subtitlePosition,
         'subtitlePositionVersion': subtitlePositionLayoutVersion,
         'subtitleOutline': subtitleOutline,
+        'subtitleProfile': subtitleProfileId,
         'minimizeToTray': minimizeToTray,
         'closeToTray': closeToTray,
         'downloadConcurrency': downloadConcurrency,

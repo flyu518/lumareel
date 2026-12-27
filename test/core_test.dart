@@ -30,10 +30,12 @@ import 'package:lumareel/services/series_parser.dart';
 import 'package:lumareel/services/series_grouping.dart';
 import 'package:lumareel/services/sleep_timer.dart';
 import 'package:lumareel/services/subtitle_formatter.dart';
+import 'package:lumareel/services/subtitle_filter.dart';
 import 'package:lumareel/services/subtitle_layout.dart';
 import 'package:lumareel/services/subtitle_mode.dart';
 import 'package:lumareel/services/subtitle_pipeline.dart';
 import 'package:lumareel/services/subtitle_parser.dart';
+import 'package:lumareel/services/subtitle_profile_store.dart';
 import 'package:lumareel/services/subtitle_timing.dart';
 import 'package:lumareel/ui/subtitle_overlay.dart';
 import 'package:lumareel/services/tool_manager.dart';
@@ -504,6 +506,16 @@ void main() {
       expect(loaded.first.progress, 0.4);
       expect(loaded.first.useTranslation, isTrue);
 
+      task.stage = SubtitleStage.waitingTranslation;
+      task.progress = 0.66;
+      task.originalPath = r'D:\videos\demo.lumareel.srt';
+      task.updatedAt = now + 20;
+      db.upsertSubtitleTask(task);
+      final waiting = db.loadSubtitleTasks().first;
+      expect(waiting.stage, SubtitleStage.waitingTranslation);
+      expect(waiting.originalPath, r'D:\videos\demo.lumareel.srt');
+      expect(waiting.useTranslation, isTrue);
+
       db.deleteSubtitleTask('st-1');
       expect(db.loadSubtitleTasks(), isEmpty);
     });
@@ -733,6 +745,85 @@ void main() {
           await File(result.originalPath).readAsString(),
         );
         expect(original, hasLength(2));
+        final dual = parseSrt(await File(result.dualPath!).readAsString());
+        expect(dual.first.text, '翻译：你好\n你好');
+      } finally {
+        await temp.delete(recursive: true);
+      }
+    });
+
+    test('pipeline recognizes first and reuses original SRT for translation', () async {
+      final appData = Platform.environment['APPDATA'];
+      final ffmpeg = appData == null
+          ? ''
+          : p.join(appData, 'com.lumareel', 'lumareel', 'tools', 'ffmpeg.exe');
+      if (ffmpeg.isEmpty || !File(ffmpeg).existsSync()) {
+        markTestSkipped('ffmpeg tool not installed on this machine');
+        return;
+      }
+      final temp = await Directory.systemTemp.createTemp(
+        'lumareel_pipeline_split_test_',
+      );
+      try {
+        final video = p.join(temp.path, 'demo.mp4');
+        final make = await Process.run(ffmpeg, [
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-y',
+          '-f',
+          'lavfi',
+          '-i',
+          'color=c=black:s=64x64:d=1',
+          '-f',
+          'lavfi',
+          '-i',
+          'sine=frequency=440:duration=1',
+          '-shortest',
+          video,
+        ]);
+        expect(make.exitCode, 0, reason: make.stderr.toString());
+
+        final recognizeStages = <SubtitleStage>[];
+        final recognizer = SubtitlePipeline(ffmpegPath: ffmpeg, asr: _FakeAsr());
+        final recognition = await recognizer.recognize(
+          video,
+          onStage: (stage, _) => recognizeStages.add(stage),
+        );
+        expect(recognizeStages, [
+          SubtitleStage.extracting,
+          SubtitleStage.transcribing,
+        ]);
+        expect(await File(recognition.originalPath).exists(), isTrue);
+        final base = p.withoutExtension(video);
+        expect(await File('$base.lumareel.zh.srt').exists(), isFalse);
+        expect(await File('$base.lumareel.dual.srt').exists(), isFalse);
+
+        // The original SRT is enough to resume translation without Whisper.
+        final reloaded = await loadRecognizedSubtitle(recognition.originalPath);
+        expect(reloaded, isNotNull);
+        expect(reloaded!.segments.map((segment) => segment.text).toList(), [
+          '你好',
+          '世界',
+        ]);
+
+        final translateStages = <SubtitleStage>[];
+        final translatorPipeline = SubtitlePipeline(
+          translator: _FakeTranslator(),
+          targetLanguage: '简体中文',
+          useTranslation: true,
+        );
+        final result = await translatorPipeline.translateAndExport(
+          reloaded,
+          video,
+          onStage: (stage, _) => translateStages.add(stage),
+        );
+        expect(translateStages, [
+          SubtitleStage.translating,
+          SubtitleStage.exporting,
+        ]);
+        expect(result.originalPath, recognition.originalPath);
+        expect(await File(result.translatedPath!).exists(), isTrue);
         final dual = parseSrt(await File(result.dualPath!).readAsString());
         expect(dual.first.text, '翻译：你好\n你好');
       } finally {
@@ -2381,6 +2472,159 @@ void main() {
     });
   });
 
+  group('subtitle filter', () {
+    test('removes non-speech annotations, speaker markers and noise-only cues', () {
+      expect(cleanSubtitleText('[Music]'), '');
+      expect(cleanSubtitleText('[音乐] · [MUSIC]'), '');
+      expect(cleanSubtitleText('[无音频] · [BLANK_AUDIO]'), '');
+      expect(cleanSubtitleText('[音乐] . [MUSIC]'), '');
+      expect(cleanSubtitleText('>>'), '');
+      expect(cleanSubtitleText('>> 你好'), '你好');
+      expect(cleanSubtitleText('Hello >> world'), 'Hello world');
+      expect(cleanSubtitleText('>> [Music] >>'), '');
+      expect(cleanSubtitleText('[Music] Hello'), 'Hello');
+      expect(cleanSubtitleText('(applause)'), '');
+      expect(cleanSubtitleText('♪ La la ♪'), 'La la');
+      expect(cleanSubtitleText('Hello.'), 'Hello.');
+      expect(cleanSubtitleText('音乐'), '');
+      expect(cleanSubtitleText('你好，[音乐]'), '你好');
+      expect(cleanSubtitleText('第一行\n[音乐]\n第二行'), '第一行\n第二行');
+    });
+
+    test('filters segments and loaded cues while keeping kept timings', () {
+      final segments = filterSubtitleSegments([
+        const SubtitleSegment(startMs: 0, endMs: 1000, text: '[音乐]'),
+        const SubtitleSegment(startMs: 1000, endMs: 2000, text: '>> 你好'),
+        const SubtitleSegment(startMs: 2000, endMs: 3000, text: '[BLANK_AUDIO]'),
+      ]);
+      expect(segments, hasLength(1));
+      expect(segments.first.text, '你好');
+      expect(segments.first.startMs, 1000);
+      expect(segments.first.endMs, 2000);
+      final cues = filterSubtitleCues([
+        const SubtitleCue(startMs: 0, endMs: 1000, text: '[音乐] · [MUSIC]'),
+        const SubtitleCue(startMs: 1000, endMs: 2000, text: '>> Hello'),
+      ]);
+      expect(cues, hasLength(1));
+      expect(cues.first.text, 'Hello');
+      expect(cues.first.startMs, 1000);
+    });
+  });
+
+  group('subtitle optimization profiles', () {
+    test('loads private JSON profiles with strip, drop, noise and replacement rules', () async {
+      final temp = await Directory.systemTemp.createTemp(
+        'lumareel_profile_test_',
+      );
+      try {
+        await File(p.join(temp.path, 'scene.json')).writeAsString(
+          jsonEncode({
+            'version': 1,
+            'id': 'private.scene',
+            'name': '私人场景',
+            'description': '测试场景',
+            'stripPatterns': ['^◆\\s*'],
+            'dropPatterns': ['订阅关注'],
+            'noisePhrases': ['广告时间'],
+            'sourceReplacements': [
+              {
+                'pattern': '旧人名',
+                'replacement': '标准人名',
+                'caseSensitive': false,
+              },
+            ],
+            'translationReplacements': [
+              {'pattern': '旧译名', 'replacement': '标准译名'},
+            ],
+            'promptSuffix': '使用自然、口语化的字幕语气。',
+            'glossary': [
+              {
+                'source': ['Whisper'],
+                'target': '语音识别',
+                'aliases': ['耳语'],
+              },
+            ],
+          }),
+        );
+        await File(p.join(temp.path, 'broken.json')).writeAsString('{bad json');
+        await File(p.join(temp.path, 'bad-regex.json')).writeAsString(
+          jsonEncode({
+            'id': 'bad.regex',
+            'stripPatterns': ['['],
+          }),
+        );
+        final catalog = await loadSubtitleProfileCatalog(directory: temp);
+        expect(catalog.profiles.first.id, subtitleDefaultProfileId);
+        final profile = catalog.profiles.firstWhere(
+          (candidate) => candidate.id == 'private.scene',
+        );
+        expect(profile.name, '私人场景');
+        expect(
+          catalog.issues.any((issue) => issue.contains('broken.json')),
+          isTrue,
+        );
+        expect(
+          catalog.issues.any((issue) => issue.contains('bad-regex.json')),
+          isTrue,
+        );
+        expect(
+          cleanSubtitleText('◆ [音乐] 广告', profile: profile),
+          '广告',
+        );
+        expect(cleanSubtitleText('订阅关注 [音乐]', profile: profile), '');
+        expect(cleanSubtitleText('广告时间', profile: profile), '');
+        expect(
+          cleanSubtitleText('[音乐] 旧人名来了', profile: profile),
+          '标准人名来了',
+        );
+        expect(
+          cleanSubtitleText('旧译名', profile: profile, translated: true),
+          '标准译名',
+        );
+        expect(cleanSubtitleText('旧译名', profile: profile), '旧译名');
+        expect(
+          cleanSubtitleText(
+            '[音乐] 旧人名',
+            profile: profile,
+            applyReplacements: false,
+          ),
+          '旧人名',
+        );
+        expect(profile.translationPromptSuffix, '使用自然、口语化的字幕语气。');
+        expect(profile.termRemaps, hasLength(1));
+        final guidance = subtitleTranslationGuidance(profile);
+        expect(guidance, contains('使用自然、口语化的字幕语气。'));
+        expect(guidance, contains('Whisper => 语音识别'));
+        expect(
+          applySubtitleTermRemaps(
+            '耳语可以转写字幕',
+            'Whisper can transcribe subtitles',
+            profile.termRemaps,
+          ),
+          '语音识别可以转写字幕',
+        );
+        expect(
+          applySubtitleTermRemaps(
+            '耳语可以转写字幕',
+            '其他内容',
+            profile.termRemaps,
+          ),
+          '耳语可以转写字幕',
+        );
+        expect(
+          applySubtitleTermRemaps(
+            '耳语可以转写字幕',
+            'Whisperer can transcribe',
+            profile.termRemaps,
+          ),
+          '耳语可以转写字幕',
+        );
+      } finally {
+        await temp.delete(recursive: true);
+      }
+    });
+  });
+
   group('playback loop mode', () {
     test('cycles off -> list -> single -> off with distinct labels', () {
       expect(PlaybackLoopMode.off.next, PlaybackLoopMode.list);
@@ -2604,5 +2848,6 @@ class _FakeTranslator implements TranslationProvider {
   Future<List<String>> translate(
     List<String> texts, {
     required String targetLanguage,
+    String? promptSuffix,
   }) async => texts.map((text) => '翻译：$text').toList();
 }

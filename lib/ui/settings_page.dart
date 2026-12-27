@@ -1110,7 +1110,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const SizedBox(height: 10),
                           const _InfoLine(
                             label: '版本',
-                            value: '0.37.7 · 本地翻译安装、三态循环与字幕筛选',
+                            value: '0.37.8 · 字幕错开排队、脏字幕过滤与私人优化配置',
                           ),
                           const _InfoLine(
                             label: 'Flutter',

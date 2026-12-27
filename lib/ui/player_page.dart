@@ -314,12 +314,15 @@ class _Stage extends StatelessWidget {
                   if (media == null)
                     const _GlassChip(label: 'Windows 预览版')
                   else
-                    _GlassChip(
-                      label: c.hasSubtitles
-                          ? '字幕 · ${c.subtitleName ?? '已加载'}'
-                          : '未加载字幕',
-                      dot: c.hasSubtitles,
-                      accent: c.hasSubtitles ? LColors.mint : null,
+                    Flexible(
+                      child: _GlassChip(
+                        label: c.hasSubtitles
+                            ? '字幕 · ${c.subtitleName ?? '已加载'}'
+                            : '未加载字幕',
+                        dot: c.hasSubtitles,
+                        accent: c.hasSubtitles ? LColors.mint : null,
+                        truncate: true,
+                      ),
                     ),
                   if (watchDownload != null) ...[
                     const SizedBox(width: 7),
@@ -739,11 +742,17 @@ class WatchDownloadChip extends StatelessWidget {
 }
 
 class _GlassChip extends StatelessWidget {
-  const _GlassChip({required this.label, this.dot = false, this.accent});
+  const _GlassChip({
+    required this.label,
+    this.dot = false,
+    this.accent,
+    this.truncate = false,
+  });
 
   final String label;
   final bool dot;
   final Color? accent;
+  final bool truncate;
 
   @override
   Widget build(BuildContext context) {
@@ -769,15 +778,31 @@ class _GlassChip extends StatelessWidget {
             ),
             const SizedBox(width: 5),
           ],
-          Text(
-            label,
-            style: TextStyle(
-              color: color.withValues(alpha: 0.92),
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.25,
+          if (truncate)
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                softWrap: false,
+                style: TextStyle(
+                  color: color.withValues(alpha: 0.92),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.25,
+                ),
+              ),
+            )
+          else
+            Text(
+              label,
+              style: TextStyle(
+                color: color.withValues(alpha: 0.92),
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.25,
+              ),
             ),
-          ),
         ],
       ),
     );

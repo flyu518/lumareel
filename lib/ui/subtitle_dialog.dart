@@ -128,12 +128,11 @@ class _SubtitleCardState extends State<_SubtitleCard> {
               Expanded(
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: LTag(
+                  child: _SubtitleTrackTag(
                     label: c.hasSubtitles
                         ? '已加载 ${c.subtitleName ?? 'SRT'}'
                         : '未加载字幕',
                     color: c.hasSubtitles ? LColors.mint : LColors.muted,
-                    dot: true,
                   ),
                 ),
               ),
@@ -344,6 +343,54 @@ class _EmptyHint extends StatelessWidget {
   }
 }
 
+
+class _SubtitleTrackTag extends StatelessWidget {
+  const _SubtitleTrackTag({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: label,
+      waitDuration: const Duration(milliseconds: 500),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(99),
+          border: Border.all(color: color.withValues(alpha: 0.2)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 5,
+              height: 5,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                softWrap: false,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.02,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 /// Manages the subtitle file attached to [media]. For the currently playing
 /// video this opens the full track/style dialog; for any other library video it

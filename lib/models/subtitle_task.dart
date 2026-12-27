@@ -1,4 +1,15 @@
-enum SubtitleStage { queued, extracting, transcribing, translating, exporting, completed, failed }
+enum SubtitleStage {
+  queued,
+  extracting,
+  transcribing,
+  /// Recognition is finished (original SRT written) and the task is waiting
+  /// for the translation worker. Another task may be transcribing meanwhile.
+  waitingTranslation,
+  translating,
+  exporting,
+  completed,
+  failed,
+}
 
 class SubtitleTask {
   SubtitleTask({

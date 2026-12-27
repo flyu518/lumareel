@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../models/subtitle_cue.dart';
+import 'subtitle_filter.dart';
 
 class SubtitleTrack {
   const SubtitleTrack({
@@ -76,11 +77,17 @@ String _cleanLine(String raw) {
 }
 
 /// Loads any SRT file from disk. Returns null when it cannot be read or parsed.
-Future<SubtitleTrack?> loadSubtitleFile(String path) async {
+Future<SubtitleTrack?> loadSubtitleFile(
+  String path, {
+  SubtitleOptimizationProfile? profile,
+}) async {
   try {
     final file = File(path);
     if (!await file.exists()) return null;
-    final cues = parseSrt(await file.readAsString());
+    final cues = filterSubtitleCues(
+      parseSrt(await file.readAsString()),
+      profile: profile,
+    );
     if (cues.isEmpty) return null;
     return SubtitleTrack(name: p.basename(path), cues: cues, path: path);
   } catch (_) {
@@ -90,7 +97,10 @@ Future<SubtitleTrack?> loadSubtitleFile(String path) async {
 
 /// Finds a sidecar SRT next to [videoPath], preferring a bilingual/translated
 /// file over the raw original.
-Future<SubtitleTrack?> findSidecarSubtitle(String videoPath) async {
+Future<SubtitleTrack?> findSidecarSubtitle(
+  String videoPath, {
+  SubtitleOptimizationProfile? profile,
+}) async {
   final base = p.withoutExtension(videoPath);
   final candidates = [
     '$base.dual.srt',
@@ -101,7 +111,7 @@ Future<SubtitleTrack?> findSidecarSubtitle(String videoPath) async {
   ];
   for (final candidate in candidates) {
     if (await File(candidate).exists()) {
-      final track = await loadSubtitleFile(candidate);
+      final track = await loadSubtitleFile(candidate, profile: profile);
       if (track != null) return track;
     }
   }

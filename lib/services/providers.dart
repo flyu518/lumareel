@@ -24,6 +24,7 @@ abstract class TranslationProvider {
   Future<List<String>> translate(
     List<String> texts, {
     required String targetLanguage,
+    String? promptSuffix,
   });
 }
 
@@ -154,6 +155,7 @@ class NoTranslationProvider implements TranslationProvider {
   Future<List<String>> translate(
     List<String> texts, {
     required String targetLanguage,
+    String? promptSuffix,
   }) async => texts;
 }
 
@@ -287,6 +289,7 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
   Future<List<String>> translate(
     List<String> texts, {
     required String targetLanguage,
+    String? promptSuffix,
   }) async {
     if (!isAvailable) {
       throw FormatException(
@@ -315,7 +318,15 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
           chars += item.length;
           index++;
         }
-        results.addAll(await _translateBatch(client, endpoint, batch, targetLanguage));
+        results.addAll(
+          await _translateBatch(
+            client,
+            endpoint,
+            batch,
+            targetLanguage,
+            promptSuffix: promptSuffix,
+          ),
+        );
       }
       return results;
     } finally {
@@ -330,11 +341,20 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
     String targetLanguage,
     {
     int depth = 0,
+    String? promptSuffix,
   }
   ) async {
     if (texts.isEmpty) return const [];
     if (texts.length == 1) {
-      return [await _translateSingleLine(client, endpoint, texts.first, targetLanguage)];
+      return [
+        await _translateSingleLine(
+          client,
+          endpoint,
+          texts.first,
+          targetLanguage,
+          promptSuffix: promptSuffix,
+        ),
+      ];
     }
     final content = await _requestTranslation(
       client,
@@ -342,6 +362,7 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
       texts,
       targetLanguage,
       single: false,
+      promptSuffix: promptSuffix,
     );
     final parsed = parseTranslatedBatch(content, texts.length);
     if (parsed != null) return parsed;
@@ -354,7 +375,13 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
       final fallback = <String>[];
       for (final line in texts) {
         fallback.add(
-          await _translateSingleLine(client, endpoint, line, targetLanguage),
+          await _translateSingleLine(
+            client,
+            endpoint,
+            line,
+            targetLanguage,
+            promptSuffix: promptSuffix,
+          ),
         );
       }
       return fallback;
@@ -366,6 +393,7 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
       texts.sublist(0, mid),
       targetLanguage,
       depth: depth + 1,
+      promptSuffix: promptSuffix,
     );
     final right = await _translateBatch(
       client,
@@ -373,6 +401,7 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
       texts.sublist(mid),
       targetLanguage,
       depth: depth + 1,
+      promptSuffix: promptSuffix,
     );
     return [...left, ...right];
   }
@@ -382,6 +411,9 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
     Uri endpoint,
     String text,
     String targetLanguage,
+    {
+    String? promptSuffix,
+  }
   ) async {
     if (text.trim().isEmpty) return text;
     final content = await _requestTranslation(
@@ -390,6 +422,7 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
       [text],
       targetLanguage,
       single: true,
+      promptSuffix: promptSuffix,
     );
     final cleaned = cleanSingleTranslation(content);
     if (cleaned.isEmpty) {
@@ -406,6 +439,7 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
     List<String> texts,
     String targetLanguage, {
     required bool single,
+    String? promptSuffix,
   }) async {
     final request = await client
         .postUrl(endpoint)
@@ -420,15 +454,18 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
         'Bearer ${apiKey.trim()}',
       );
     }
+    final baseSystem = single
+        ? 'You are a professional subtitle translator. Translate the user subtitle line into $targetLanguage. Return ONLY the translated text, with no quotes, numbering, notes or extra lines.'
+        : 'You are a professional subtitle translator. Translate each of the ${texts.length} subtitle lines into $targetLanguage. The user message is a JSON array of ${texts.length} strings. Return ONLY a valid JSON array of exactly ${texts.length} translated strings in the same order. Keep each item as one string, escape quotes and line breaks correctly, and do not add numbering, explanations, notes or markdown fences.';
+    final extra = (promptSuffix ?? '').trim();
+    final systemPrompt = extra.isEmpty ? baseSystem : '$baseSystem\n\n$extra';
     final payload = {
       'model': model,
       'temperature': 0.2,
       'messages': [
         {
           'role': 'system',
-          'content': single
-              ? 'You are a professional subtitle translator. Translate the user subtitle line into $targetLanguage. Return ONLY the translated text, with no quotes, numbering, notes or extra lines.'
-              : 'You are a professional subtitle translator. Translate each of the ${texts.length} subtitle lines into $targetLanguage. The user message is a JSON array of ${texts.length} strings. Return ONLY a valid JSON array of exactly ${texts.length} translated strings in the same order. Keep each item as one string, escape quotes and line breaks correctly, and do not add numbering, explanations, notes or markdown fences.',
+          'content': systemPrompt,
         },
         {'role': 'user', 'content': single ? texts.first : jsonEncode(texts)},
       ],

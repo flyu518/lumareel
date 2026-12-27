@@ -22,6 +22,8 @@ theme.dart               设计 token 与全局主题
   local_translation.dart 本地翻译运行时 / 模型发现、启动与停止 llama-server
   local_translation_installer.dart 可选一键安装 llama-server 运行时与翻译 GGUF（进度 / 取消 / 解压）
   subtitle_formatter.dart SRT / 双语格式化与语言标签
+  subtitle_filter.dart   环境音 / >> 标记清理、原文触发式术语修正与提示词 guidance 纯函数
+  subtitle_profile_store.dart 私人场景优化 JSON 配置加载、校验与目录脚手架
   subtitle_pipeline.dart  ffmpeg 抽音 → ASR → 翻译 → SRT 导出流水线
   subtitle_layout.dart   字幕底部锚定 / 画面黑边内缩 / 位置迁移纯函数
   playback_loop_mode.dart 三态循环枚举（不循环 / 列表循环 / 单视频循环）与文案
@@ -39,7 +41,7 @@ ui/
   library_page.dart      媒体库卡片与空状态
   lists_page.dart        视频列表 / 剧集页
   downloads_page.dart    链接解析、格式选择、下载队列
-  studio_page.dart       字幕任务创建、可搜索视频筛选、Provider 状态与任务队列
+  studio_page.dart       字幕任务创建、可搜索视频筛选、优化配置选择、Provider 状态与任务队列
   player_tools.dart      截图、片头片尾设置与 A-B 循环面板
   bookmarks_dialog.dart  书签与时间标记面板（添加/编辑/删除/跳转）
   tool_manager_dialog.dart 工具与模型管理面板（状态、下载进度、取消、删除）
@@ -159,6 +161,15 @@ packaging/               便携版说明模板
   - 字幕布局与渲染：新增 `services/subtitle_layout.dart`：`subtitlePositionLayoutVersion = 2`、`defaultSubtitlePosition = 0`、`loadSubtitlePosition()` 将旧默认 20 迁移到 0 并保留其它显式值、`subtitleVideoTopInset()` 按 `BoxFit.contain` 计算画面黑边、`subtitleBottomOffset()` 计算字幕底部偏移（扣除黑边、仅在控制栏 / 编辑条遮住画面时抬升、0–100 线性到顶部保留区）。新增 `ui/subtitle_overlay.dart`：`SubtitleOverlay` 内容定高、白字 + `PaintingStyle.stroke` 圆角黑色描边 + 柔和投影、无背景底板，双语副行约 68% 字号。控制器订阅 `player.stream.width/height` 提供 `videoAspectRatio`，保存 `subtitlePositionVersion`。`_Stage` 与 `MiniPlayerPage` 使用 `subtitleBottomOffset`、`ValueListenableBuilder(chromeVisible)` 和 `AnimatedPadding`；移除了旧 `_SubtitleOverlay` 的 `Center`（它导致滑块实际调“中心”、默认浮在画面中部，并随台词行数变化上下跳动）。
   - 本地翻译容错：`OpenAiCompatibleTranslationProvider` 本地批次降为 8 行 / 900 字符；`_translateBatch` 在整批解析失败时递归二分成更小批次（depth ≤ 4），仍失败则逐行调用 `_translateSingleLine`；`_requestTranslation` 统一处理 HTTP 错误、超时（本地 240 秒）与 OpenAI Chat Completions 响应解析；`parseTranslatedBatch` 兼容对象包裹数组、`think` 块与 markdown 围栏；新增 `cleanSingleTranslation()` 清理单行译文的前缀与多余引号。
   - 验证与版本：`flutter analyze` 0；`test/core_test.dart` 共 90 项（新增三态循环 1 项、字幕布局 5 项：迁移 / 黑边内缩 / 线性与底部锚定 / 控件遮挡抬升 / 组件不同行数底边固定，并扩充本地翻译解析断言）；新增 `--local-translation-install-smoke`、`--loop-mode-smoke`、`--ui-shot tools` 与 `--mini-end-smoke` 的 `LUMAREEL_SHOT_PATH_MINI` / `LUMAREEL_SHOT_PATH_MINI_CLEAN` 截图入口；最终构建通过 `--local-translation-install-smoke`、`--loop-mode-smoke`、`--subtitle-local-translate-smoke`、`--subtitle-local-smoke`、`--segments-inline-smoke`、`--queue-nav-smoke`、`--minimal-chrome-smoke`、`--mini-end-smoke` 与 `--ui-shot studio/player/tools`；主程序版本号 0.37.7+45。
+
+- 0.37.8 字幕错开排队、脏字幕清理、私人场景优化与长文件名省略：
+  - 双线调度：控制器把原来的 `_subtitleWorking` 拆为 `_subtitleRecognizing` 与 `_subtitleTranslating`，`_scheduleSubtitleJobs()` 同时填充识别槽和翻译槽；识别槽取最早的 `queued` 任务，翻译槽取最早的 `waitingTranslation` 任务。识别 worker 完成 ffmpeg 抽音 + Whisper + 原文 SRT 后，有翻译需求的任务进入 `waitingTranslation` 并释放识别槽，因此翻译当前任务时下一条任务会开始抽音 / 识别；仅原文任务在识别完成后直接 `exporting → completed`，不等待翻译槽。翻译槽始终最多 1 条，避免同时启动两个 llama-server 请求；翻译顺序按 `createdAt` FIFO。任务 ID 改为 `st-<ms>-<seq>` 避免同一毫秒创建冲突；`SubtitleStage` 新增 `waitingTranslation`，UI 显示「待翻译」与时钟图标，队列头提示「识别 / 翻译错开排队」。
+  - 管线拆分与复用：`SubtitlePipeline` 拆为 `recognize(videoPath)`（抽音 → ASR → 写出清洗后的原文 SRT，返回 `SubtitleRecognitionResult`）与 `translateAndExport(recognition, videoPath)`（翻译 → 清洗译文 → 翻译替换 / 术语 remap → 导出译文 / 双语 SRT）；`run()` 仍保留完整序列供单任务调用 / 旧测试使用。控制器 `_recognizedSubtasks` 缓存识别结果；`loadRecognizedSubtitle()` 在重试、翻译 worker 取任务或应用重启后从已写出的原文 SRT 恢复，跳过 Whisper。本地翻译启动在识别期间由 `_prewarmLocalTranslator()` 预热（与抽音 / ASR 重叠；`LocalLlamaServer.ensureReady()` 自带并发去重）。`_completeSubtitleTask()` / `_failSubtitleTask()` 统一写库、挂载字幕与失败状态；翻译失败保留原文路径与缓存以便重试。
+  - 脏字幕过滤：新增 `services/subtitle_filter.dart`，提供 `cleanSubtitleText()`、`filterSubtitleSegments()`、`filterSubtitleCues()`、`applySubtitleTermRemaps()`、`subtitleTranslationGuidance()`。基础清理移除 `[]/()/（）/【】/［］/{}` 注释、`>>/＞＞` 说话人标记、`♪♫♬♩🎵🎶` 音符，丢弃清理后无字母 / 数字 / CJK 的行及整行已知环境音短语（`MUSIC`、`BLANK_AUDIO`、`无音频`、`静音` 等），同时保留普通对白标点；清洗后的原文在 `recognize()` 写入，翻译输入与译文输出再次清洗；`loadSubtitleFile()` / `findSidecarSubtitle()` 接受当前 profile，对已有 / 导入 SRT 在内存中应用基础清理与 strip / drop / noise（不改写源文件）。
+  - 私人场景优化配置：新增 `services/subtitle_profile_store.dart`。`loadSubtitleProfileCatalog()` 读取 `<app support>/subtitle_profiles/*.json`（`LUMAREEL_SUBTITLE_PROFILES_DIR` 覆盖，测试用临时目录），始终返回内置 `builtin.default`「默认清理」，再按文件名排序加载用户配置；自动创建目录、`README.txt` 与 `example-profile.json.example`。`SubtitleOptimizationProfile` 支持 `stripPatterns` / `dropPatterns`（RegExp）、`noisePhrases`、`sourceReplacements` / `translationReplacements`（`pattern` / `replacement` / 可选 `caseSensitive`）、`promptSuffix` 与 `glossary`（`source` / `target` / `aliases`）。无效 JSON、重复 id、`builtin.` 保留前缀、非法正则、类型错误会跳过该配置并记录到 `issues`；不执行任何代码。控制器新增 `subtitleProfiles` / `subtitleProfileId` / `subtitleProfileIssues` / `activeSubtitleProfile`、`setSubtitleProfile()`（保存并重新加载当前字幕）、`reloadSubtitleProfiles()`、`openSubtitleProfileFolder()`；设置持久化键 `subtitleProfile`。
+  - Provider 与 prompt / glossary：`TranslationProvider.translate()` 新增可选 `promptSuffix`；`OpenAiCompatibleTranslationProvider` 的 `translate → _translateBatch → _translateSingleLine → _requestTranslation` 全程透传并追加到 system prompt。`subtitleTranslationGuidance()` 把 profile 的 `promptSuffix` 与 glossary 编译成单段紧凑的 `翻译要求：… 术语：…`——真机探针表明冗长多行英文说明会被本地 TranslateGemma 在逐行回退时回显，紧凑单段形式不泄漏；同时译文在清洗后经 `applySubtitleTermRemaps()` 做原文触发的别名 / 原文术语替换（ASCII 词按整词边界、CJK 按子串匹配），作为确定性兜底。
+  - 长文件名省略：`subtitle_dialog.dart` 的已加载文件名标签改为 `_SubtitleTrackTag`（`Tooltip` 完整名称 + `Flexible` + 单行省略）；`player_page.dart` 的 `_GlassChip` 新增 `truncate` 选项（`Flexible` + 省略），顶部「字幕 · 文件名」胶囊用 `Flexible` 包裹，避免超长字幕名覆盖状态胶囊或弹窗按钮。
+  - 验证与版本：`flutter analyze` 0；`test/core_test.dart` 共 94 项（新增双阶段管线识别 / 翻译拆分与原文复用 1 项、字幕过滤 2 项、私人 JSON 配置与规则 1 项；覆盖 strip / drop / noise / 原文与译文替换 / promptSuffix / glossary 原文触发 / 无效规则跳过）。`--subtitle-pipeline-smoke`（3 个语音样片，预热本地模型并启用 `private.scene`）：`overlapSeen=true`、`waitingTranslationSeen=true`、`twoTranslationsAtOnce=false`、3/3 完成，任务阶段约 27.4 秒（未预热同 3 任务约 57.5 秒）；原文替换 / 译文替换 / glossary 生效且无提示词回显。`--ui-shot subtitle-dialog` 验证长文件名省略与旧 SRT 过滤（6 条中保留 2 条）；`--ui-shot studio` 验证优化配置行；`--subtitle-local-translate-smoke` 与 `--subtitle-local-smoke` 回归通过。主程序版本号 0.37.8+46。
 
 ## 2. 能力提供方（Provider）与可选组件包（Pack）
 

@@ -31,6 +31,7 @@ import 'models/collections.dart';
 import 'models/download_task.dart';
 import 'models/media_item.dart';
 import 'models/playback_segments.dart';
+import 'models/subtitle_task.dart';
 import 'services/download_utils.dart';
 import 'services/lumareel_database.dart';
 import 'services/playback_loop_mode.dart';
@@ -93,6 +94,7 @@ const Set<String> _devInvocationFlags = {
   '--library-first-play-smoke',
   '--subtitle-local-smoke',
   '--subtitle-local-translate-smoke',
+  '--subtitle-pipeline-smoke',
   '--local-translation-install-smoke',
   '--loop-mode-smoke',
   '--saved-file-smoke',
@@ -421,6 +423,18 @@ Future<void> main(List<String> args) async {
       _runSubtitleLocalTranslateSmoke(
         controller,
         args[subtitleLocalTranslateSmokeIndex + 1],
+      ),
+    );
+  }
+  final subtitlePipelineSmokeIndex = args.indexOf('--subtitle-pipeline-smoke');
+  if (subtitlePipelineSmokeIndex >= 0 &&
+      subtitlePipelineSmokeIndex + 3 < args.length) {
+    unawaited(
+      _runSubtitlePipelineSmoke(
+        controller,
+        args[subtitlePipelineSmokeIndex + 1],
+        args[subtitlePipelineSmokeIndex + 2],
+        args[subtitlePipelineSmokeIndex + 3],
       ),
     );
   }
@@ -3290,6 +3304,173 @@ Future<void> _runSubtitleLocalTranslateSmoke(
   await controller.quitFromTray();
 }
 
+/// Verifies queue-level pipelining with three real speech clips: while the
+/// first task is being translated, the recognition worker must already be
+/// transcribing the next queued clip. Also checks the guard against two
+/// translations at once and that every task finishes with its SRT files.
+Future<void> _runSubtitlePipelineSmoke(
+  LumareelController controller,
+  String firstPath,
+  String secondPath,
+  String thirdPath,
+) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  final startedAt = DateTime.now();
+  Future<bool> exists(String? path) async =>
+      path != null && path.trim().isNotEmpty && await File(path).exists();
+  Future<String?> preview(String? path) async {
+    if (path == null || path.trim().isEmpty || !await File(path).exists()) {
+      return null;
+    }
+    final text = (await File(path).readAsString())
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    return text.length > 170 ? '${text.substring(0, 170)}…' : text;
+  }
+  try {
+    final paths = [firstPath.trim(), secondPath.trim(), thirdPath.trim()];
+    final missing = paths
+        .where((path) => path.isEmpty || !File(path).existsSync())
+        .toList();
+    if (missing.isNotEmpty) {
+      result['error'] = 'need three existing video paths';
+    } else {
+      result['localTranslationEnabled'] = controller.localTranslationEnabled;
+      result['localAssetsFound'] = controller.localTranslationReady;
+      result['translationReady'] = controller.translationReady;
+      result['translationEngine'] = controller.translationEngineLabel;
+      result['subtitleProfile'] = controller.activeSubtitleProfile.id;
+      result['subtitleProfileName'] = controller.activeSubtitleProfile.name;
+      if (controller.localTranslationEnabled &&
+          controller.localTranslationReady) {
+        // Warm the model before queueing so this smoke measures scheduler
+        // overlap, not cold llama-server start time competing with short clips.
+        await controller.testLocalTranslationConnection();
+        result['prewarmTranslationOk'] = controller.localTestOk;
+      }
+      for (final path in paths) {
+        await controller.openPath(path, autoplay: false);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      final media = [for (final path in paths) controller.mediaAtPath(path)];
+      if (media.any((item) => item == null)) {
+        result['error'] = 'failed to add smoke media to the library';
+      } else {
+        final before = controller.subtitleTasks.map((task) => task.id).toSet();
+        for (final item in media) {
+          await controller.startSubtitleJob(
+            media: item!,
+            targetLanguage: '简体中文',
+          );
+        }
+        final created = controller.subtitleTasks
+            .where((task) => !before.contains(task.id))
+            .toList();
+        final createdIds = created.map((task) => task.id).toSet();
+        result['taskCount'] = created.length;
+        result['allUseTranslation'] = created.every(
+          (task) => task.useTranslation,
+        );
+        result['targetLanguage'] = created.isEmpty
+            ? null
+            : created.first.targetLanguage;
+        controller.setSection(AppSection.studio);
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        final shotPath = (Platform.environment['LUMAREEL_SHOT_PATH'] ?? '')
+            .trim();
+        var shotSaved = false;
+        var sawRecognitionDuringTranslation = false;
+        var sawWaitingTranslation = false;
+        var sawTwoTranslations = false;
+        final deadline = DateTime.now().add(const Duration(seconds: 300));
+        while (DateTime.now().isBefore(deadline)) {
+          final active = controller.subtitleTasks
+              .where((task) => createdIds.contains(task.id))
+              .toList();
+          final translating = active
+              .where((task) => task.stage == SubtitleStage.translating)
+              .length;
+          final recognizing = active
+              .where(
+                (task) =>
+                    task.stage == SubtitleStage.extracting ||
+                    task.stage == SubtitleStage.transcribing,
+              )
+              .length;
+          final waiting = active
+              .where((task) => task.stage == SubtitleStage.waitingTranslation)
+              .length;
+          if (translating > 0 && recognizing > 0) {
+            sawRecognitionDuringTranslation = true;
+            if (shotPath.isNotEmpty && !shotSaved) {
+              // Let the UI paint the new stages before capturing the frame.
+              await Future<void>.delayed(const Duration(milliseconds: 220));
+              shotSaved = await _captureAppScreenshot(shotPath);
+            }
+          }
+          if (waiting > 0 && (translating > 0 || recognizing > 0)) {
+            sawWaitingTranslation = true;
+          }
+          if (translating >= 2) sawTwoTranslations = true;
+          final done =
+              active.length == created.length &&
+              active.every((task) => task.isCompleted || task.isFailed);
+          if (done && active.length == 3) break;
+          await Future<void>.delayed(const Duration(milliseconds: 40));
+        }
+        result['overlapSeen'] = sawRecognitionDuringTranslation;
+        result['waitingTranslationSeen'] = sawWaitingTranslation;
+        result['twoTranslationsAtOnce'] = sawTwoTranslations;
+        result['shotSaved'] = shotSaved;
+        result['elapsedMs'] = DateTime.now()
+            .difference(startedAt)
+            .inMilliseconds;
+        result['finishedTaskCount'] = created
+            .where((task) => task.isCompleted || task.isFailed)
+            .length;
+        result['completedTaskCount'] = created
+            .where((task) => task.isCompleted)
+            .length;
+        result['failedTaskCount'] = created
+            .where((task) => task.isFailed)
+            .length;
+        for (var i = 0; i < paths.length; i++) {
+          final label = const ['first', 'second', 'third'][i];
+          SubtitleTask? task;
+          for (final candidate in created) {
+            if (candidate.mediaPath == paths[i]) task = candidate;
+          }
+          result['${label}Stage'] = task?.stage.name;
+          result['${label}Error'] = task?.error;
+          result['${label}OriginalExists'] = await exists(task?.originalPath);
+          result['${label}TranslatedExists'] = await exists(
+            task?.translatedPath,
+          );
+          result['${label}DualExists'] = await exists(task?.dualPath);
+          result['${label}OriginalPreview'] = await preview(task?.originalPath);
+          result['${label}TranslatedPreview'] = await preview(
+            task?.translatedPath,
+          );
+          result['${label}Attached'] =
+              controller.mediaAtPath(paths[i])?.subtitlePath ==
+              (task?.dualPath ?? task?.originalPath);
+        }
+        result['controllerError'] = controller.error;
+        for (final task in created) {
+          if (!task.isRunning) {
+            await controller.removeSubtitleTask(task.id);
+          }
+        }
+      }
+    }
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  await _writeSmokeResult('lumareel_subtitle_pipeline_smoke.txt', result);
+  await controller.quitFromTray();
+}
+
 /// Verifies that a saved screenshot / recording produces a clickable notice
 /// (file path + action label) and keeps the recent files available for Player
 /// Tools. Does not actually launch Explorer or a viewer from automation.
@@ -4693,6 +4874,20 @@ Future<void> _runUiShot(LumareelController controller, String target) async {
         final navContext = _appNavigatorKey.currentContext;
         if (navContext != null) {
           unawaited(showPlayerToolsDialog(navContext, controller));
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 1400));
+      } else if (target == 'subtitle-dialog') {
+        controller.setSection(AppSection.player);
+        await Future<void>.delayed(const Duration(milliseconds: 900));
+        result['subtitleName'] = controller.subtitleName;
+        result['cueCount'] = controller.cues.length;
+        result['cueTexts'] = controller.cues
+            .take(4)
+            .map((cue) => cue.text.replaceAll('\n', ' / '))
+            .join(' | ');
+        final navContext = _appNavigatorKey.currentContext;
+        if (navContext != null) {
+          unawaited(showSubtitleDialog(navContext, controller));
         }
         await Future<void>.delayed(const Duration(milliseconds: 1400));
       } else if (target == 'library-series') {

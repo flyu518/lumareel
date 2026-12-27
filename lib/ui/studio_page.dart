@@ -58,6 +58,10 @@ class _StudioPageState extends State<StudioPage> {
                   library.any((item) => item.path == c.current!.path)
               ? library.firstWhere((item) => item.path == c.current!.path)
               : library.first);
+    final activeProfile = c.activeSubtitleProfile;
+    final profileNote = activeProfile.description.trim().isNotEmpty
+        ? activeProfile.description.trim()
+        : (activeProfile.builtin ? '' : '私人配置 · ${activeProfile.id}');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -224,6 +228,71 @@ class _StudioPageState extends State<StudioPage> {
                   );
                 },
               ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  SizedBox(
+                    width: 310,
+                    child: _Selector(
+                      label: '优化配置',
+                      value: activeProfile.id,
+                      items: [
+                        for (final profile in c.subtitleProfiles)
+                          DropdownMenuItem(
+                            value: profile.id,
+                            child: Text(
+                              profile.builtin
+                                  ? profile.name
+                                  : '${profile.name}（私人）',
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 12.5),
+                            ),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) c.setSubtitleProfile(value);
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  MiniIconButton(
+                    icon: Icons.refresh_rounded,
+                    tooltip: '重新加载优化配置（修改 JSON 后点这里）',
+                    onTap: () => c.reloadSubtitleProfiles(),
+                    size: 28,
+                    iconSize: 15,
+                  ),
+                  MiniIconButton(
+                    icon: Icons.folder_open_rounded,
+                    tooltip: '打开优化配置目录（可放入私人场景 JSON）',
+                    onTap: c.openSubtitleProfileFolder,
+                    size: 28,
+                    iconSize: 15,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Tooltip(
+                      message: c.subtitleProfileIssues.isEmpty
+                          ? profileNote
+                          : c.subtitleProfileIssues.join('\n'),
+                      child: Text(
+                        c.subtitleProfileIssues.isEmpty
+                            ? profileNote
+                            : '配置问题：${c.subtitleProfileIssues.first}'
+                                  '${c.subtitleProfileIssues.length > 1 ? '（另有 ${c.subtitleProfileIssues.length - 1} 条）' : ''}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: c.subtitleProfileIssues.isEmpty
+                              ? LColors.muted2
+                              : LColors.amber,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
         ),
@@ -259,7 +328,7 @@ class _StudioPageState extends State<StudioPage> {
                     ),
                     const Spacer(),
                     const Text(
-                      '任务写入 SQLite · 重启可恢复',
+                      '识别 / 翻译错开排队 · 重启可恢复',
                       style: TextStyle(fontSize: 11.5, color: LColors.muted2),
                     ),
                   ],
@@ -487,6 +556,7 @@ class _TaskCard extends StatelessWidget {
       SubtitleStage.queued => '排队中',
       SubtitleStage.extracting => '抽音中',
       SubtitleStage.transcribing => '识别中',
+      SubtitleStage.waitingTranslation => '待翻译',
       SubtitleStage.translating => '翻译中',
       SubtitleStage.exporting => '导出中',
       SubtitleStage.completed => '已完成',
@@ -498,6 +568,8 @@ class _TaskCard extends StatelessWidget {
         currentStep = 0;
       case SubtitleStage.transcribing:
         currentStep = 1;
+      case SubtitleStage.waitingTranslation:
+        currentStep = 2;
       case SubtitleStage.translating:
         currentStep = 2;
       case SubtitleStage.exporting:
@@ -619,7 +691,9 @@ class _TaskCard extends StatelessWidget {
                   i < currentStep
                       ? Icons.check_circle_rounded
                       : i == currentStep && task.isRunning
-                      ? Icons.radio_button_checked_rounded
+                      ? (task.stage == SubtitleStage.waitingTranslation
+                            ? Icons.schedule_rounded
+                            : Icons.radio_button_checked_rounded)
                       : Icons.radio_button_unchecked_rounded,
                   size: 13,
                   color: i < currentStep || task.isCompleted
