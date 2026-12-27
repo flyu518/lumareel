@@ -18,8 +18,11 @@ import 'bookmarks_dialog.dart';
 import 'dialogs.dart';
 import 'downloads_page.dart';
 import 'loop_timeline.dart';
+import 'media_cover.dart';
 import 'media_settings_dialog.dart';
 import 'player_tools.dart';
+import 'segments_dialog.dart';
+import 'subtitle_dialog.dart';
 import 'widgets.dart';
 import 'window_drag_region.dart';
 
@@ -124,38 +127,6 @@ class _PlayerPageState extends State<PlayerPage> {
 /// On-demand subtitle panel: track list, import/replace, visibility toggle and
 /// a shortcut to the subtitle style/delay controls. Subtitles themselves stay
 /// on the video stage; nothing about the cue list is permanently shown there.
-Future<void> showSubtitleDialog(
-  BuildContext context,
-  LumareelController controller,
-) async {
-  if (controller.current == null) return;
-  await showDialog<void>(
-    context: context,
-    builder: (dialogContext) => Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.all(28),
-      child: SizedBox(
-        width: 760,
-        height: 600,
-        child: ListenableBuilder(
-          listenable: Listenable.merge([controller, controller.playheadTick]),
-          builder: (_, _) => _SubtitleCard(
-            controller: controller,
-            onClose: () => Navigator.of(dialogContext).pop(),
-            onSettings: () async {
-              Navigator.of(dialogContext).pop();
-              await Future<void>.delayed(const Duration(milliseconds: 180));
-              if (context.mounted) {
-                await showPlayerToolsDialog(context, controller);
-              }
-            },
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
 /// Compact video information dialog (replaces the permanently visible
 /// "current file" card that used to sit under the player).
 Future<void> showVideoInfoDialog(
@@ -950,6 +921,18 @@ class _PlayerControlsState extends State<_PlayerControls> {
                   onTap: () => unawaited(_handleRemoteDownload(context, c)),
                 ),
               if (c.current?.isRemote == true) const SizedBox(width: 2),
+              MiniIconButton(
+                key: const ValueKey('playlist-loop-toggle'),
+                icon: Icons.repeat_rounded,
+                tooltip: c.loopPlaylist
+                    ? '列表循环：已开启（播完自动下一集，最后一集回到第一集；点击关闭，播完暂停）'
+                    : '列表循环：已关闭（当前视频播完暂停；点击开启，自动下一集并循环当前列表）',
+                color: c.loopPlaylist
+                    ? LColors.accent
+                    : const Color(0xCCFFFFFF),
+                onTap: () => unawaited(c.toggleLoopPlaylist()),
+              ),
+              const SizedBox(width: 2),
               if (widget.onToggleSidePanel != null) ...[
                 _TextControl(
                   icon: Icons.playlist_play_rounded,
@@ -1113,274 +1096,6 @@ class _TextControl extends StatelessWidget {
     return tooltip == null
         ? content
         : Tooltip(message: tooltip!, child: content);
-  }
-}
-
-class _SubtitleCard extends StatefulWidget {
-  const _SubtitleCard({
-    required this.controller,
-    this.onSettings,
-    this.onClose,
-  });
-
-  final LumareelController controller;
-  final VoidCallback? onSettings;
-  final VoidCallback? onClose;
-
-  @override
-  State<_SubtitleCard> createState() => _SubtitleCardState();
-}
-
-class _SubtitleCardState extends State<_SubtitleCard> {
-  final ScrollController _scrollController = ScrollController();
-  int _lastActive = -1;
-
-  @override
-  void didUpdateWidget(covariant _SubtitleCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final cues = widget.controller.cues;
-    final active = widget.controller.activeCue;
-    final index = active == null ? -1 : cues.indexOf(active);
-    if (index != _lastActive) {
-      _lastActive = index;
-      if (index >= 0 && _scrollController.hasClients) {
-        final target = (index * 44.0)
-            .clamp(
-              0.0,
-              math.max(0.0, _scrollController.position.maxScrollExtent),
-            )
-            .toDouble();
-        _scrollController.animateTo(
-          target,
-          duration: const Duration(milliseconds: 260),
-          curve: Curves.easeOutCubic,
-        );
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    _scrollController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = widget.controller;
-    final cues = c.cues;
-    final active = c.activeCue;
-
-    return LPanel(
-      padding: const EdgeInsets.fromLTRB(16, 13, 16, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.closed_caption_rounded,
-                size: 16,
-                color: LColors.accent,
-              ),
-              const SizedBox(width: 7),
-              const Text(
-                '字幕轨道',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: LTag(
-                    label: c.hasSubtitles
-                        ? '已加载 ${c.subtitleName ?? 'SRT'}'
-                        : '未加载字幕',
-                    color: c.hasSubtitles ? LColors.mint : LColors.muted,
-                    dot: true,
-                  ),
-                ),
-              ),
-              if (c.hasSubtitles)
-                MiniIconButton(
-                  icon: c.subtitlesEnabled
-                      ? Icons.visibility_rounded
-                      : Icons.visibility_off_rounded,
-                  tooltip: c.subtitlesEnabled ? '隐藏字幕' : '显示字幕',
-                  onTap: c.toggleSubtitles,
-                ),
-              MiniIconButton(
-                icon: Icons.file_upload_outlined,
-                tooltip: '导入 / 替换 SRT 字幕',
-                onTap: c.hasMedia ? c.importSubtitle : null,
-              ),
-              if (widget.onSettings != null)
-                MiniIconButton(
-                  icon: Icons.tune_rounded,
-                  tooltip: '字幕样式与延迟',
-                  onTap: widget.onSettings,
-                ),
-              if (widget.onClose != null)
-                MiniIconButton(
-                  icon: Icons.close_rounded,
-                  tooltip: '关闭',
-                  onTap: widget.onClose,
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: !c.hasMedia
-                ? const _EmptyHint(
-                    icon: Icons.closed_caption_rounded,
-                    title: '打开视频后，会自动找同目录的 SRT',
-                    body: '命名规则：视频名.srt、视频名.zh.srt、视频名.dual.srt',
-                  )
-                : cues.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text(
-                          '这个视频还没有字幕',
-                          style: TextStyle(fontSize: 13, color: LColors.muted),
-                        ),
-                        const SizedBox(height: 4),
-                        const Text(
-                          '可以把 SRT 放在视频旁边，或手动导入',
-                          style: TextStyle(fontSize: 12, color: LColors.muted2),
-                        ),
-                        const SizedBox(height: 10),
-                        LButton(
-                          label: '导入 SRT 字幕',
-                          icon: Icons.file_upload_outlined,
-                          height: 32,
-                          onTap: c.importSubtitle,
-                        ),
-                      ],
-                    ),
-                  )
-                : ListView.builder(
-                    controller: _scrollController,
-                    padding: EdgeInsets.zero,
-                    itemExtent: 40,
-                    itemCount: cues.length,
-                    itemBuilder: (context, index) {
-                      final cue = cues[index];
-                      final isActive = active == cue;
-                      return _CueRow(
-                        cue: cue,
-                        active: isActive,
-                        onTap: () => c.seekToCue(cue),
-                      );
-                    },
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CueRow extends StatelessWidget {
-  const _CueRow({required this.cue, required this.active, required this.onTap});
-
-  final SubtitleCue cue;
-  final bool active;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 2),
-      child: Material(
-        color: active
-            ? LColors.accent.withValues(alpha: 0.09)
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(9),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          mouseCursor: SystemMouseCursors.click,
-          onTap: onTap,
-          hoverColor: const Color(0x0FFFFFFF),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 40,
-                  child: Text(
-                    formatClock(Duration(milliseconds: cue.startMs)),
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: active ? LColors.accent : LColors.muted2,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: Text(
-                    cue.text.replaceAll('\n', ' · '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: active ? LColors.text : const Color(0xCCD8DAD2),
-                      fontWeight: active ? FontWeight.w500 : FontWeight.w400,
-                    ),
-                  ),
-                ),
-                if (active)
-                  Container(
-                    width: 5,
-                    height: 5,
-                    margin: const EdgeInsets.only(left: 6),
-                    decoration: const BoxDecoration(
-                      color: LColors.accent,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _EmptyHint extends StatelessWidget {
-  const _EmptyHint({
-    required this.icon,
-    required this.title,
-    required this.body,
-  });
-
-  final IconData icon;
-  final String title;
-  final String body;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 24, color: LColors.muted2),
-          const SizedBox(height: 6),
-          Text(
-            title,
-            style: const TextStyle(fontSize: 12.5, color: LColors.muted),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            body,
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 11, color: LColors.muted2),
-          ),
-        ],
-      ),
-    );
   }
 }
 
@@ -1614,6 +1329,14 @@ Future<void> _showStageContextMenu(
         c.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
         c.playing ? '暂停' : '播放',
       ),
+      item(
+        'playlist_loop',
+        Icons.repeat_rounded,
+        c.loopPlaylist
+            ? '列表循环：已开启（点击关闭，播完暂停）'
+            : '列表循环：已关闭（点击开启，自动下一集并循环）',
+        color: c.loopPlaylist ? LColors.accent : null,
+      ),
       item('screenshot', Icons.photo_camera_outlined, '截图当前帧', hint: 'S'),
       item(
         'record',
@@ -1633,6 +1356,8 @@ Future<void> _showStageContextMenu(
       ),
       item('bookmarks', Icons.bookmarks_outlined, '书签面板', hint: 'K'),
       item('subtitle', Icons.closed_caption_rounded, '字幕轨道与样式'),
+      if (c.current != null && !c.current!.isRemote)
+        item('segments', Icons.content_cut_rounded, '片头片尾…'),
       if (c.current != null && !c.current!.isRemote)
         item('media_settings', Icons.tune_rounded, '视频设置（封面 / 书签 / 列表 / 剧集）'),
       if (c.current != null && !c.current!.isRemote) ...[
@@ -1680,6 +1405,8 @@ Future<void> _showStageContextMenu(
   switch (selected) {
     case 'play':
       await c.togglePlay();
+    case 'playlist_loop':
+      await c.toggleLoopPlaylist();
     case 'screenshot':
       await c.takeScreenshot();
     case 'record':
@@ -1706,6 +1433,10 @@ Future<void> _showStageContextMenu(
       if (context.mounted) await showSeriesDirectory(context, c);
     case 'subtitle':
       if (context.mounted) await showSubtitleDialog(context, c);
+    case 'segments':
+      if (context.mounted && c.current != null) {
+        await showSegmentsDialog(context, c, c.current!);
+      }
     case 'media_settings':
       if (context.mounted && c.current != null) {
         await showMediaSettingsDialog(context, c, c.current!);
@@ -2162,6 +1893,7 @@ class _PlayerSidePanel extends StatelessWidget {
                           ? (item.episodeNumber ?? index + 1)
                           : index + 1;
                       return _SidePanelItem(
+                        controller: c,
                         number: number,
                         item: item,
                         isCurrent: isCurrent,
@@ -2184,12 +1916,14 @@ class _PlayerSidePanel extends StatelessWidget {
 
 class _SidePanelItem extends StatelessWidget {
   const _SidePanelItem({
+    required this.controller,
     required this.number,
     required this.item,
     required this.isCurrent,
     required this.onTap,
   });
 
+  final LumareelController controller;
   final int number;
   final MediaItem item;
   final bool isCurrent;
@@ -2220,18 +1954,60 @@ class _SidePanelItem extends StatelessWidget {
             ),
             child: Row(
               children: [
-                SizedBox(
-                  width: 28,
-                  child: Text(
-                    '$number'.padLeft(2, '0'),
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: isCurrent ? LColors.accent : LColors.muted2,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(7),
+                  child: Container(
+                    width: 70,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(7),
+                      border: Border.all(
+                        color: isCurrent
+                            ? LColors.accent.withValues(alpha: 0.55)
+                            : LColors.line,
+                      ),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        MediaCover(
+                          controller: controller,
+                          item: item,
+                          fallbackVariant: number % 4,
+                        ),
+                        Positioned(
+                          left: 4,
+                          top: 4,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xB30A0C10),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              '$number'.padLeft(2, '0'),
+                              style: TextStyle(
+                                fontSize: 9,
+                                fontWeight: FontWeight.w700,
+                                color: isCurrent
+                                    ? LColors.accent
+                                    : const Color(0xFFE8E2D0),
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
+                const SizedBox(width: 9),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -2251,7 +2027,7 @@ class _SidePanelItem extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         item.durationMs > 0
-                            ? _clockLabel(item.durationMs)
+                            ? '${watched || item.lastPositionMs > 1000 ? '已看 ${(item.progress * 100).round()}% · ' : ''}${_clockLabel(item.durationMs)}'
                             : '时长读取中',
                         style: const TextStyle(fontSize: 10.5, color: LColors.muted2),
                       ),
@@ -2576,6 +2352,17 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
                 color: c.subtitlesEnabled
                     ? LColors.accent
                     : const Color(0x99FFFFFF),
+              ),
+              const SizedBox(width: 2),
+              MiniIconButton(
+                icon: Icons.repeat_rounded,
+                tooltip: c.loopPlaylist
+                    ? '列表循环：已开启（点击关闭，播完暂停）'
+                    : '列表循环：已关闭（点击开启）',
+                onTap: c.toggleLoopPlaylist,
+                size: 28,
+                iconSize: 16,
+                color: c.loopPlaylist ? LColors.accent : const Color(0x99FFFFFF),
               ),
             ],
           ),

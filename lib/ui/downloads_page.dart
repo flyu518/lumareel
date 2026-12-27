@@ -7,9 +7,11 @@ import 'package:flutter/material.dart';
 
 import '../app_controller.dart';
 import '../models/download_task.dart';
+import '../models/media_item.dart';
 import '../services/ytdlp_service.dart';
 import '../theme.dart';
 import 'dialogs.dart';
+import 'media_cover.dart';
 import 'widgets.dart';
 
 class DownloadsPage extends StatefulWidget {
@@ -292,6 +294,10 @@ class _DownloadTaskCard extends StatelessWidget {
         partialExists &&
         (task.status == DownloadStatus.downloading ||
             task.status == DownloadStatus.paused);
+    final outputPath = task.outputPath;
+    final hasOutputCover = task.status == DownloadStatus.completed &&
+        outputPath != null &&
+        File(outputPath).existsSync();
 
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
@@ -306,21 +312,37 @@ class _DownloadTaskCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(10), border: Border.all(color: color.withValues(alpha: 0.18))),
-                child: Icon(
-                  switch (task.status) {
-                    DownloadStatus.completed => Icons.check_rounded,
-                    DownloadStatus.failed => Icons.error_outline_rounded,
-                    DownloadStatus.paused => Icons.pause_rounded,
-                    _ => Icons.download_rounded,
-                  },
-                  size: 19,
-                  color: color,
+              if (hasOutputCover)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: SizedBox(
+                    width: 76,
+                    height: 43,
+                    child: MediaCover(
+                      controller: controller,
+                      item: controller.mediaAtPath(outputPath) ??
+                          MediaItem(path: outputPath, title: task.title),
+                      fallbackVariant: 0,
+                      useProgressFrame: false,
+                    ),
+                  ),
+                )
+              else
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(10), border: Border.all(color: color.withValues(alpha: 0.18))),
+                  child: Icon(
+                    switch (task.status) {
+                      DownloadStatus.completed => Icons.check_rounded,
+                      DownloadStatus.failed => Icons.error_outline_rounded,
+                      DownloadStatus.paused => Icons.pause_rounded,
+                      _ => Icons.download_rounded,
+                    },
+                    size: 19,
+                    color: color,
+                  ),
                 ),
-              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(

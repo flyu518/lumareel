@@ -176,13 +176,13 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           const Divider(height: 20, color: LColors.line),
                           _SettingRow(
-                            title: '自动连播',
-                            subtitle: '剧集或视频列表播放结束后自动播放下一项',
+                            title: '列表循环播放',
+                            subtitle: '开启：播完自动下一集，最后一集回到第一集；关闭：当前视频播完暂停',
                             trailing: Switch.adaptive(
-                              value: c.autoNext,
+                              value: c.loopPlaylist,
                               activeTrackColor: LColors.accent,
                               activeThumbColor: LColors.onAccent,
-                              onChanged: (value) => c.setAutoNext(value),
+                              onChanged: (value) => c.setLoopPlaylist(value),
                             ),
                           ),
                           const Divider(height: 20, color: LColors.line),
@@ -682,7 +682,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const SizedBox(height: 10),
                           const _InfoLine(
                             label: '版本',
-                            value: '0.28.0 · 封面帧、下载重命名与边下边看',
+                            value: '0.29.0 · 片头片尾继承、字幕设置与列表卡片',
                           ),
                           const _InfoLine(
                             label: 'Flutter',

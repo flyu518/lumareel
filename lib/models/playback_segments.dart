@@ -36,3 +36,25 @@ class PlaybackSegments {
         skipOutro: (map['skip_outro'] as int? ?? 0) == 1,
       );
 }
+
+/// Orders the other episodes of a series for intro/outro fallback.
+///
+/// Previous episodes come first (closest to the current one), followed by the
+/// remaining episodes in series order. Used so an unsaved episode inherits the
+/// previous episode's saved intro/outro during binge-watching.
+List<String> segmentFallbackCandidates(
+  List<String> episodePaths,
+  String currentPath,
+) {
+  final index = episodePaths.indexOf(currentPath);
+  if (index < 0) {
+    return [
+      for (final path in episodePaths)
+        if (path != currentPath) path,
+    ];
+  }
+  return [
+    for (var i = index - 1; i >= 0; i--) episodePaths[i],
+    for (var i = index + 1; i < episodePaths.length; i++) episodePaths[i],
+  ];
+}

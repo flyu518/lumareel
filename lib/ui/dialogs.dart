@@ -6,6 +6,7 @@ import '../app_controller.dart';
 import '../models/collections.dart';
 import '../models/media_item.dart';
 import '../theme.dart';
+import 'media_cover.dart';
 import 'widgets.dart';
 
 InputDecoration lInputDecoration(String hint, {String? label}) {
@@ -389,17 +390,17 @@ Future<void> showSeriesDrawer(BuildContext context, LumareelController controlle
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text('自动连播', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+                                  Text('列表循环', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
                                   SizedBox(height: 2),
-                                  Text('本集结束后自动播放下一集；关闭后需手动选集', style: TextStyle(fontSize: 11.5, color: LColors.muted2)),
+                                  Text('开启：本集播完自动下一集并循环整个剧集；关闭：本集播完暂停', style: TextStyle(fontSize: 11.5, color: LColors.muted2)),
                                 ],
                               ),
                             ),
                             Switch.adaptive(
-                              value: controller.autoNext,
+                              value: controller.loopPlaylist,
                               activeTrackColor: LColors.accent,
                               activeThumbColor: LColors.onAccent,
-                              onChanged: controller.setAutoNext,
+                              onChanged: controller.setLoopPlaylist,
                             ),
                           ],
                         ),
@@ -433,18 +434,57 @@ Future<void> showSeriesDrawer(BuildContext context, LumareelController controlle
                                   ),
                                   child: Row(
                                     children: [
-                                      SizedBox(
-                                        width: 34,
-                                        child: Text(
-                                          '${(episode.episodeNumber ?? index + 1).toString().padLeft(2, '0')}',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600,
-                                            color: isCurrent ? LColors.accent : LColors.muted2,
-                                            fontFeatures: const [FontFeature.tabularFigures()],
+                                      Container(
+                                        width: 66,
+                                        height: 38,
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(7),
+                                          border: Border.all(
+                                            color: isCurrent
+                                                ? LColors.accent.withValues(alpha: 0.55)
+                                                : LColors.line,
                                           ),
                                         ),
+                                        clipBehavior: Clip.antiAlias,
+                                        child: Stack(
+                                          fit: StackFit.expand,
+                                          children: [
+                                            MediaCover(
+                                              controller: controller,
+                                              item: episode,
+                                              fallbackVariant: index % 4,
+                                            ),
+                                            Positioned(
+                                              left: 4,
+                                              top: 4,
+                                              child: Container(
+                                                padding: const EdgeInsets.symmetric(
+                                                  horizontal: 4,
+                                                  vertical: 1,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xB30A0C10),
+                                                  borderRadius: BorderRadius.circular(4),
+                                                ),
+                                                child: Text(
+                                                  '${(episode.episodeNumber ?? index + 1).toString().padLeft(2, '0')}',
+                                                  style: TextStyle(
+                                                    fontSize: 9,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: isCurrent
+                                                        ? LColors.accent
+                                                        : const Color(0xFFE8E2D0),
+                                                    fontFeatures: const [
+                                                      FontFeature.tabularFigures(),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
+                                      const SizedBox(width: 9),
                                       Expanded(
                                         child: Column(
                                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -609,24 +649,43 @@ class _SeriesDirectoryPanel extends StatelessWidget {
                 itemBuilder: (context, index) {
                   final series = seriesList[index];
                   final isCurrentSeries = c.currentSeries?.id == series.id;
+                  MediaItem? coverEpisode;
+                  for (final episode in series.episodes) {
+                    if (episode.path == c.current?.path) {
+                      coverEpisode = episode;
+                      break;
+                    }
+                  }
+                  coverEpisode ??= series.episodes.isEmpty
+                      ? null
+                      : series.episodes.first;
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         children: [
                           Container(
-                            width: 34,
-                            height: 34,
+                            width: 66,
+                            height: 40,
                             decoration: BoxDecoration(
-                              color: LColors.panelSoft,
                               borderRadius: BorderRadius.circular(9),
                               border: Border.all(color: isCurrentSeries ? LColors.accent.withValues(alpha: 0.45) : LColors.line),
                             ),
-                            child: Icon(
-                              Icons.video_library_outlined,
-                              size: 17,
-                              color: isCurrentSeries ? LColors.accent : LColors.muted,
-                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: coverEpisode == null
+                                ? const ColoredBox(
+                                    color: LColors.panelSoft,
+                                    child: Icon(
+                                      Icons.video_library_outlined,
+                                      size: 17,
+                                      color: LColors.muted,
+                                    ),
+                                  )
+                                : MediaCover(
+                                    controller: controller,
+                                    item: coverEpisode,
+                                    fallbackVariant: series.coverVariant,
+                                  ),
                           ),
                           const SizedBox(width: 9),
                           Expanded(
@@ -647,6 +706,7 @@ class _SeriesDirectoryPanel extends StatelessWidget {
                       const SizedBox(height: 5),
                       for (var i = 0; i < series.episodes.length; i++)
                         _SeriesDirectoryEpisode(
+                          controller: controller,
                           episode: series.episodes[i],
                           index: i,
                           isCurrent: series.episodes[i].path == c.current?.path,
@@ -668,12 +728,14 @@ class _SeriesDirectoryPanel extends StatelessWidget {
 
 class _SeriesDirectoryEpisode extends StatelessWidget {
   const _SeriesDirectoryEpisode({
+    required this.controller,
     required this.episode,
     required this.index,
     required this.isCurrent,
     required this.onTap,
   });
 
+  final LumareelController controller;
   final MediaItem episode;
   final int index;
   final bool isCurrent;
@@ -700,18 +762,57 @@ class _SeriesDirectoryEpisode extends StatelessWidget {
             ),
             child: Row(
               children: [
-                SizedBox(
-                  width: 30,
-                  child: Text(
-                    '${(episode.episodeNumber ?? index + 1).toString().padLeft(2, '0')}',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: isCurrent ? LColors.accent : LColors.muted2,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                Container(
+                  width: 60,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: isCurrent
+                          ? LColors.accent.withValues(alpha: 0.55)
+                          : LColors.line,
                     ),
                   ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      MediaCover(
+                        controller: controller,
+                        item: episode,
+                        fallbackVariant: index % 4,
+                      ),
+                      Positioned(
+                        left: 3,
+                        top: 3,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 3,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xB30A0C10),
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                          child: Text(
+                            '${(episode.episodeNumber ?? index + 1).toString().padLeft(2, '0')}',
+                            style: TextStyle(
+                              fontSize: 8.5,
+                              fontWeight: FontWeight.w700,
+                              color: isCurrent
+                                  ? LColors.accent
+                                  : const Color(0xFFE8E2D0),
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

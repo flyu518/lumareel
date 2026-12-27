@@ -10,6 +10,10 @@ import 'media_cover.dart';
 import 'video_list_detail_dialog.dart';
 import 'widgets.dart';
 
+const _overlayTextShadows = [
+  Shadow(color: Color(0xAA000000), blurRadius: 8, offset: Offset(0, 2)),
+];
+
 class ListsPage extends StatefulWidget {
   const ListsPage({super.key, required this.controller});
 
@@ -122,10 +126,10 @@ class _VideoListsTab extends StatelessWidget {
     return GridView.builder(
       padding: const EdgeInsets.only(bottom: 8),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 380,
-        mainAxisExtent: 228,
-        crossAxisSpacing: 14,
-        mainAxisSpacing: 14,
+        maxCrossAxisExtent: 400,
+        mainAxisExtent: 244,
+        crossAxisSpacing: 16,
+        mainAxisSpacing: 16,
       ),
       itemCount: lists.length,
       itemBuilder: (context, index) => _VideoListCard(controller: controller, list: lists[index]),
@@ -146,105 +150,161 @@ class _VideoListCard extends StatelessWidget {
       final item = controller.mediaAtPath(path);
       if (item != null) items.add(item);
     }
+    final previews = items.take(3).toList();
+    final isCurrent = items.any((item) => item.path == controller.current?.path);
+    final hasDescription = list.description.isNotEmpty;
+    final subtitle = hasDescription
+        ? list.description
+        : items.isEmpty
+        ? '还没有加入视频'
+        : items.take(3).map((item) => item.title).join(' · ');
+    final bottomText = items.isEmpty
+        ? '可在播放页的视频设置里加入视频'
+        : '${items.take(2).map((item) => item.title).join(' · ')}${items.length > 2 ? ' 等 ${items.length} 部' : ''}';
     return Material(
-      color: LColors.panel,
+      color: const Color(0xFF0D0F12),
       borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         mouseCursor: SystemMouseCursors.click,
         onTap: () => showVideoListDetailDialog(context, controller, list.id),
-        hoverColor: const Color(0x0AFFFFFF),
+        hoverColor: Colors.transparent,
         highlightColor: Colors.transparent,
         child: Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: items.any((item) => item.path == controller.current?.path) ? LColors.accent.withValues(alpha: 0.24) : LColors.line),
+            border: Border.all(
+              color: isCurrent
+                  ? LColors.accent.withValues(alpha: 0.5)
+                  : LColors.line,
+            ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Stack(
+            fit: StackFit.expand,
             children: [
-              SizedBox(
-                height: 94,
-                child: Stack(
-                  fit: StackFit.expand,
+              if (items.isEmpty)
+                const ColoredBox(
+                  color: Color(0xFF121417),
+                  child: Center(
+                    child: Icon(
+                      Icons.video_library_outlined,
+                      color: LColors.muted2,
+                      size: 34,
+                    ),
+                  ),
+                )
+              else
+                Row(
                   children: [
-                    if (items.isEmpty)
-                      const ColoredBox(color: Color(0xFF121417), child: Icon(Icons.video_library_outlined, color: LColors.muted2, size: 28))
-                    else
-                      Row(
-                        children: [
-                          for (var i = 0; i < 3; i++)
-                            Expanded(
-                              child: Padding(
-                                padding: EdgeInsets.only(right: i == 2 ? 0 : 3),
-                                child: i < items.length
-                                    ? MediaCover(
-                                        controller: controller,
-                                        item: items[i],
-                                        fallbackVariant: _variantOf(items[i], i),
-                                      )
-                                    : Container(color: const Color(0xFF121417)),
-                              ),
-                            ),
-                        ],
+                    for (var i = 0; i < previews.length; i++)
+                      Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                            right: i == previews.length - 1 ? 0 : 2,
+                          ),
+                          child: MediaCover(
+                            controller: controller,
+                            item: previews[i],
+                            fallbackVariant: _variantOf(previews[i], i),
+                          ),
+                        ),
                       ),
-                    Positioned(
-                      left: 10,
-                      top: 9,
-                      child: _Badge(label: '${list.count} 个视频', accent: LColors.accent),
-                    ),
-                    Positioned(
-                      right: 9,
-                      top: 8,
-                      child: MiniIconButton(
-                        icon: Icons.more_horiz_rounded,
-                        tooltip: '查看 / 管理列表',
-                        color: Colors.white,
-                        onTap: () => showVideoListDetailDialog(context, controller, list.id),
-                      ),
-                    ),
                   ],
                 ),
-              ),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(13, 10, 12, 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(list.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-                      const SizedBox(height: 3),
-                      Text(
-                        list.description.isEmpty ? (items.isEmpty ? '还没有加入视频' : items.take(3).map((item) => item.title).join(' · ')) : list.description,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 12, color: LColors.muted),
-                      ),
-                      const Spacer(),
-                      Row(
-                        children: [
-                          if (items.isNotEmpty)
-                            Expanded(
-                              child: Text(
-                                items.take(2).map((item) => item.title).join(' · ') + (items.length > 2 ? ' 等 ${items.length} 部' : ''),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 11, color: LColors.muted2),
-                              ),
-                            )
-                          else
-                            const Spacer(),
-                          LButton(
-                            label: '播放全部',
-                            icon: Icons.play_arrow_rounded,
-                            height: 29,
-                            kind: LButtonKind.primary,
-                            onTap: items.isEmpty ? null : () => controller.playVideoList(list),
-                          ),
-                        ],
-                      ),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.black.withValues(alpha: 0.22),
+                      Colors.transparent,
+                      Colors.black.withValues(alpha: 0.24),
+                      Colors.black.withValues(alpha: 0.9),
                     ],
+                    stops: const [0, 0.28, 0.5, 1],
                   ),
+                ),
+              ),
+              Positioned(
+                left: 12,
+                top: 10,
+                child: _Badge(
+                  label: '${list.count} 个视频',
+                  accent: LColors.accent,
+                ),
+              ),
+              Positioned(
+                right: 10,
+                top: 9,
+                child: _OverlayIconButton(
+                  icon: Icons.more_horiz_rounded,
+                  tooltip: '查看 / 管理列表',
+                  onTap: () => showVideoListDetailDialog(
+                    context,
+                    controller,
+                    list.id,
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 14,
+                right: 12,
+                bottom: 11,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      list.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                        shadows: _overlayTextShadows,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: Color(0xD9FFFFFF),
+                        shadows: _overlayTextShadows,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            bottomText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Color(0xBFFFFFFF),
+                              shadows: _overlayTextShadows,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        LButton(
+                          label: '播放全部',
+                          icon: Icons.play_arrow_rounded,
+                          height: 29,
+                          kind: LButtonKind.primary,
+                          onTap: items.isEmpty
+                              ? null
+                              : () => controller.playVideoList(list),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -402,6 +462,39 @@ class _SeriesCard extends StatelessWidget {
                 },
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _OverlayIconButton extends StatelessWidget {
+  const _OverlayIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: const Color(0x800A0C10),
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          mouseCursor: SystemMouseCursors.click,
+          onTap: onTap,
+          child: SizedBox(
+            width: 28,
+            height: 28,
+            child: Icon(icon, size: 16, color: Colors.white),
           ),
         ),
       ),

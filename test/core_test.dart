@@ -15,6 +15,8 @@ import 'package:lumareel/services/lumareel_database.dart';
 import 'package:lumareel/services/library_filter.dart';
 import 'package:lumareel/services/loop_range.dart';
 import 'package:lumareel/services/download_utils.dart';
+import 'package:lumareel/services/media_cover.dart' show progressFrameMsFor;
+import 'package:lumareel/services/playlist_queue.dart';
 import 'package:lumareel/services/providers.dart';
 import 'package:lumareel/services/player_gestures.dart';
 import 'package:lumareel/services/recording.dart';
@@ -198,7 +200,7 @@ void main() {
         'volume': 0.6,
         'speed': 1.25,
         'subtitles': false,
-        'autoNext': false,
+        'loopPlaylist': false,
       });
       fileDb.close();
 
@@ -206,7 +208,7 @@ void main() {
       await fileDb.init();
       final settings = fileDb.loadSettings();
       expect(settings['volume'], 0.6);
-      expect(settings['autoNext'], false);
+      expect(settings['loopPlaylist'], false);
       fileDb.close();
       await temp.delete(recursive: true);
     });
@@ -448,6 +450,39 @@ void main() {
       expect(loaded.skipIntro, isTrue);
       db.deleteMedia(r'D:\videos\seg.mp4');
       expect(db.loadSegments(r'D:\videos\seg.mp4').hasIntro, isFalse);
+    });
+
+    test('detects saved intro/outro without creating a default row', () {
+      const path = r'D:\videos\inherit.mp4';
+      db.upsertMedia(MediaItem(path: path, title: 'inherit'));
+      expect(db.hasSegments(path), isFalse);
+      db.saveSegments(
+        path,
+        PlaybackSegments(introEndMs: 3000, skipIntro: true),
+      );
+      expect(db.hasSegments(path), isTrue);
+      db.deleteSegments(path);
+      expect(db.hasSegments(path), isFalse);
+    });
+
+    test('orders previous episodes first for intro/outro fallback', () {
+      const episodes = ['ep1', 'ep2', 'ep3', 'ep4'];
+      expect(
+        segmentFallbackCandidates(episodes, 'ep3'),
+        ['ep2', 'ep1', 'ep4'],
+      );
+      expect(
+        segmentFallbackCandidates(episodes, 'ep1'),
+        ['ep2', 'ep3', 'ep4'],
+      );
+      expect(
+        segmentFallbackCandidates(episodes, 'ep4'),
+        ['ep3', 'ep2', 'ep1'],
+      );
+      expect(
+        segmentFallbackCandidates(episodes, 'unknown'),
+        ['ep1', 'ep2', 'ep3', 'ep4'],
+      );
     });
 
     test(
@@ -1309,6 +1344,85 @@ void main() {
       expect(updates.last.$2, lessThan(30000));
       expect(bMs, clampLoopB(updates.last.$2, aMs, 60000));
       expect(aMs, 29700);
+    });
+  });
+
+  group('playback modes', () {
+    test('orders queue advancement with and without wrap', () {
+      expect(playlistAdvanceOrder(3, 0, wrap: false), [1, 2]);
+      expect(playlistAdvanceOrder(3, 1, wrap: false), [2]);
+      expect(playlistAdvanceOrder(3, 1, wrap: true), [2, 0, 1]);
+      expect(playlistAdvanceOrder(3, 2, wrap: true), [0, 1, 2]);
+      expect(playlistAdvanceOrder(1, 0, wrap: true), [0]);
+      expect(playlistAdvanceOrder(0, 0, wrap: true), isEmpty);
+    });
+
+    test('uses progress frame only for in-progress videos', () {
+      expect(
+        progressFrameMsFor(
+          MediaItem(
+            path: r'D:\videos\fresh.mp4',
+            title: 'fresh',
+            durationMs: 60000,
+          ),
+        ),
+        isNull,
+      );
+      expect(
+        progressFrameMsFor(
+          MediaItem(
+            path: r'D:\videos\half.mp4',
+            title: 'half',
+            durationMs: 60000,
+            lastPositionMs: 23400,
+          ),
+        ),
+        20000,
+      );
+      expect(
+        progressFrameMsFor(
+          MediaItem(
+            path: r'D:\videos\short.mp4',
+            title: 'short',
+            durationMs: 15000,
+            lastPositionMs: 3900,
+          ),
+        ),
+        3000,
+      );
+      expect(
+        progressFrameMsFor(
+          MediaItem(
+            path: r'D:\videos\done.mp4',
+            title: 'done',
+            durationMs: 60000,
+            lastPositionMs: 59500,
+          ),
+        ),
+        isNull,
+      );
+      expect(
+        progressFrameMsFor(
+          MediaItem(
+            path: r'D:\videos\barely.mp4',
+            title: 'barely',
+            durationMs: 60000,
+            lastPositionMs: 900,
+          ),
+        ),
+        isNull,
+      );
+      expect(
+        progressFrameMsFor(
+          MediaItem(
+            path: r'D:\videos\unknown.mp4',
+            title: 'unknown',
+            durationMs: 0,
+            lastPositionMs: 5000,
+          ),
+        ),
+        isNull,
+      );
     });
   });
 

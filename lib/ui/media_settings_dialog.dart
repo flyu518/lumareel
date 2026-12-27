@@ -1,15 +1,21 @@
 // ignore_for_file: deprecated_member_use
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 
 import '../app_controller.dart';
 import '../models/collections.dart';
 import '../models/media_item.dart';
+import '../models/playback_segments.dart';
 import '../theme.dart';
 import 'bookmarks_dialog.dart';
 import 'cover_picker_dialog.dart';
 import 'dialogs.dart';
 import 'media_cover.dart';
+import 'segments_dialog.dart';
+import 'subtitle_dialog.dart';
 import 'widgets.dart';
 
 /// Per-video settings hub: cover frame, bookmarks, video lists and series
@@ -111,6 +117,24 @@ class _MediaSettingsForm extends StatelessWidget {
           }
         }
         final bookmarks = controller.bookmarksFor(media);
+        final isCurrent = controller.current?.path == media.path;
+        final segments = controller.segmentsFor(media);
+        final inheritedFrom = controller.inheritedSegmentsSourceFor(media);
+        final segmentsText = _segmentsSummary(segments);
+        final segmentsSubtitle = inheritedFrom != null
+            ? '${segmentsText.isEmpty ? '使用继承的默认片头片尾' : segmentsText} · 继承自第 ${inheritedFrom.episodeNumber ?? '?'} 集（未保存到本视频）'
+            : segmentsText.isEmpty
+            ? '未设置；同剧集未保存的视频会临时继承已保存的片头片尾'
+            : '$segmentsText · 按视频单独保存';
+        final subtitleMounted = media.subtitlePath != null &&
+            File(media.subtitlePath!).existsSync();
+        final subtitleSubtitle = isCurrent
+            ? (controller.hasSubtitles
+                  ? '已加载 ${controller.subtitleName ?? 'SRT'} · 轨道 / 导入 / 样式 / 延迟'
+                  : '未加载字幕 · 导入字幕，或调整样式 / 延迟')
+            : (subtitleMounted
+                  ? '已挂载 ${p.basename(media.subtitlePath!)} · 导入 / 替换 / 移除'
+                  : '未挂载字幕 · 可导入 SRT；播放时会自动查找同目录字幕');
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -179,6 +203,7 @@ class _MediaSettingsForm extends StatelessWidget {
                                   controller: controller,
                                   item: media,
                                   fallbackVariant: 0,
+                                  useProgressFrame: false,
                                 ),
                                 Positioned(
                                   right: 8,
@@ -290,6 +315,28 @@ class _MediaSettingsForm extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     _SettingsTile(
+                      key: const ValueKey('media-settings-segments'),
+                      icon: Icons.content_cut_rounded,
+                      title: '片头与片尾',
+                      subtitle: segmentsSubtitle,
+                      onTap: () => showSegmentsDialog(
+                        context,
+                        controller,
+                        media,
+                      ),
+                    ),
+                    _SettingsTile(
+                      key: const ValueKey('media-settings-subtitle'),
+                      icon: Icons.closed_caption_rounded,
+                      title: '字幕',
+                      subtitle: subtitleSubtitle,
+                      onTap: () => showMediaSubtitleDialog(
+                        context,
+                        controller,
+                        media,
+                      ),
+                    ),
+                    _SettingsTile(
                       key: const ValueKey('media-settings-bookmarks'),
                       icon: Icons.bookmarks_outlined,
                       title: '书签与时间标记',
@@ -327,7 +374,7 @@ class _MediaSettingsForm extends StatelessWidget {
                     _SettingsTile(
                       key: const ValueKey('media-settings-cover-tile'),
                       icon: Icons.image_outlined,
-                      title: '更换封面帧',
+                      title: '封面帧',
                       subtitle: media.coverMs == null
                           ? '当前为默认中间帧；可选任意一帧或当前播放画面'
                           : '当前封面帧 ${formatClockTenths(media.coverMs!)}；可重新选择或恢复默认',
@@ -453,4 +500,19 @@ class _SettingsTile extends StatelessWidget {
       ),
     );
   }
+}
+
+String _segmentsSummary(PlaybackSegments value) {
+  final parts = <String>[];
+  if (value.hasIntro) {
+    parts.add(
+      '片头 ${formatClock(Duration(milliseconds: value.introStartMs))}–${formatClock(Duration(milliseconds: value.introEndMs))}${value.skipIntro ? ' · 自动跳过' : ''}',
+    );
+  }
+  if (value.hasOutro) {
+    parts.add(
+      '片尾 ${formatClock(Duration(milliseconds: value.outroStartMs))}–${formatClock(Duration(milliseconds: value.outroEndMs))}${value.skipOutro ? ' · 自动跳过' : ''}',
+    );
+  }
+  return parts.join('；');
 }

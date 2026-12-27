@@ -7,6 +7,20 @@ import 'package:path_provider/path_provider.dart';
 import '../models/media_item.dart';
 import 'ytdlp_service.dart';
 
+/// Returns the frame timestamp (rounded into a small cache bucket) to show for
+/// an in-progress video, or null when the video is unplayed or finished and
+/// should keep its configured cover.
+int? progressFrameMsFor(MediaItem item) {
+  if (item.isRemote || item.transient) return null;
+  if (item.durationMs <= 0) return null;
+  final last = item.lastPositionMs;
+  if (last <= 1000) return null;
+  if (item.progress >= 0.98) return null;
+  final bucket = item.durationMs <= 30000 ? 1000 : 5000;
+  final bucketed = (last ~/ bucket) * bucket;
+  return bucketed.clamp(0, math.max(0, item.durationMs - 100)).toInt();
+}
+
 /// Generates and caches real video-frame covers with ffmpeg.
 ///
 /// A media item without [MediaItem.coverMs] uses the middle frame of the
@@ -79,7 +93,28 @@ class MediaCoverService {
   }
 
   /// A larger, non-final frame used by the cover picker preview.
-  static Future<String?> previewFor(MediaItem item, int ms) async {
+  static Future<String?> previewFor(MediaItem item, int ms) => _frameAt(
+        item: item,
+        ms: ms,
+        prefix: 'picker',
+        width: 720,
+      );
+
+  /// A frame at the current playback progress, cached separately from the
+  /// configured cover and the cover-picker preview.
+  static Future<String?> progressFrameFor(MediaItem item, int ms) => _frameAt(
+        item: item,
+        ms: ms,
+        prefix: 'progress',
+        width: 640,
+      );
+
+  static Future<String?> _frameAt({
+    required MediaItem item,
+    required int ms,
+    required String prefix,
+    required int width,
+  }) async {
     if (item.isRemote || !await File(item.path).exists()) return null;
     final durationMs = await _resolveDuration(item);
     var targetMs = ms;
@@ -93,7 +128,7 @@ class MediaCoverService {
       support.path,
       'previews',
       '$hash',
-      'picker_$targetMs.jpg',
+      '${prefix}_$targetMs.jpg',
     );
     if (await _isUsable(target)) return target;
     final existing = _inFlight[target];
@@ -102,7 +137,7 @@ class MediaCoverService {
       videoPath: item.path,
       ms: targetMs,
       target: target,
-      width: 720,
+      width: width,
     );
     _inFlight[target] = future;
     try {

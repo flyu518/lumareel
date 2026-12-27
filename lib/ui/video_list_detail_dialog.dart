@@ -10,6 +10,10 @@ import 'media_cover.dart';
 import 'media_settings_dialog.dart';
 import 'widgets.dart';
 
+const _overlayTextShadows = [
+  Shadow(color: Color(0xAA000000), blurRadius: 8, offset: Offset(0, 2)),
+];
+
 /// Opens a video list as a cover-card or row-list dialog. This replaces the
 /// earlier plain name list so lists feel like a real viewing page.
 Future<void> showVideoListDetailDialog(
@@ -295,10 +299,10 @@ class _VideoListDetailDialogState extends State<_VideoListDetailDialog> {
                       padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
                       gridDelegate:
                           const SliverGridDelegateWithMaxCrossAxisExtent(
-                            maxCrossAxisExtent: 238,
-                            mainAxisExtent: 196,
-                            crossAxisSpacing: 14,
-                            mainAxisSpacing: 14,
+                            maxCrossAxisExtent: 300,
+                            mainAxisExtent: 216,
+                            crossAxisSpacing: 16,
+                            mainAxisSpacing: 16,
                           ),
                       itemCount: items.length,
                       itemBuilder: (context, index) {
@@ -435,156 +439,157 @@ class _ListMediaCardState extends State<_ListMediaCard> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        curve: Curves.easeOut,
-        decoration: BoxDecoration(
-          color: _hovered ? const Color(0xFF1B1E23) : LColors.panelSoft,
-          borderRadius: BorderRadius.circular(13),
-          border: Border.all(
-            color: widget.current || _hovered
-                ? LColors.accent.withValues(alpha: _hovered ? 0.55 : 0.4)
-                : LColors.line,
+      child: AnimatedScale(
+        scale: _hovered ? 1.012 : 1,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          decoration: BoxDecoration(
+            color: const Color(0xFF0D0F12),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: widget.current || _hovered
+                  ? LColors.accent.withValues(alpha: _hovered ? 0.65 : 0.48)
+                  : LColors.line,
+            ),
+            boxShadow: _hovered
+                ? const [
+                    BoxShadow(
+                      color: Color(0x80000000),
+                      blurRadius: 24,
+                      offset: Offset(0, 12),
+                    ),
+                    BoxShadow(color: Color(0x336FBAFF), blurRadius: 22),
+                  ]
+                : null,
           ),
-          boxShadow: _hovered
-              ? const [
-                  BoxShadow(
-                    color: Color(0x66000000),
-                    blurRadius: 18,
-                    offset: Offset(0, 8),
+          clipBehavior: Clip.antiAlias,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              mouseCursor: SystemMouseCursors.click,
+              onTap: widget.onPlay,
+              hoverColor: Colors.transparent,
+              highlightColor: Colors.transparent,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  MediaCover(
+                    controller: widget.controller,
+                    item: item,
+                    fallbackVariant: widget.index % 4,
                   ),
-                ]
-              : null,
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            mouseCursor: SystemMouseCursors.click,
-            onTap: widget.onPlay,
-            hoverColor: Colors.transparent,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  height: 112,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      ClipRect(
-                        child: MediaCover(
-                          controller: widget.controller,
-                          item: item,
-                          fallbackVariant: widget.index % 4,
-                        ),
-                      ),
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.transparent,
-                              Colors.black.withValues(alpha: 0.47),
-                            ],
-                            stops: const [0.45, 1],
-                          ),
-                        ),
-                      ),
-                      if (widget.current)
-                        const Positioned(
-                          left: 8,
-                          top: 8,
-                          child: _ListBadge(label: '正在播放', accent: true),
-                        ),
-                      Center(
-                        child: AnimatedOpacity(
-                          opacity: _hovered ? 1 : 0,
-                          duration: const Duration(milliseconds: 150),
-                          child: Container(
-                            width: 38,
-                            height: 38,
-                            decoration: BoxDecoration(
-                              color: LColors.accent,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: const Color(0x55FFFFFF),
-                              ),
-                              boxShadow: const [
-                                BoxShadow(
-                                  color: Color(0x80000000),
-                                  blurRadius: 14,
-                                  offset: Offset(0, 5),
-                                ),
-                              ],
-                            ),
-                            child: const Icon(
-                              Icons.play_arrow_rounded,
-                              size: 23,
-                              color: LColors.onAccent,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 8, 5, 5),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        item.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              _mediaMeta(item),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: LColors.muted2,
-                                fontFeatures: [FontFeature.tabularFigures()],
-                              ),
-                            ),
-                          ),
-                          MiniIconButton(
-                            icon: Icons.tune_rounded,
-                            tooltip: '视频设置（封面 / 书签 / 列表 / 剧集）',
-                            size: 26,
-                            iconSize: 15,
-                            onTap: () => showMediaSettingsDialog(
-                              context,
-                              widget.controller,
-                              item,
-                            ),
-                          ),
-                          MiniIconButton(
-                            icon: Icons.close_rounded,
-                            tooltip: '从列表移除',
-                            size: 26,
-                            iconSize: 15,
-                            onTap: () => widget.controller.removeFromVideoList(
-                              widget.list.id,
-                              item.path,
-                            ),
-                          ),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.black.withValues(alpha: 0.2),
+                          Colors.transparent,
+                          Colors.black.withValues(alpha: 0.22),
+                          Colors.black.withValues(alpha: 0.9),
                         ],
+                        stops: const [0, 0.28, 0.48, 1],
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              ],
+                  if (widget.current)
+                    const Positioned(
+                      left: 9,
+                      top: 9,
+                      child: _ListBadge(label: '正在播放', accent: true),
+                    ),
+                  Center(
+                    child: AnimatedOpacity(
+                      opacity: _hovered ? 1 : 0,
+                      duration: const Duration(milliseconds: 150),
+                      child: Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: LColors.accent,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: const Color(0x55FFFFFF)),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x80000000),
+                              blurRadius: 16,
+                              offset: Offset(0, 6),
+                            ),
+                          ],
+                        ),
+                        child: const Icon(
+                          Icons.play_arrow_rounded,
+                          size: 26,
+                          color: LColors.onAccent,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 11,
+                    right: 7,
+                    bottom: 8,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          item.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            height: 1.25,
+                            color: Colors.white,
+                            shadows: _overlayTextShadows,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                _mediaMeta(item),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: Color(0xE0FFFFFF),
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                  shadows: _overlayTextShadows,
+                                ),
+                              ),
+                            ),
+                            _OverlayIconButton(
+                              icon: Icons.tune_rounded,
+                              tooltip: '视频设置（封面 / 书签 / 列表 / 剧集）',
+                              onTap: () => showMediaSettingsDialog(
+                                context,
+                                widget.controller,
+                                item,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            _OverlayIconButton(
+                              icon: Icons.close_rounded,
+                              tooltip: '从列表移除',
+                              onTap: () => widget.controller.removeFromVideoList(
+                                widget.list.id,
+                                item.path,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -716,6 +721,40 @@ class _ListMediaRow extends StatelessWidget {
                 onTap: () => controller.removeFromVideoList(list.id, item.path),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+class _OverlayIconButton extends StatelessWidget {
+  const _OverlayIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: const Color(0x800A0C10),
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          mouseCursor: SystemMouseCursors.click,
+          onTap: onTap,
+          child: SizedBox(
+            width: 27,
+            height: 27,
+            child: Icon(icon, size: 15, color: Colors.white),
           ),
         ),
       ),

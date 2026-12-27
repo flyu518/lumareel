@@ -654,6 +654,14 @@ class LumareelDatabase {
     });
   }
 
+  bool hasSegments(String mediaPath) {
+    final rows = _database.select(
+      'SELECT 1 FROM media_segments WHERE media_path = ? LIMIT 1;',
+      [mediaPath],
+    );
+    return rows.isNotEmpty;
+  }
+
   void saveSegments(String mediaPath, PlaybackSegments segments) {
     final data = segments.toMap();
     _database.execute(

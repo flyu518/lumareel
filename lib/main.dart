@@ -18,6 +18,7 @@ import 'package:window_manager/legacy.dart' as wm;
 import 'app_controller.dart';
 import 'models/collections.dart';
 import 'models/download_task.dart';
+import 'models/playback_segments.dart';
 import 'services/lumareel_database.dart';
 import 'services/ytdlp_service.dart';
 import 'services/secret_store.dart';
@@ -26,6 +27,8 @@ import 'theme.dart';
 import 'ui/app_shell.dart';
 import 'ui/cover_picker_dialog.dart';
 import 'ui/media_settings_dialog.dart';
+import 'ui/segments_dialog.dart';
+import 'ui/subtitle_dialog.dart';
 import 'ui/video_list_detail_dialog.dart';
 
 /// Root capture boundary used by `--loop-edit-shot` to verify the inline A-B
@@ -33,16 +36,79 @@ import 'ui/video_list_detail_dialog.dart';
 final GlobalKey _appScreenshotKey = GlobalKey();
 final GlobalKey<NavigatorState> _appNavigatorKey =
     GlobalKey<NavigatorState>();
+const int _singleInstancePort = 47831;
+const Set<String> _devInvocationFlags = {
+  '--tray-smoke',
+  '--sleep-smoke',
+  '--mini',
+  '--mini-smoke',
+  '--audio-smoke',
+  '--frame-smoke',
+  '--cloud-smoke',
+  '--tools-smoke',
+  '--volume-smoke',
+  '--loop-smoke',
+  '--loop-edit-shot',
+  '--download-smoke',
+  '--cover-smoke',
+  '--series-smoke',
+  '--playlist-loop-smoke',
+  '--ui-shot',
+  '--record-clip',
+  '--transcribe',
+  '--download',
+  '--play',
+};
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
-  await wm.windowManager.ensureInitialized();
 
   final dbOverride = (Platform.environment['LUMAREEL_DB_PATH'] ?? '').trim();
   if (dbOverride.isNotEmpty) {
     await File(dbOverride).parent.create(recursive: true);
   }
+  // Allow opening a file from the command line / Windows "Open with".
+  final input = args
+      .where((arg) => !arg.startsWith('-'))
+      .where((arg) => File(arg).existsSync())
+      .toList();
+  // Normal launches are single-instance: a second launch forwards its file (or
+  // an "activate" request) to the already running window and exits. Smoke-test
+  // and automation launches (flags or an isolated database) stay independent.
+  final devInvocation = args.any(_devInvocationFlags.contains) ||
+      dbOverride.isNotEmpty;
+  final forceSingleInstance =
+      (Platform.environment['LUMAREEL_FORCE_SINGLE'] ?? '') == '1';
+  ServerSocket? instanceServer;
+  if (!devInvocation || forceSingleInstance) {
+    try {
+      instanceServer = await ServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        _singleInstancePort,
+      );
+    } on SocketException {
+      try {
+        final socket = await Socket.connect(
+          InternetAddress.loopbackIPv4,
+          _singleInstancePort,
+          timeout: const Duration(milliseconds: 900),
+        );
+        final payload = <String, Object?>{
+          'type': input.isEmpty ? 'activate' : 'open',
+          if (input.isNotEmpty) 'path': input.first,
+        };
+        socket.writeln(jsonEncode(payload));
+        await socket.flush();
+        await socket.close();
+        exit(0);
+      } catch (_) {
+        // The port belongs to another program: start normally as a fallback.
+      }
+    }
+  }
+  await wm.windowManager.ensureInitialized();
+
   final controller = LumareelController(
     database: dbOverride.isEmpty
         ? null
@@ -50,16 +116,14 @@ Future<void> main(List<String> args) async {
   );
   await controller.init();
 
-  // Allow opening a file from the command line / Windows "Open with".
-  final input = args
-      .where((arg) => !arg.startsWith('-'))
-      .where((arg) => File(arg).existsSync())
-      .toList();
   if (input.isNotEmpty) {
     await controller.openPath(
       input.first,
       autoplay: !args.contains('--record-clip'),
     );
+  }
+  if (instanceServer != null) {
+    unawaited(_listenForSingleInstance(instanceServer, controller));
   }
 
   // Automation / smoke-test friendly: `lumareel.exe --download <url>` resolves
@@ -216,6 +280,9 @@ Future<void> main(List<String> args) async {
   if (args.contains('--series-smoke')) {
     unawaited(_runSeriesSmoke(controller));
   }
+  if (args.contains('--playlist-loop-smoke')) {
+    unawaited(_runPlaylistLoopSmoke(controller));
+  }
   final uiShotIndex = args.indexOf('--ui-shot');
   if (uiShotIndex >= 0) {
     final target = uiShotIndex + 1 < args.length
@@ -288,6 +355,42 @@ Future<void> main(List<String> args) async {
         ? RepaintBoundary(key: _appScreenshotKey, child: app)
         : app,
   );
+}
+
+Future<void> _listenForSingleInstance(
+  ServerSocket server,
+  LumareelController controller,
+) async {
+  await for (final socket in server) {
+    unawaited(() async {
+      try {
+        final lines = socket
+            .cast<List<int>>()
+            .transform(utf8.decoder)
+            .transform(const LineSplitter());
+        await for (final line in lines) {
+          if (line.trim().isEmpty) continue;
+          try {
+            final data = jsonDecode(line);
+            if (data is! Map) continue;
+            final type = data['type'];
+            final path = data['path'];
+            if (type == 'open' && path is String && await File(path).exists()) {
+              await controller.openPath(path, autoplay: true);
+            }
+            if (controller.miniMode) await controller.setMiniMode(false);
+            if (controller.minimalMode) await controller.setMinimalMode(false);
+            await controller.showMainWindow();
+          } catch (_) {}
+        }
+      } catch (_) {
+      } finally {
+        try {
+          await socket.close();
+        } catch (_) {}
+      }
+    }());
+  }
 }
 
 Future<void> _runTraySmoke(LumareelController controller) async {
@@ -881,6 +984,14 @@ Future<void> _runDownloadSmoke(
         result['mediaTitleAfterRename'] = newPath == null
             ? null
             : controller.mediaAtPath(newPath)?.title;
+        final doneShot = (Platform.environment['LUMAREEL_SHOT_PATH_DONE'] ?? '')
+            .trim();
+        if (doneShot.isNotEmpty) {
+          controller.setSection(AppSection.downloads);
+          await Future<void>.delayed(const Duration(milliseconds: 700));
+          result['downloadDoneShotSaved'] =
+              await _captureAppScreenshot(doneShot);
+        }
       }
     }
   } catch (exception) {
@@ -991,6 +1102,57 @@ Future<void> _runSeriesSmoke(LumareelController controller) async {
             controller.bookmarksFor(first).any(
               (entry) => entry.id == bookmark.id,
             );
+        await controller.saveSegmentsFor(
+          first,
+          PlaybackSegments(
+            introStartMs: 1000,
+            introEndMs: 3000,
+            outroStartMs: 12000,
+            outroEndMs: 15000,
+            skipIntro: true,
+            skipOutro: true,
+          ),
+        );
+        await controller.openPath(first.path, autoplay: false);
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        result['firstOwnSegmentsLoaded'] = controller.hasOwnSegments(first) &&
+            controller.segments.introEndMs == 3000 &&
+            controller.segments.skipIntro &&
+            !controller.segmentsInherited;
+        await controller.openPath(second.path, autoplay: false);
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        result['secondInheritsPrevious'] =
+            controller.segments.introStartMs == 1000 &&
+            controller.segments.introEndMs == 3000 &&
+            controller.segments.outroStartMs == 12000 &&
+            controller.segments.outroEndMs == 15000 &&
+            controller.segments.skipIntro &&
+            controller.segments.skipOutro &&
+            controller.segmentsInherited &&
+            controller.segmentsInheritedFrom?.path == first.path;
+        result['secondOwnSegmentsAbsent'] = !controller.hasOwnSegments(second);
+        result['inheritedSourceForSecond'] =
+            controller.inheritedSegmentsSourceFor(second)?.path == first.path;
+        result['segmentsForSecondInherited'] =
+            controller.segmentsFor(second).introEndMs == 3000;
+        await controller.saveSegmentsFor(
+          second,
+          PlaybackSegments(
+            introStartMs: 500,
+            introEndMs: 2500,
+            outroStartMs: 11000,
+            outroEndMs: 14000,
+            skipOutro: true,
+          ),
+        );
+        result['secondSavedOwn'] = controller.hasOwnSegments(second) &&
+            !controller.segmentsInherited &&
+            controller.segments.introEndMs == 2500;
+        await controller.resetSegmentsFor(second);
+        result['secondReset'] = !controller.hasOwnSegments(second) &&
+            !controller.segmentsInherited &&
+            controller.inheritedSegmentsSourceFor(second) == null;
+        await controller.resetSegmentsFor(first);
         await controller.assignMediaToSeries(first, seriesId: null);
         await controller.assignMediaToSeries(second, seriesId: null);
         result['seriesCleanedUp'] =
@@ -1001,6 +1163,97 @@ Future<void> _runSeriesSmoke(LumareelController controller) async {
     result['error'] = exception.toString();
   }
   await _writeSmokeResult('lumareel_series_smoke.txt', result);
+  await controller.quitFromTray();
+}
+
+Future<void> _runPlaylistLoopSmoke(LumareelController controller) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  try {
+    await _waitForMediaReady(controller);
+    final firstPath = controller.current?.path;
+    if (firstPath == null) {
+      result['error'] = 'no media opened';
+    } else {
+      final secondPath = p.join(p.dirname(firstPath), 'demo_multi_audio.mp4');
+      if (await File(secondPath).exists()) {
+        await controller.openPath(secondPath, autoplay: false);
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+      }
+      final first = controller.mediaAtPath(firstPath);
+      final second = controller.mediaAtPath(secondPath);
+      if (first == null || second == null) {
+        result['error'] = 'need two local demo files';
+      } else {
+        final list = await controller.createVideoList(
+          '循环测试列表',
+          description: '两个演示视频',
+        );
+        await controller.setMediaLists(first.path, {list.id});
+        await controller.setMediaLists(second.path, {list.id});
+        await controller.setLoopPlaylist(true);
+        VideoList? createdList;
+        for (final candidate in controller.videoLists) {
+          if (candidate.id == list.id) createdList = candidate;
+        }
+        if (createdList == null) {
+          result['error'] = 'list not found';
+        } else {
+          await controller.playVideoList(createdList);
+          await Future<void>.delayed(const Duration(milliseconds: 1200));
+          result['startedAtFirst'] = controller.current?.path == first.path;
+          result['nextPointsToSecond'] =
+              controller.queuedNextItem?.path == second.path;
+
+          Future<void> finishCurrent() async {
+            final total = controller.duration.inMilliseconds;
+            final target = total > 2000
+                ? total - 900
+                : (total > 200 ? total - 100 : 0);
+            await controller.seekTo(Duration(milliseconds: target));
+            if (!controller.playing) await controller.togglePlay();
+          }
+
+          await finishCurrent();
+          final advanceDeadline = DateTime.now().add(const Duration(seconds: 12));
+          while (DateTime.now().isBefore(advanceDeadline) &&
+              controller.current?.path != second.path) {
+            await Future<void>.delayed(const Duration(milliseconds: 250));
+          }
+          result['loopedToNext'] = controller.current?.path == second.path;
+
+          if (controller.current?.path == second.path) {
+            await Future<void>.delayed(const Duration(milliseconds: 600));
+            await finishCurrent();
+            final wrapDeadline = DateTime.now().add(const Duration(seconds: 12));
+            while (DateTime.now().isBefore(wrapDeadline) &&
+                controller.current?.path != first.path) {
+              await Future<void>.delayed(const Duration(milliseconds: 250));
+            }
+            result['wrappedToFirst'] = controller.current?.path == first.path;
+
+            if (controller.current?.path == first.path) {
+              await controller.setLoopPlaylist(false);
+              await Future<void>.delayed(const Duration(milliseconds: 500));
+              await finishCurrent();
+              await Future<void>.delayed(const Duration(milliseconds: 2600));
+              result['loopOffStaysOnFirst'] =
+                  controller.current?.path == first.path;
+              result['loopOffPausedAtEnd'] = !controller.playing;
+              result['loopOffPositionMs'] =
+                  controller.position.inMilliseconds;
+              result['loopOffDurationMs'] =
+                  controller.duration.inMilliseconds;
+              await controller.pause();
+            }
+          }
+        }
+      }
+    }
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  await _writeSmokeResult('lumareel_playlist_loop_smoke.txt', result);
   await controller.quitFromTray();
 }
 
@@ -1027,11 +1280,25 @@ Future<void> _runUiShot(LumareelController controller, String target) async {
         controller.setSection(AppSection.library);
         await Future<void>.delayed(const Duration(milliseconds: 2800));
       } else if (target == 'media-settings') {
+        final media = controller.mediaAtPath(first.path) ?? first;
+        await controller.saveSegmentsFor(
+          media,
+          PlaybackSegments(
+            introStartMs: 1000,
+            introEndMs: 3000,
+            outroStartMs: 12000,
+            outroEndMs: 14500,
+            skipIntro: true,
+            skipOutro: true,
+          ),
+        );
+        await controller.openPath(media.path, autoplay: false);
+        await Future<void>.delayed(const Duration(milliseconds: 500));
         controller.setSection(AppSection.library);
         await Future<void>.delayed(const Duration(milliseconds: 1800));
         final navContext = _appNavigatorKey.currentContext;
         if (navContext != null) {
-          unawaited(showMediaSettingsDialog(navContext, controller, current));
+          unawaited(showMediaSettingsDialog(navContext, controller, media));
         }
         await Future<void>.delayed(const Duration(milliseconds: 1400));
       } else if (target == 'cover-picker') {
@@ -1042,7 +1309,71 @@ Future<void> _runUiShot(LumareelController controller, String target) async {
           unawaited(showCoverPickerDialog(navContext, controller, current));
         }
         await Future<void>.delayed(const Duration(milliseconds: 2000));
-      } else if (target == 'list-detail' || target == 'list-detail-list') {
+      } else if (target == 'segments') {
+        final media = controller.mediaAtPath(first.path) ?? first;
+        await controller.saveSegmentsFor(
+          media,
+          PlaybackSegments(
+            introStartMs: 1000,
+            introEndMs: 3000,
+            outroStartMs: 12000,
+            outroEndMs: 14500,
+            skipIntro: true,
+            skipOutro: true,
+          ),
+        );
+        await controller.openPath(media.path, autoplay: false);
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+        controller.setSection(AppSection.library);
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+        final navContext = _appNavigatorKey.currentContext;
+        if (navContext != null) {
+          unawaited(
+            showSegmentsDialog(
+              navContext,
+              controller,
+              controller.mediaAtPath(media.path) ?? media,
+            ),
+          );
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+      } else if (target == 'media-subtitle') {
+        controller.setSection(AppSection.library);
+        await Future<void>.delayed(const Duration(milliseconds: 1400));
+        final navContext = _appNavigatorKey.currentContext;
+        if (navContext != null) {
+          unawaited(
+            showMediaSubtitleDialog(
+              navContext,
+              controller,
+              controller.mediaAtPath(first.path) ?? first,
+            ),
+          );
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 1400));
+      } else if (target == 'player') {
+        final list = await controller.createVideoList(
+          '演示播放列表',
+          description: '封面来自视频实际画面',
+        );
+        await controller.setMediaLists(first.path, {list.id});
+        await controller.setMediaLists(current.path, {list.id});
+        VideoList? createdList;
+        for (final candidate in controller.videoLists) {
+          if (candidate.id == list.id) {
+            createdList = candidate;
+            break;
+          }
+        }
+        if (createdList != null) {
+          await controller.playVideoList(createdList);
+          await Future<void>.delayed(const Duration(milliseconds: 1800));
+        }
+        controller.setSection(AppSection.player);
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+      } else if (target == 'lists' ||
+          target == 'list-detail' ||
+          target == 'list-detail-list') {
         final list = await controller.createVideoList(
           '演示播放列表',
           description: '封面来自视频实际画面；可切换卡片 / 列表方式查看',
@@ -1051,18 +1382,20 @@ Future<void> _runUiShot(LumareelController controller, String target) async {
         await controller.setMediaLists(current.path, {list.id});
         controller.setSection(AppSection.lists);
         await Future<void>.delayed(const Duration(milliseconds: 1800));
-        final navContext = _appNavigatorKey.currentContext;
-        if (navContext != null) {
-          unawaited(
-            showVideoListDetailDialog(
-              navContext,
-              controller,
-              list.id,
-              initialCardView: target != 'list-detail-list',
-            ),
-          );
+        if (target != 'lists') {
+          final navContext = _appNavigatorKey.currentContext;
+          if (navContext != null) {
+            unawaited(
+              showVideoListDetailDialog(
+                navContext,
+                controller,
+                list.id,
+                initialCardView: target != 'list-detail-list',
+              ),
+            );
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 2000));
         }
-        await Future<void>.delayed(const Duration(milliseconds: 2000));
       } else {
         result['error'] = 'unknown shot target: $target';
       }

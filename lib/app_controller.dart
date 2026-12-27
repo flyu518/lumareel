@@ -30,6 +30,7 @@ import 'services/lumareel_database.dart';
 import 'services/library_filter.dart';
 import 'services/loop_range.dart';
 import 'services/media_cover.dart';
+import 'services/playlist_queue.dart';
 import 'services/providers.dart';
 import 'services/recording.dart';
 import 'services/player_gestures.dart';
@@ -72,7 +73,10 @@ class LumareelController extends ChangeNotifier with TrayListener {
   bool playing = false;
   bool loading = false;
   bool subtitlesEnabled = true;
-  bool autoNext = true;
+  /// Current list/series loop mode: when true, finishing a video advances to
+  /// the next item and wraps from the last item back to the first; when false,
+  /// finishing pauses on the current video.
+  bool loopPlaylist = true;
   bool autoLoadSubtitles = true;
   bool resumePlayback = true;
   bool screenshotWithSubtitles = false;
@@ -118,6 +122,11 @@ class LumareelController extends ChangeNotifier with TrayListener {
   DateTime _lastDownloadPersist = DateTime.fromMillisecondsSinceEpoch(0);
   bool _subtitleWorking = false;
   PlaybackSegments segments = PlaybackSegments();
+  /// True when the current video has no saved intro/outro of its own and is
+  /// temporarily using another episode's saved values from the same series.
+  bool segmentsInherited = false;
+  MediaItem? segmentsInheritedFrom;
+  final Set<String> _segmentInheritanceDisabled = {};
   int? loopAms;
   int? loopBms;
   /// True while the A/B points are being dragged inline on the player
@@ -177,6 +186,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
   String? recordingError;
   int _recordStartMs = 0;
   Future<void>? _recordingSave;
+  String? _recordingTargetPath;
+  String? _pendingOpenAfterRecording;
 
   List<String>? _playQueue;
   int _queueIndex = 0;
@@ -313,10 +324,19 @@ class LumareelController extends ChangeNotifier with TrayListener {
   /// The next item in the active playback queue (series or video list), if any.
   MediaItem? get queuedNextItem {
     final queue = _playQueue;
-    if (queue == null) return null;
-    for (var i = _queueIndex + 1; i < queue.length; i++) {
+    if (queue == null || queue.isEmpty) return null;
+    for (final i in playlistAdvanceOrder(
+      queue.length,
+      _queueIndex,
+      wrap: loopPlaylist,
+    )) {
+      if (i == _queueIndex) continue;
       final item = mediaAtPath(queue[i]);
-      if (item != null && File(item.path).existsSync()) return item;
+      if (item != null &&
+          File(item.path).existsSync() &&
+          item.path != current?.path) {
+        return item;
+      }
     }
     return null;
   }
@@ -343,7 +363,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
     if (volume > 0.001) _volumeBeforeMute = volume;
     speed = ((settings['speed'] as num?)?.toDouble() ?? 1.0).clamp(0.25, 3.0);
     subtitlesEnabled = settings['subtitles'] as bool? ?? true;
-    autoNext = settings['autoNext'] as bool? ?? true;
+    loopPlaylist =
+        settings['loopPlaylist'] as bool? ?? settings['autoNext'] as bool? ?? true;
     clipboardMonitoring = settings['clipboard'] as bool? ?? true;
     autoLoadSubtitles = settings['autoLoadSubtitles'] as bool? ?? true;
     resumePlayback = settings['resume'] as bool? ?? true;
@@ -711,9 +732,34 @@ class LumareelController extends ChangeNotifier with TrayListener {
       _setNotice('当前视频已播放完毕，睡眠定时已暂停');
       return;
     }
-    if (autoNext && await _advanceQueue()) return;
+    if (loopPlaylist) {
+      if (await _advanceQueue(wrap: true)) return;
+      if (_playQueue == null && media != null) {
+        await _replayCurrent();
+        return;
+      }
+    }
+    if (playing) {
+      try {
+        await player.pause();
+      } catch (_) {}
+    }
     position = duration;
     _notify();
+  }
+
+  Future<void> _replayCurrent() async {
+    final media = current;
+    if (media == null) return;
+    media.lastPositionMs = 0;
+    if (!media.isRemote && !media.transient) _persistMedia(media);
+    position = Duration.zero;
+    playheadTick.value++;
+    _notify();
+    try {
+      await player.seek(Duration.zero);
+      await player.play();
+    } catch (_) {}
   }
 
   DownloadTask? _downloadTaskForPartialPath(String path) {
@@ -803,6 +849,18 @@ class LumareelController extends ChangeNotifier with TrayListener {
     bool autoplay = true,
     int? startAtMs,
   }) async {
+    final recordingTarget = _recordingTargetPath;
+    if (recordingBusy &&
+        recordingTarget != null &&
+        p.equals(path, recordingTarget)) {
+      _pendingOpenAfterRecording = path;
+      _setNotice('录制片段还在保存，保存完成后会自动打开');
+      _notify();
+      return;
+    }
+    if (_pendingOpenAfterRecording != null) {
+      _pendingOpenAfterRecording = null;
+    }
     await _openPathInternal(path, autoplay: autoplay, startAtMs: startAtMs);
   }
 
@@ -882,9 +940,31 @@ class LumareelController extends ChangeNotifier with TrayListener {
         ? (_pendingRemoteSourceUrl ?? item.path)
         : null;
     _pendingRemoteSourceUrl = null;
-    segments = item.isRemote || item.transient
-        ? PlaybackSegments()
-        : _db.loadSegments(item.path);
+    if (item.isRemote || item.transient) {
+      segments = PlaybackSegments();
+      segmentsInherited = false;
+      segmentsInheritedFrom = null;
+    } else if (_db.hasSegments(item.path)) {
+      segments = _db.loadSegments(item.path);
+      segmentsInherited = false;
+      segmentsInheritedFrom = null;
+      _segmentInheritanceDisabled.remove(item.path);
+    } else if (!_segmentInheritanceDisabled.contains(item.path)) {
+      final source = _inheritedSegmentSource(item);
+      if (source != null) {
+        segments = _db.loadSegments(source.path);
+        segmentsInherited = true;
+        segmentsInheritedFrom = source;
+      } else {
+        segments = PlaybackSegments();
+        segmentsInherited = false;
+        segmentsInheritedFrom = null;
+      }
+    } else {
+      segments = PlaybackSegments();
+      segmentsInherited = false;
+      segmentsInheritedFrom = null;
+    }
     loopAms = null;
     loopBms = null;
     _leaveLoopEditingState();
@@ -958,9 +1038,20 @@ class LumareelController extends ChangeNotifier with TrayListener {
   }
 
   Future<void> importSubtitle() async {
-    if (current == null) {
+    final media = current;
+    if (media == null) {
       _setNotice('先打开一个视频，再导入字幕');
       return;
+    }
+    await importSubtitleFor(media);
+  }
+
+  /// Imports or replaces the SRT subtitle file attached to [media]. Works for
+  /// any local library video, not only the currently playing one.
+  Future<bool> importSubtitleFor(MediaItem media) async {
+    if (media.isRemote) {
+      _setNotice('在线播放的临时视频请先下载，再导入字幕');
+      return false;
     }
     final file = await openFile(
       acceptedTypeGroups: const [
@@ -968,24 +1059,49 @@ class LumareelController extends ChangeNotifier with TrayListener {
       ],
       confirmButtonText: '加载字幕',
     );
-    if (file == null) return;
+    if (file == null) return false;
     final track = await loadSubtitleFile(file.path);
     if (track == null) {
-      error = '字幕无法解析：${p.basename(file.path)}。目前支持 SRT。';
+      final message = '字幕无法解析：${p.basename(file.path)}。目前支持 SRT。';
+      if (current?.path == media.path) {
+        error = message;
+      } else {
+        _setNotice(message);
+      }
       _notify();
-      return;
+      return false;
     }
-    _cues
-      ..clear()
-      ..addAll(track.cues);
-    subtitleName = track.name;
-    subtitlePath = track.path;
-    current!.subtitlePath = track.path;
-    subtitlesEnabled = true;
-    error = null;
-    _persistMedia(current!);
-    unawaited(_saveSettings());
-    _setNotice('已加载字幕：${track.name}');
+    media.subtitlePath = file.path;
+    _persistMedia(media);
+    if (current?.path == media.path) {
+      _cues
+        ..clear()
+        ..addAll(track.cues);
+      subtitleName = track.name;
+      subtitlePath = track.path;
+      subtitlesEnabled = true;
+      error = null;
+      unawaited(_saveSettings());
+    }
+    _notify();
+    _setNotice('已为「${media.title}」加载字幕：${track.name}');
+    return true;
+  }
+
+  /// Detaches the subtitle file from [media] without deleting the SRT file.
+  Future<void> clearSubtitleFor(MediaItem media) async {
+    if (media.isRemote) return;
+    media.subtitlePath = null;
+    _persistMedia(media);
+    if (current?.path == media.path) {
+      _cues.clear();
+      subtitleName = null;
+      subtitlePath = null;
+      _notify();
+    } else {
+      _notify();
+    }
+    _setNotice('已移除「${media.title}」挂载的字幕');
   }
 
   // ---------------------------------------------------------------------------
@@ -1203,11 +1319,17 @@ class LumareelController extends ChangeNotifier with TrayListener {
     _notify();
   }
 
-  Future<void> setAutoNext(bool value) async {
-    autoNext = value;
+  Future<void> setLoopPlaylist(bool value) async {
+    if (loopPlaylist == value) return;
+    loopPlaylist = value;
     await _saveSettings();
-    _setNotice(value ? '已开启自动连播' : '已切换为手动选集');
+    _notify();
+    _setNotice(
+      value ? '列表循环已开启：播完自动下一集，最后一集回到第一集' : '列表循环已关闭：当前视频播完暂停',
+    );
   }
+
+  Future<void> toggleLoopPlaylist() => setLoopPlaylist(!loopPlaylist);
 
   Future<void> setAutoLoadSubtitles(bool value) async {
     if (autoLoadSubtitles == value) return;
@@ -1282,21 +1404,123 @@ class LumareelController extends ChangeNotifier with TrayListener {
   Future<void> saveCurrentSegments(PlaybackSegments value) async {
     final media = current;
     if (media == null) return;
-    segments = value;
-    if (!media.isRemote) {
-      _db.saveSegments(media.path, value);
+    if (media.isRemote) {
+      segments = value;
+      _notify();
+      _setNotice('片头片尾已应用（在线播放不持久化）');
+      return;
     }
-    _notify();
-    _setNotice(media.isRemote ? '片头片尾已应用（在线播放不持久化）' : '片头片尾已保存');
+    await saveSegmentsFor(media, value);
   }
 
   Future<void> resetCurrentSegments() async {
     final media = current;
     if (media == null) return;
-    segments = PlaybackSegments();
-    if (!media.isRemote) _db.deleteSegments(media.path);
+    if (media.isRemote) {
+      segments = PlaybackSegments();
+      _notify();
+      _setNotice('已清除片头片尾设置');
+      return;
+    }
+    await resetSegmentsFor(media);
+  }
+
+  bool hasOwnSegments(MediaItem media) =>
+      !media.isRemote && !media.transient && _db.hasSegments(media.path);
+
+  bool _segmentsMeaningful(PlaybackSegments value) =>
+      value.hasIntro || value.hasOutro || value.skipIntro || value.skipOutro;
+
+  /// Returns the saved intro/outro of another episode in the same series.
+  /// Episodes before the current one are preferred (binge-watching order);
+  /// otherwise any other saved episode in the series is used.
+  MediaItem? _inheritedSegmentSource(MediaItem item) {
+    final seriesId = item.seriesId;
+    if (seriesId == null) return null;
+    final episodes = episodesForSeries(seriesId);
+    if (episodes.length < 2) return null;
+    final index = episodes.indexWhere((episode) => episode.path == item.path);
+    if (index < 0) return null;
+    final candidates = segmentFallbackCandidates(
+      episodes.map((episode) => episode.path).toList(),
+      item.path,
+    );
+    for (final path in candidates) {
+      MediaItem? candidate;
+      for (final episode in episodes) {
+        if (episode.path == path) {
+          candidate = episode;
+          break;
+        }
+      }
+      if (candidate == null) continue;
+      if (_db.hasSegments(candidate.path) &&
+          _segmentsMeaningful(_db.loadSegments(candidate.path))) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  /// The saved or inherited intro/outro used for [media]. Inherited values
+  /// are only a temporary fallback and are never written to the episode.
+  PlaybackSegments segmentsFor(MediaItem media) {
+    if (media.isRemote || media.transient) return PlaybackSegments();
+    if (current?.path == media.path) return segments;
+    if (_db.hasSegments(media.path)) return _db.loadSegments(media.path);
+    if (_segmentInheritanceDisabled.contains(media.path)) {
+      return PlaybackSegments();
+    }
+    final source = _inheritedSegmentSource(media);
+    return source == null
+        ? PlaybackSegments()
+        : _db.loadSegments(source.path);
+  }
+
+  /// Non-null when [media] is currently showing inherited intro/outro values
+  /// from another episode of the same series.
+  MediaItem? inheritedSegmentsSourceFor(MediaItem media) {
+    if (media.isRemote || media.transient) return null;
+    if (_db.hasSegments(media.path)) return null;
+    if (_segmentInheritanceDisabled.contains(media.path)) return null;
+    if (current?.path == media.path) {
+      return segmentsInherited ? segmentsInheritedFrom : null;
+    }
+    return _inheritedSegmentSource(media);
+  }
+
+  /// Saves intro/outro for one specific video. Saving turns any inherited
+  /// values into a real per-video setting.
+  Future<void> saveSegmentsFor(MediaItem media, PlaybackSegments value) async {
+    if (media.isRemote || media.transient) {
+      _setNotice('在线播放的临时视频不支持保存片头片尾');
+      return;
+    }
+    if (current?.path == media.path) {
+      segments = value;
+      segmentsInherited = false;
+      segmentsInheritedFrom = null;
+    }
+    _segmentInheritanceDisabled.remove(media.path);
+    _db.saveSegments(media.path, value);
     _notify();
-    _setNotice('已清除片头片尾设置');
+    _setNotice('已保存「${media.title}」的片头片尾（按视频单独保存）');
+  }
+
+  /// Clears this video's own setting. For this session it also opts out of
+  /// inheriting another episode's values, without writing anything to disk.
+  Future<void> resetSegmentsFor(MediaItem media) async {
+    if (media.isRemote || media.transient) return;
+    final hadOwn = _db.hasSegments(media.path);
+    if (hadOwn) _db.deleteSegments(media.path);
+    _segmentInheritanceDisabled.add(media.path);
+    if (current?.path == media.path) {
+      segments = PlaybackSegments();
+      segmentsInherited = false;
+      segmentsInheritedFrom = null;
+    }
+    _notify();
+    _setNotice(hadOwn ? '已清除「${media.title}」的片头片尾设置' : '本次播放不使用继承的片头片尾');
   }
 
   void setLoopPointA() {
@@ -1767,6 +1991,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
         dir.path,
         recordingOutputName(media.title, DateTime.now(), fmt),
       );
+      _recordingTargetPath = target;
       final plan = RecordingPlan.build(
         input: media.path,
         target: target,
@@ -1785,6 +2010,12 @@ class LumareelController extends ChangeNotifier with TrayListener {
           await File(target).length() > 0) {
         recordingOutputPath = target;
         _setNotice('录制已保存：$target');
+        final pending = _pendingOpenAfterRecording;
+        if (pending != null && p.equals(pending, target)) {
+          _pendingOpenAfterRecording = null;
+          _recordingTargetPath = null;
+          unawaited(openPath(target, autoplay: true));
+        }
         return target;
       }
       final stderr = (result.stderr as String).trim();
@@ -1799,6 +2030,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
       return null;
     } finally {
       recordingBusy = false;
+      _recordingTargetPath = null;
+      if (recordingError != null) _pendingOpenAfterRecording = null;
       _notify();
     }
   }
@@ -1901,7 +2134,9 @@ class LumareelController extends ChangeNotifier with TrayListener {
   }
 
   Future<void> playNextInQueue() async {
-    if (!await _advanceQueue()) _setNotice('已经是最后一个视频了');
+    if (!await _advanceQueue(wrap: loopPlaylist)) {
+      _setNotice('已经是最后一个视频了');
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1923,6 +2158,11 @@ class LumareelController extends ChangeNotifier with TrayListener {
   Future<String?> coverPreviewFor(MediaItem item, int ms) =>
       MediaCoverService.previewFor(item, ms);
 
+  /// Returns a cached frame at the current playback progress for in-progress
+  /// thumbnails. Does not change the configured cover.
+  Future<String?> progressCoverFor(MediaItem item, int ms) =>
+      MediaCoverService.progressFrameFor(item, ms);
+
   /// Sets a custom cover timestamp, or passes null to restore the default
   /// middle frame.
   Future<void> setMediaCover(MediaItem item, int? ms) async {
@@ -1939,26 +2179,36 @@ class LumareelController extends ChangeNotifier with TrayListener {
     );
   }
 
-  Future<bool> _advanceQueue() async {
+  Future<bool> _advanceQueue({bool wrap = false}) async {
     final queue = _playQueue;
-    if (queue == null) return false;
-    for (var i = _queueIndex + 1; i < queue.length; i++) {
+    if (queue == null || queue.isEmpty) return false;
+    for (final i in playlistAdvanceOrder(
+      queue.length,
+      _queueIndex,
+      wrap: wrap,
+    )) {
       final path = queue[i];
-      if (File(path).existsSync() && path != current?.path) {
-        final previous = current;
-        if (previous != null) {
-          previous.lastPositionMs = 0;
-          _persistMedia(previous);
+      if (!File(path).existsSync()) continue;
+      if (path == current?.path) {
+        if (i == _queueIndex) {
+          await _replayCurrent();
+          return true;
         }
-        position = Duration.zero;
-        _queueIndex = i;
-        await _openPathInternal(
-          path,
-          autoplay: true,
-          setQueueFromSeries: false,
-        );
-        return true;
+        continue;
       }
+      final previous = current;
+      if (previous != null) {
+        previous.lastPositionMs = 0;
+        _persistMedia(previous);
+      }
+      position = Duration.zero;
+      _queueIndex = i;
+      await _openPathInternal(
+        path,
+        autoplay: true,
+        setQueueFromSeries: false,
+      );
+      return true;
     }
     return false;
   }
@@ -3564,7 +3814,9 @@ class LumareelController extends ChangeNotifier with TrayListener {
         'volume': volume,
         'speed': speed,
         'subtitles': subtitlesEnabled,
-        'autoNext': autoNext,
+        'loopPlaylist': loopPlaylist,
+        // Kept for backwards compatibility with older builds.
+        'autoNext': loopPlaylist,
         'clipboard': clipboardMonitoring,
         'autoLoadSubtitles': autoLoadSubtitles,
         'resume': resumePlayback,
