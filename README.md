@@ -8,9 +8,9 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
 
 ## 界面预览
 
-![设置页：中性炭黑配色、Noto Sans SC 字体与工具就绪状态](docs/screenshots/settings.png)
+![设置页：柔和浅蓝主题、中性炭黑配色、Noto Sans SC 字体与工具就绪状态](docs/screenshots/settings.png)
 
-![字幕工坊：低饱和状态色，仅主操作保留青柠](docs/screenshots/studio.png)
+![字幕工坊：低饱和状态色，仅主操作保留浅蓝强调](docs/screenshots/studio.png)
 
 ![播放工具：字幕延迟/字号/位置/描边与书签](docs/screenshots/tools_dialog.png)
 
@@ -20,7 +20,7 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
 
 ![迷你置顶小窗](docs/screenshots/mini_player.png)
 
-![媒体库：搜索、筛选与排序](docs/screenshots/library.png)
+![媒体库：搜索、筛选、排序与卡片悬停放大](docs/screenshots/library.png)
 
 ![播放画面右键快捷菜单](docs/screenshots/context_menu.png)
 
@@ -32,7 +32,7 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
 
 ![时间轴悬停帧预览](docs/screenshots/hover_preview.png)
 
-![简体中文安装向导：附加任务页](docs/screenshots/installer_tasks.png)
+![简体中文安装向导：欢迎页](docs/screenshots/installer_welcome.png)
 
 ## 当前进度
 
@@ -72,7 +72,7 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
   - 任务持久化到 SQLite；阶段进度（抽音/识别/翻译/导出）、失败原因、重试、移除、完成后在播放器加载
   - 自动把生成的字幕挂到对应媒体并立即显示
   - **真实本地识别已验证**：本机从源码构建 whisper.cpp（whisper-cli.exe + DLL）并从 hf-mirror 下载 `ggml-tiny.bin`；`--transcribe <video>` 通过 Studio 控制器真实识别并生成 `*.lumareel.srt`，写回媒体字幕路径
-  - 字幕工坊采用低饱和配色：进行中暖砂、完成鼠尾草绿、失败柔珊瑚、排队中性灰；仅主操作保留品牌青柠
+  - 字幕工坊采用低饱和配色：进行中暖砂、完成鼠尾草绿、失败柔珊瑚、排队中性灰；仅主操作保留强调色
 - [x] **第六阶段（播放工具）**
   - 播放页右下「工具」面板：截图当前帧、片头片尾设置、A-B 循环
   - 截图通过 ffmpeg 截取当前播放位置，PNG 保存到「文档 / Lumareel / Screenshots」
@@ -99,7 +99,7 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
   - 快捷键：`R` 开始/停止录制，`S` 截图，`B` 极简全屏，`L` 剧集（播放页及极简模式生效）
   - 命令行验收：`lumareel.exe --record-clip <video> <startSec> <endSec> [--gif] [--burn]`
 - [x] **第十二阶段（界面重构、设置页与打包）**
-  - 配色改为中性炭黑 / 深灰，去掉墨绿底；侧栏选中态改为中性底 + 细青柠指示条，青柠只保留在主操作与少量强调
+  - 配色改为中性炭黑 / 深灰，去掉墨绿底；侧栏选中态改为中性底 + 细指示条，强调色只保留在主操作与少量强调
   - 引入内置 Noto Sans SC 三档字重（OFL），整体上调 201 处字号并提高次级文字对比度
   - 设置页重做：真实开关（字幕叠加 / 自动加载同目录字幕 / 继续上次位置 / 自动连播 / 剪贴板监听）、截图包含字幕、录制默认格式与字幕烧录、工具就绪状态、快捷键总览与关于信息
   - 播放与窗口拖动优化：播放头改用 `playheadTick` 局部刷新、视频控件缓存、标题栏/极简模式/播放页只在需要处监听；拖动窗口期间暂停界面通知，拖动结束恢复；时间轴拖动状态收进控制条并抑制拖动抽帧
@@ -171,7 +171,7 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
   - 新增 [docs/MACOS.md](docs/MACOS.md)：构建步骤、外部工具、Keychain、签名/公证参考与 Mac 实机验收清单
 - [x] **第二十四阶段（A-B 步骤条与长按倍速）**
   - 设置 A 点后，播放控制条时间轴上方出现内联 A-B 步骤条：`A 时间` / `在此设 B 点`（或 `B 时间`）/ 操作提示 / `清除`；无需回到工具面板
-  - 时间轴显示 A 点（青柠）与 B 点（鼠尾草）竖线，以及 A-B 区间高亮底色；字幕位置在步骤条出现时自动上移避让
+  - 时间轴显示 A 点（浅蓝）与 B 点（鼠尾草）竖线，以及 A-B 区间高亮底色；字幕位置在步骤条出现时自动上移避让
   - 长按播放画面 2.0× 快进，松开或取消手势自动恢复原速度（不写入设置）；画面顶部显示「2.0× 快进中」；迷你小窗同样支持
   - 设置页鼠标提示与 Windows 说明同步更新
 - [x] **第二十五阶段（简体中文安装向导与发布收尾）**
@@ -180,6 +180,13 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
   - A-B 循环补齐真实鼠标验收：A=00:05 / B=00:09 时位置在区间内回跳（07→05→08），点击步骤条「清除」后步骤条消失并继续播放到 00:12 / 00:14
   - 补充真实鼠标验收：滚轮音量、单击暂停/恢复、双击极简全屏 + Esc 恢复、时间轴悬停帧预览
   - 更新验证记录与限制说明，版本 0.22.0+22，重新构建安装程序、便携 ZIP 与演示媒体包
+- [x] **第二十六阶段（浅蓝主题与交互打磨）**
+  - 全站强调色从高饱和青柠替换为柔和的腾讯浅蓝：标题栏/迷你窗 logo、主按钮、页面小标题、滑块、开关、进度条、选中态与高亮统一换色；重绘应用图标、macOS 图标集与 Windows ICO
+  - 重做托盘图标：蓝底白色播放的简化高对比图形，16–20px 下清晰可辨；托盘缓存改为每次启动从内置资源覆盖，修复旧图标长期残留的问题
+  - 窗口拖动改为“按下即开始原生拖动”：去掉 Flutter 拖动手势阈值和延迟；窗口移动期间持续冻结播放头与整页通知，停止后统一刷新；修复慢速拖动中可能中途恢复刷新的问题
+  - 所有可点击控件使用明确手型光标（主按钮、侧栏、筛选、排序、媒体卡片、关闭按钮、开关等）；媒体库卡片悬停时轻微放大、蓝色描边与阴影增强、出现播放浮层与移除按钮
+  - 修复音量静音/恢复：静音不改变音量值，再次点击恢复静音前音量；实测 80% → 静音 → 80%，SQLite 始终保持 0.8
+  - 刷新 README 主要截图（播放、设置、媒体库、字幕工坊、工具、书签、A-B、长按、悬停预览、托盘、迷你窗、安装向导）
 - [ ] 能力提供方 / 可选组件包与云端 ASR
 - [ ] 代码签名、最终许可证确认与 macOS 实机验证/打包
 
@@ -219,9 +226,9 @@ pwsh -File tool\package_windows.ps1 -SkipBuild -NoInstaller
 
 输出：
 
-- 暂存目录：`build\package\Lumareel-0.22.0-windows-x64\`
-- 安装程序：`dist\Lumareel-0.22.0-windows-x64-setup.exe`
-- 便携压缩包：`dist\Lumareel-0.22.0-windows-x64-portable.zip`
+- 暂存目录：`build\package\Lumareel-0.23.0-windows-x64\`
+- 安装程序：`dist\Lumareel-0.23.0-windows-x64-setup.exe`
+- 便携压缩包：`dist\Lumareel-0.23.0-windows-x64-portable.zip`
 - 演示媒体（随发布另附的测试样片）：`dist\Lumareel-demo-media.zip`（15 秒彩条测试片段 + 字幕 + 双音轨样片）
 
 生成安装程序需要本机有 Inno Setup 6（`ISCC.exe` 在 PATH 中，或默认位于 `%LOCALAPPDATA%\Programs\Inno Setup 6` / `Program Files (x86)\Inno Setup 6`）；找不到时只跳过安装程序并给出警告，仍会生成便携 ZIP。安装程序默认按当前用户安装、卸载保留用户数据；安装向导提供简体中文与英文界面，按 Windows 显示语言自动选择（中文系统默认中文，其他系统回退英文，也可用 `/LANG=english` / `/LANG=chinese` 指定）。便携包默认不包含 ffmpeg / yt-dlp / whisper.cpp / 模型（见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）；压缩包内提供 `tool\fetch_tools.ps1` 与 `Install-Lumareel.ps1`。个人便携备份可用 `-IncludeTools` 把本机 `tools\` 一起打进包。
@@ -248,7 +255,7 @@ flutter test
 
 当前 40 项测试覆盖 SRT 解析、剧集文件名识别、SQLite 媒体/剧集/多列表/下载任务/字幕任务/片头片尾/书签、数据库重开、yt-dlp 格式/进度解析、剪贴板 URL 提取、字幕格式化、字幕延迟计算与格式化、睡眠定时剩余时间格式化、音轨显示名格式化、云端 Base URL/模型归一化与 Provider 就绪检查、媒体库多关键词搜索/状态筛选/时长筛选/5 种排序、滚轮音量换算、工具校验文件解析/SHA-256/大小格式化、真实 ffmpeg 字幕流水线，以及录制参数构建与真实 MP4 / GIF / 字幕烧录导出。
 
-Windows 实机已验证：`--tray-smoke`、`--mini-smoke`、`--sleep-smoke`、`--audio-smoke`、`--frame-smoke`、`--cloud-smoke`、`--tools-smoke`、`--record-clip` 与真实本地 Whisper 识别；真实鼠标/键盘事件覆盖右键菜单、A-B 循环（含回跳与清除）、长按 2×、滚轮音量、单击暂停/恢复、双击极简全屏、悬停帧预览；安装程序完成静默安装/卸载与中文向导截图检查。构建版本 0.22.0+22。
+Windows 实机已验证：`--tray-smoke`、`--mini-smoke`、`--sleep-smoke`、`--audio-smoke`、`--frame-smoke`、`--cloud-smoke`、`--tools-smoke`、`--record-clip` 与真实本地 Whisper 识别；真实鼠标/键盘事件覆盖右键菜单、A-B 循环（含回跳与清除）、长按 2×、滚轮音量、单击暂停/恢复、双击极简全屏、悬停帧预览；0.23.0 追加验证了标题栏拖动（45 步慢速拖动窗口位置与光标 1:1 同步）、单击标题栏不位移、双击最大化/还原、迷你小窗拖动与恢复按钮、静音恢复原音量（80% → 静音 → 80%）、手型光标与媒体库卡片悬停；安装程序完成静默安装/卸载与中英文向导截图检查。构建版本 0.23.0+23。
 
 ## 当前限制与未验证项
 
@@ -266,6 +273,8 @@ Windows 实机已验证：`--tray-smoke`、`--mini-smoke`、`--sleep-smoke`、`-
 - 无边框窗口的边缘缩放、桌面录屏与组件包市场尚未实现；拖动窗口的通知抑制依赖 window_manager 的移动事件与 1.4 秒兜底定时器。
 - macOS 兼容配置已补齐并做静态校验（Podfile、entitlements、Info.plist 文档类型、Finder 打开文件转发、ffmpeg PATH 回退、Whisper 非 .exe 查找，详见 [docs/MACOS.md](docs/MACOS.md)），但尚未在 Mac 实机上执行 `pod install`、构建、运行、签名与公证；Swift 文件打开通道、nativeapi 窗口/托盘行为与 Keychain CLI 均需实机验证。
 - 便携包与安装包未做代码签名，首次运行可能触发 SmartScreen；应用自身许可证待定，第三方组件与再分发注意点见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- 窗口拖动手感与刷新抑制已在当前 150% 缩放、双显示器环境验证；未逐一测试所有 DPI 组合下的跨屏拖动。拖动期间播放头/字幕时钟会暂停更新，松开后恢复，这是为了避免移动窗口时界面抖动。
+- 静音状态只在本次运行中生效（音量值会跨重启保留）；旧版本曾把 0 写入音量设置，本版会将已保存的 0 视为静音，点击恢复为 100% 或重新拖动音量。媒体库卡片的悬停放大/播放浮层/移除按钮已截图与光标验证，移除按钮尚未单独点击验收。
 
 ## 目录
 

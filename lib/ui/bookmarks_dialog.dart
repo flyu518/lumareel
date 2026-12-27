@@ -33,7 +33,7 @@ InputDecoration _fieldDecoration(String hint) => InputDecoration(
   ),
   focusedBorder: OutlineInputBorder(
     borderRadius: BorderRadius.circular(9),
-    borderSide: BorderSide(color: LColors.lime.withValues(alpha: 0.5)),
+    borderSide: BorderSide(color: LColors.accent.withValues(alpha: 0.5)),
   ),
 );
 
@@ -181,7 +181,7 @@ Future<void> showBookmarksDialog(
                         const Icon(
                           Icons.bookmarks_outlined,
                           size: 19,
-                          color: LColors.lime,
+                          color: LColors.accent,
                         ),
                         const SizedBox(width: 8),
                         const Text(
@@ -365,10 +365,10 @@ class _BookmarkRow extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 7),
       padding: const EdgeInsets.fromLTRB(8, 7, 4, 7),
       decoration: BoxDecoration(
-        color: active ? const Color(0x14D4FF6A) : LColors.panelSoft,
+        color: active ? const Color(0x246FBAFF) : LColors.panelSoft,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: active ? LColors.lime.withValues(alpha: 0.22) : LColors.line,
+          color: active ? LColors.accent.withValues(alpha: 0.22) : LColors.line,
         ),
       ),
       child: Row(
@@ -378,6 +378,7 @@ class _BookmarkRow extends StatelessWidget {
             borderRadius: BorderRadius.circular(7),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
+              mouseCursor: SystemMouseCursors.click,
               onTap: onJump,
               child: Container(
                 height: 28,
@@ -414,7 +415,7 @@ class _BookmarkRow extends StatelessWidget {
             onTap: onJump,
             size: 28,
             iconSize: 17,
-            color: LColors.lime,
+            color: LColors.accent,
           ),
           MiniIconButton(
             icon: Icons.edit_outlined,

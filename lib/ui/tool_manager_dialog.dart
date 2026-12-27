@@ -188,10 +188,12 @@ class _ToolManagerDialogState extends State<_ToolManagerDialog> {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(11),
       decoration: BoxDecoration(
-        color: isActive ? const Color(0x14D4FF6A) : LColors.panelSoft,
+        color: isActive ? const Color(0x246FBAFF) : LColors.panelSoft,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isActive ? LColors.lime.withValues(alpha: 0.22) : LColors.line,
+          color: isActive
+              ? LColors.accent.withValues(alpha: 0.22)
+              : LColors.line,
         ),
       ),
       child: Column(
@@ -317,7 +319,7 @@ class _ToolManagerDialogState extends State<_ToolManagerDialog> {
                 height: 14,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
-                  color: LColors.lime,
+                  color: LColors.accent,
                 ),
               ),
               const SizedBox(width: 8),
@@ -345,7 +347,7 @@ class _ToolManagerDialogState extends State<_ToolManagerDialog> {
               value: c.toolJobProgress,
               minHeight: 5,
               backgroundColor: const Color(0x1FFFFFFF),
-              valueColor: const AlwaysStoppedAnimation<Color>(LColors.lime),
+              valueColor: const AlwaysStoppedAnimation<Color>(LColors.accent),
             ),
           ),
           const SizedBox(height: 6),
@@ -387,7 +389,7 @@ class _ToolManagerDialogState extends State<_ToolManagerDialog> {
                       const Icon(
                         Icons.build_circle_outlined,
                         size: 20,
-                        color: LColors.lime,
+                        color: LColors.accent,
                       ),
                       const SizedBox(width: 8),
                       const Text(
@@ -437,7 +439,7 @@ class _ToolManagerDialogState extends State<_ToolManagerDialog> {
                                 height: 20,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  color: LColors.lime,
+                                  color: LColors.accent,
                                 ),
                               ),
                             ),

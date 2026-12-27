@@ -8,6 +8,45 @@ import '../theme.dart';
 
 enum LButtonKind { primary, ghost, quiet }
 
+/// The compact Lumareel brand mark used in the title bar and mini player.
+/// Matches the light-blue app/tray icon: a soft blue tile with a white play
+/// mark, so the in-app logo and the notification-area icon feel consistent.
+class LumareelMark extends StatelessWidget {
+  const LumareelMark({super.key, this.size = 28, this.radius = 9});
+
+  final double size;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF7BC8FF), Color(0xFF3D90F1)],
+        ),
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: const Color(0x33FFFFFF)),
+        boxShadow: [
+          BoxShadow(
+            color: LColors.accent.withValues(alpha: 0.22),
+            blurRadius: size * 0.55,
+            offset: Offset(0, size * 0.14),
+          ),
+        ],
+      ),
+      child: Icon(
+        Icons.play_arrow_rounded,
+        size: size * 0.74,
+        color: Colors.white,
+      ),
+    );
+  }
+}
+
 class LButton extends StatelessWidget {
   const LButton({
     super.key,
@@ -33,8 +72,8 @@ class LButton extends StatelessWidget {
     final Border? border;
     switch (kind) {
       case LButtonKind.primary:
-        background = LColors.lime;
-        foreground = const Color(0xFF11170B);
+        background = LColors.accent;
+        foreground = LColors.onAccent;
         border = null;
       case LButtonKind.ghost:
         background = const Color(0x0DFFFFFF);
@@ -52,6 +91,9 @@ class LButton extends StatelessWidget {
       borderRadius: BorderRadius.circular(10),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        mouseCursor: onTap != null
+            ? SystemMouseCursors.click
+            : SystemMouseCursors.basic,
         onTap: onTap,
         hoverColor: kind == LButtonKind.primary
             ? const Color(0x22000000)
@@ -156,10 +198,11 @@ class LFilterChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? LColors.limeSoft : LColors.panelSoft,
+      color: selected ? LColors.accentSoft : LColors.panelSoft,
       borderRadius: BorderRadius.circular(9),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        mouseCursor: SystemMouseCursors.click,
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
@@ -167,7 +210,7 @@ class LFilterChip extends StatelessWidget {
             borderRadius: BorderRadius.circular(9),
             border: Border.all(
               color: selected
-                  ? LColors.lime.withValues(alpha: 0.24)
+                  ? LColors.accent.withValues(alpha: 0.24)
                   : LColors.line,
             ),
           ),
@@ -176,7 +219,7 @@ class LFilterChip extends StatelessWidget {
             style: TextStyle(
               fontSize: 12,
               fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-              color: selected ? LColors.lime : LColors.muted,
+              color: selected ? LColors.accent : LColors.muted,
             ),
           ),
         ),
@@ -237,6 +280,9 @@ class MiniIconButton extends StatelessWidget {
       shape: const CircleBorder(),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        mouseCursor: onTap != null
+            ? SystemMouseCursors.click
+            : SystemMouseCursors.basic,
         onTap: onTap,
         hoverColor: const Color(0x18FFFFFF),
         child: SizedBox(

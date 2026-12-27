@@ -7,7 +7,6 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:media_kit_video/media_kit_video.dart';
-import 'package:window_manager/legacy.dart' as wm;
 
 import '../app_controller.dart';
 import '../models/subtitle_cue.dart';
@@ -16,6 +15,7 @@ import 'bookmarks_dialog.dart';
 import 'dialogs.dart';
 import 'player_tools.dart';
 import 'widgets.dart';
+import 'window_drag_region.dart';
 
 class PlayerPage extends StatefulWidget {
   const PlayerPage({super.key, required this.controller, this.minimal = false});
@@ -107,7 +107,10 @@ class _Stage extends StatelessWidget {
                       minimal: minimal,
                     ),
                   ),
-                  child: _VideoHost(controller: c),
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: _VideoHost(controller: c),
+                  ),
                 ),
               ),
             )
@@ -157,7 +160,7 @@ class _Stage extends StatelessWidget {
                   if (media != null)
                     _GlassChip(
                       label: c.playing ? '播放中' : '已暂停',
-                      accent: c.playing ? LColors.lime : null,
+                      accent: c.playing ? LColors.accent : null,
                       dot: c.playing,
                     ),
                 ],
@@ -172,7 +175,7 @@ class _Stage extends StatelessWidget {
               child: Center(
                 child: _GlassChip(
                   label: '2.0× 快进中',
-                  accent: LColors.lime,
+                  accent: LColors.accent,
                   dot: true,
                 ),
               ),
@@ -232,7 +235,7 @@ class _Stage extends StatelessWidget {
               child: Center(
                 child: _MessageBanner(
                   icon: Icons.auto_awesome_rounded,
-                  color: LColors.lime,
+                  color: LColors.accent,
                   message: c.notice!,
                   compact: true,
                 ),
@@ -248,7 +251,7 @@ class _Stage extends StatelessWidget {
                     height: 26,
                     child: CircularProgressIndicator(
                       strokeWidth: 2.2,
-                      color: LColors.lime,
+                      color: LColors.accent,
                     ),
                   ),
                 ),
@@ -313,7 +316,7 @@ class _EmptyStage extends StatelessWidget {
               Text(
                 'LUMAREEL 原创',
                 style: TextStyle(
-                  color: LColors.lime.withValues(alpha: 0.9),
+                  color: LColors.accent.withValues(alpha: 0.9),
                   fontSize: 11.5,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 2.2,
@@ -536,7 +539,7 @@ class _GlassChip extends StatelessWidget {
               width: 5,
               height: 5,
               decoration: BoxDecoration(
-                color: accent ?? LColors.lime,
+                color: accent ?? LColors.accent,
                 shape: BoxShape.circle,
               ),
             ),
@@ -723,10 +726,10 @@ class _PlayerControlsState extends State<_PlayerControls> {
               ),
               const SizedBox(width: 8),
               MiniIconButton(
-                icon: c.volume <= 0.001
+                icon: c.volumeMuted || c.volume <= 0.001
                     ? Icons.volume_off_rounded
                     : Icons.volume_up_rounded,
-                tooltip: '静音 / 恢复音量',
+                tooltip: c.volumeMuted ? '恢复音量' : '静音',
                 size: 32,
                 iconSize: 18,
                 color: const Color(0xCCFFFFFF),
@@ -835,10 +838,11 @@ class _PlayButton extends StatelessWidget {
     return Tooltip(
       message: controller.playing ? '暂停 · Space' : '播放 · Space',
       child: Material(
-        color: LColors.lime,
+        color: LColors.accent,
         shape: const CircleBorder(),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
+          mouseCursor: SystemMouseCursors.click,
           onTap: controller.togglePlay,
           hoverColor: const Color(0x22000000),
           child: SizedBox(
@@ -849,7 +853,7 @@ class _PlayButton extends StatelessWidget {
                   ? Icons.pause_rounded
                   : Icons.play_arrow_rounded,
               size: 25,
-              color: const Color(0xFF11170B),
+              color: LColors.onAccent,
             ),
           ),
         ),
@@ -899,12 +903,17 @@ class _TextControl extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = active ? LColors.lime : const Color(0xCCFFFFFF);
+    final color = active ? LColors.accent : const Color(0xCCFFFFFF);
     final content = Material(
-      color: active ? LColors.lime.withValues(alpha: 0.10) : Colors.transparent,
+      color: active
+          ? LColors.accent.withValues(alpha: 0.10)
+          : Colors.transparent,
       borderRadius: BorderRadius.circular(8),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        mouseCursor: onTap != null
+            ? SystemMouseCursors.click
+            : SystemMouseCursors.basic,
         onTap: onTap,
         hoverColor: const Color(0x1AFFFFFF),
         child: Padding(
@@ -994,7 +1003,7 @@ class _SubtitleCardState extends State<_SubtitleCard> {
               const Icon(
                 Icons.closed_caption_rounded,
                 size: 16,
-                color: LColors.lime,
+                color: LColors.accent,
               ),
               const SizedBox(width: 7),
               const Text(
@@ -1094,11 +1103,12 @@ class _CueRow extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 2),
       child: Material(
         color: active
-            ? LColors.lime.withValues(alpha: 0.09)
+            ? LColors.accent.withValues(alpha: 0.09)
             : Colors.transparent,
         borderRadius: BorderRadius.circular(9),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
+          mouseCursor: SystemMouseCursors.click,
           onTap: onTap,
           hoverColor: const Color(0x0FFFFFFF),
           child: Padding(
@@ -1111,7 +1121,7 @@ class _CueRow extends StatelessWidget {
                     formatClock(Duration(milliseconds: cue.startMs)),
                     style: TextStyle(
                       fontSize: 11,
-                      color: active ? LColors.lime : LColors.muted2,
+                      color: active ? LColors.accent : LColors.muted2,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
@@ -1134,7 +1144,7 @@ class _CueRow extends StatelessWidget {
                     height: 5,
                     margin: const EdgeInsets.only(left: 6),
                     decoration: const BoxDecoration(
-                      color: LColors.lime,
+                      color: LColors.accent,
                       shape: BoxShape.circle,
                     ),
                   ),
@@ -1482,14 +1492,14 @@ class _LoopStepBar extends StatelessWidget {
     final b = c.loopBms;
     return Row(
       children: [
-        const Icon(Icons.repeat_rounded, size: 14, color: LColors.lime),
+        const Icon(Icons.repeat_rounded, size: 14, color: LColors.accent),
         const SizedBox(width: 5),
         const Text(
           'A-B 循环',
           style: TextStyle(
             fontSize: 11.5,
             fontWeight: FontWeight.w600,
-            color: LColors.lime,
+            color: LColors.accent,
           ),
         ),
         const SizedBox(width: 8),
@@ -1545,10 +1555,11 @@ class _LoopChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: active ? const Color(0x1FD4FF6A) : const Color(0x14FFFFFF),
+      color: active ? const Color(0x246FBAFF) : const Color(0x14FFFFFF),
       borderRadius: BorderRadius.circular(6),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        mouseCursor: SystemMouseCursors.click,
         onTap: onTap,
         child: Container(
           height: 24,
@@ -1558,7 +1569,7 @@ class _LoopChip extends StatelessWidget {
             borderRadius: BorderRadius.circular(6),
             border: Border.all(
               color: active
-                  ? LColors.lime.withValues(alpha: 0.25)
+                  ? LColors.accent.withValues(alpha: 0.25)
                   : LColors.line,
             ),
           ),
@@ -1567,7 +1578,7 @@ class _LoopChip extends StatelessWidget {
             style: TextStyle(
               fontSize: 10.5,
               fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-              color: active ? LColors.lime : LColors.muted,
+              color: active ? LColors.accent : LColors.muted,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
@@ -1600,18 +1611,21 @@ class MiniPlayerPage extends StatelessWidget {
             onLongPressStart: (_) => unawaited(c.startSpeedHold()),
             onLongPressEnd: (_) => unawaited(c.endSpeedHold()),
             onLongPressCancel: () => unawaited(c.endSpeedHold()),
-            child: media != null
-                ? _VideoHost(controller: c)
-                : const ColoredBox(
-                    color: Color(0xFF0D0E11),
-                    child: Center(
-                      child: Icon(
-                        Icons.movie_outlined,
-                        size: 42,
-                        color: LColors.muted2,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: media != null
+                  ? _VideoHost(controller: c)
+                  : const ColoredBox(
+                      color: Color(0xFF0D0E11),
+                      child: Center(
+                        child: Icon(
+                          Icons.movie_outlined,
+                          size: 42,
+                          color: LColors.muted2,
+                        ),
                       ),
                     ),
-                  ),
+            ),
           ),
           if (media != null && c.holdingSpeed)
             const Positioned(
@@ -1621,7 +1635,7 @@ class MiniPlayerPage extends StatelessWidget {
               child: Center(
                 child: _GlassChip(
                   label: '2.0× 快进中',
-                  accent: LColors.lime,
+                  accent: LColors.accent,
                   dot: true,
                 ),
               ),
@@ -1646,60 +1660,53 @@ class MiniPlayerPage extends StatelessWidget {
             top: 0,
             left: 0,
             right: 0,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onPanStart: (_) {
-                c.beginWindowDrag();
-                unawaited(wm.windowManager.startDragging());
-              },
-              onPanEnd: (_) => c.endWindowDrag(),
-              onDoubleTap: () => c.setMiniMode(false),
-              child: Container(
-                height: 34,
-                padding: const EdgeInsets.only(left: 10, right: 3),
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Color(0xCC000000), Color(0x00000000)],
-                  ),
+            child: Container(
+              height: 34,
+              padding: const EdgeInsets.only(left: 10, right: 3),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0xCC000000), Color(0x00000000)],
                 ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 18,
-                      height: 18,
-                      decoration: BoxDecoration(
-                        color: LColors.lime,
-                        borderRadius: BorderRadius.circular(5),
-                      ),
-                      child: const Icon(
-                        Icons.play_arrow_rounded,
-                        size: 14,
-                        color: Color(0xFF0E1013),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    const Expanded(
-                      child: Text(
-                        'Lumareel · 迷你小窗',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xD9FFFFFF),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: WindowDragRegion(
+                      controller: c,
+                      onDoubleTap: () => c.setMiniMode(false),
+                      child: Container(
+                        height: 34,
+                        alignment: Alignment.centerLeft,
+                        child: const Row(
+                          children: [
+                            LumareelMark(size: 18, radius: 5),
+                            SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'Lumareel · 迷你小窗',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xD9FFFFFF),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
-                    MiniIconButton(
-                      icon: Icons.open_in_full_rounded,
-                      tooltip: '恢复主窗口 · Esc',
-                      onTap: () => c.setMiniMode(false),
-                      size: 26,
-                      iconSize: 14,
-                      color: const Color(0xD9FFFFFF),
-                    ),
-                  ],
-                ),
+                  ),
+                  MiniIconButton(
+                    icon: Icons.open_in_full_rounded,
+                    tooltip: '恢复主窗口 · Esc',
+                    onTap: () => c.setMiniMode(false),
+                    size: 26,
+                    iconSize: 14,
+                    color: const Color(0xD9FFFFFF),
+                  ),
+                ],
               ),
             ),
           ),
@@ -1728,10 +1735,11 @@ class MiniPlayerPage extends StatelessWidget {
                   ),
                   const SizedBox(width: 2),
                   Material(
-                    color: LColors.lime,
+                    color: LColors.accent,
                     shape: const CircleBorder(),
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
+                      mouseCursor: SystemMouseCursors.click,
                       onTap: c.togglePlay,
                       child: SizedBox(
                         width: 36,
@@ -1741,7 +1749,7 @@ class MiniPlayerPage extends StatelessWidget {
                               ? Icons.pause_rounded
                               : Icons.play_arrow_rounded,
                           size: 21,
-                          color: const Color(0xFF0E1013),
+                          color: LColors.onAccent,
                         ),
                       ),
                     ),
@@ -1779,7 +1787,7 @@ class MiniPlayerPage extends StatelessWidget {
                     size: 28,
                     iconSize: 16,
                     color: c.subtitlesEnabled
-                        ? LColors.lime
+                        ? LColors.accent
                         : const Color(0x99FFFFFF),
                   ),
                 ],
@@ -1969,10 +1977,10 @@ class _TimelineScrubberState extends State<_TimelineScrubber> {
                     height: 4,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: LColors.lime,
+                        color: LColors.accent,
                         borderRadius: BorderRadius.circular(99),
                         boxShadow: const [
-                          BoxShadow(color: Color(0x66D4FF6A), blurRadius: 10),
+                          BoxShadow(color: Color(0x666FBAFF), blurRadius: 10),
                         ],
                       ),
                     ),
@@ -1989,7 +1997,7 @@ class _TimelineScrubberState extends State<_TimelineScrubber> {
                       height: 6,
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          color: const Color(0x40D4FF6A),
+                          color: const Color(0x406FBAFF),
                           borderRadius: BorderRadius.circular(2),
                         ),
                       ),
@@ -2002,7 +2010,7 @@ class _TimelineScrubberState extends State<_TimelineScrubber> {
                       top: 2,
                       width: 3,
                       height: 18,
-                      child: const ColoredBox(color: LColors.lime),
+                      child: const ColoredBox(color: LColors.accent),
                     ),
                   if (total > 0 && c.loopBms != null)
                     Positioned(
@@ -2021,11 +2029,11 @@ class _TimelineScrubberState extends State<_TimelineScrubber> {
                     height: 12,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: LColors.lime,
+                        color: LColors.accent,
                         shape: BoxShape.circle,
                         border: Border.all(color: const Color(0x33000000)),
                         boxShadow: const [
-                          BoxShadow(color: Color(0x44D4FF6A), blurRadius: 8),
+                          BoxShadow(color: Color(0x446FBAFF), blurRadius: 8),
                         ],
                       ),
                     ),

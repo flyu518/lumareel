@@ -17,8 +17,12 @@ abstract final class LColors {
   static const text = Color(0xFFF3F4F2);
   static const muted = Color(0xFFA9AFB6);
   static const muted2 = Color(0xFF7E858D);
-  static const lime = Color(0xFFD4FF6A);
-  static const limeSoft = Color(0x16D4FF6A);
+  // Soft Tencent-style light blue: used for primary actions, active states,
+  // links and progress instead of the previous high-saturation lime.
+  static const accent = Color(0xFF6FBAFF);
+  static const accentSoft = Color(0x246FBAFF);
+  static const accentStrong = Color(0xFF9AD4FF);
+  static const onAccent = Color(0xFF081522);
   static const mint = Color(0xFF9FBEB2);
   static const mintSoft = Color(0x149FBEB2);
   static const amber = Color(0xFFE6BF87);
@@ -45,8 +49,8 @@ ThemeData lumareelTheme() {
     fontFamilyFallback: kUiFontFallback,
     scaffoldBackgroundColor: LColors.bg,
     colorScheme: const ColorScheme.dark(
-      primary: LColors.lime,
-      onPrimary: Color(0xFF111316),
+      primary: LColors.accent,
+      onPrimary: LColors.onAccent,
       secondary: LColors.mint,
       onSecondary: Color(0xFF111316),
       surface: LColors.panel,
@@ -90,11 +94,11 @@ ThemeData lumareelTheme() {
     textTheme: textTheme,
     sliderTheme: base.sliderTheme.copyWith(
       trackHeight: 3.5,
-      activeTrackColor: LColors.lime,
+      activeTrackColor: LColors.accent,
       inactiveTrackColor: const Color(0x38FFFFFF),
       secondaryActiveTrackColor: const Color(0x24FFFFFF),
-      thumbColor: LColors.lime,
-      overlayColor: LColors.lime.withValues(alpha: 0.12),
+      thumbColor: LColors.accent,
+      overlayColor: LColors.accent.withValues(alpha: 0.12),
       thumbShape: const RoundSliderThumbShape(
         enabledThumbRadius: 6,
         elevation: 0,

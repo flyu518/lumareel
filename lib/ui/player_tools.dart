@@ -197,7 +197,7 @@ Future<void> showPlayerToolsDialog(
                           const Icon(
                             Icons.tune_rounded,
                             size: 18,
-                            color: LColors.lime,
+                            color: LColors.accent,
                           ),
                           const SizedBox(width: 7),
                           const Text(
@@ -1019,7 +1019,7 @@ class _TimeField extends StatelessWidget {
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(7),
                 borderSide: BorderSide(
-                  color: LColors.lime.withValues(alpha: 0.5),
+                  color: LColors.accent.withValues(alpha: 0.5),
                 ),
               ),
             ),
@@ -1052,10 +1052,11 @@ class _ToggleChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: value ? LColors.limeSoft : LColors.panelSoft,
+      color: value ? LColors.accentSoft : LColors.panelSoft,
       borderRadius: BorderRadius.circular(8),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        mouseCursor: SystemMouseCursors.click,
         onTap: () => onChanged(!value),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
@@ -1063,7 +1064,7 @@ class _ToggleChip extends StatelessWidget {
             borderRadius: BorderRadius.circular(8),
             border: Border.all(
               color: value
-                  ? LColors.lime.withValues(alpha: 0.22)
+                  ? LColors.accent.withValues(alpha: 0.22)
                   : LColors.line,
             ),
           ),
@@ -1075,14 +1076,14 @@ class _ToggleChip extends StatelessWidget {
                     ? Icons.check_circle_rounded
                     : Icons.radio_button_unchecked_rounded,
                 size: 13,
-                color: value ? LColors.lime : LColors.muted2,
+                color: value ? LColors.accent : LColors.muted2,
               ),
               const SizedBox(width: 5),
               Text(
                 label,
                 style: TextStyle(
                   fontSize: 12,
-                  color: value ? LColors.lime : LColors.muted,
+                  color: value ? LColors.accent : LColors.muted,
                 ),
               ),
             ],
@@ -1110,10 +1111,11 @@ class _FormatChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? LColors.limeSoft : LColors.panelSoft,
+      color: selected ? LColors.accentSoft : LColors.panelSoft,
       borderRadius: BorderRadius.circular(7),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        mouseCursor: SystemMouseCursors.click,
         onTap: onTap,
         child: Container(
           height: 26,
@@ -1123,7 +1125,7 @@ class _FormatChip extends StatelessWidget {
             borderRadius: BorderRadius.circular(7),
             border: Border.all(
               color: selected
-                  ? LColors.lime.withValues(alpha: 0.22)
+                  ? LColors.accent.withValues(alpha: 0.22)
                   : LColors.line,
             ),
           ),
@@ -1132,7 +1134,7 @@ class _FormatChip extends StatelessWidget {
             style: TextStyle(
               fontSize: 11.5,
               fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-              color: selected ? LColors.lime : LColors.muted,
+              color: selected ? LColors.accent : LColors.muted,
             ),
           ),
         ),
@@ -1159,6 +1161,7 @@ class _RecordActionButton extends StatelessWidget {
       borderRadius: BorderRadius.circular(10),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        mouseCursor: busy ? SystemMouseCursors.basic : SystemMouseCursors.click,
         onTap: busy ? null : onTap,
         child: Container(
           height: 34,
@@ -1246,10 +1249,10 @@ class _ToolSliderRow extends StatelessWidget {
           child: SliderTheme(
             data: SliderTheme.of(context).copyWith(
               trackHeight: 3,
-              activeTrackColor: LColors.lime,
+              activeTrackColor: LColors.accent,
               inactiveTrackColor: const Color(0x38FFFFFF),
-              thumbColor: LColors.lime,
-              overlayColor: LColors.lime.withValues(alpha: 0.12),
+              thumbColor: LColors.accent,
+              overlayColor: LColors.accent.withValues(alpha: 0.12),
               thumbShape: const RoundSliderThumbShape(
                 enabledThumbRadius: 6,
                 elevation: 0,
@@ -1310,6 +1313,7 @@ class _MiniBookmarkRow extends StatelessWidget {
       child: Row(
         children: [
           InkWell(
+            mouseCursor: SystemMouseCursors.click,
             onTap: onJump,
             borderRadius: BorderRadius.circular(6),
             child: Padding(
@@ -1343,7 +1347,7 @@ class _MiniBookmarkRow extends StatelessWidget {
             onTap: onJump,
             size: 26,
             iconSize: 16,
-            color: LColors.lime,
+            color: LColors.accent,
           ),
           MiniIconButton(
             icon: Icons.close_rounded,

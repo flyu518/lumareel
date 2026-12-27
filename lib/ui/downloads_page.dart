@@ -107,7 +107,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
             children: [
               Row(
                 children: [
-                  const Icon(Icons.link_rounded, size: 17, color: LColors.lime),
+                  const Icon(Icons.link_rounded, size: 17, color: LColors.accent),
                   const SizedBox(width: 7),
                   const Text('粘贴在线视频链接', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
                   const Spacer(),
@@ -144,7 +144,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
               if (_resolving)
                 const Padding(
                   padding: EdgeInsets.only(bottom: 6),
-                  child: LinearProgressIndicator(minHeight: 2.5, backgroundColor: Color(0x14FFFFFF), valueColor: AlwaysStoppedAnimation<Color>(LColors.lime)),
+                  child: LinearProgressIndicator(minHeight: 2.5, backgroundColor: Color(0x14FFFFFF), valueColor: AlwaysStoppedAnimation<Color>(LColors.accent)),
                 ),
               if (_error != null)
                 Container(
@@ -187,7 +187,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.download_rounded, size: 17, color: LColors.lime),
+                    const Icon(Icons.download_rounded, size: 17, color: LColors.accent),
                     const SizedBox(width: 7),
                     const Text('下载队列', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
                     const SizedBox(width: 8),
@@ -239,7 +239,7 @@ class _DownloadTaskCard extends StatelessWidget {
     final color = switch (task.status) {
       DownloadStatus.completed => LColors.mint,
       DownloadStatus.failed => LColors.danger,
-      DownloadStatus.downloading => LColors.lime,
+      DownloadStatus.downloading => LColors.accent,
       DownloadStatus.paused => LColors.amber,
       _ => LColors.muted,
     };
@@ -268,7 +268,7 @@ class _DownloadTaskCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: LColors.panelSoft,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: task.status == DownloadStatus.downloading ? LColors.lime.withValues(alpha: 0.2) : LColors.line),
+        border: Border.all(color: task.status == DownloadStatus.downloading ? LColors.accent.withValues(alpha: 0.2) : LColors.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -390,7 +390,7 @@ Future<_DownloadChoice?> _showDownloadFormatDialog(BuildContext context, Resolve
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('选择下载格式', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1.4, color: LColors.lime)),
+                              const Text('选择下载格式', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1.4, color: LColors.accent)),
                               const SizedBox(height: 5),
                               Text(info.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, letterSpacing: -0.2)),
                               const SizedBox(height: 4),
@@ -416,25 +416,26 @@ Future<_DownloadChoice?> _showDownloadFormatDialog(BuildContext context, Resolve
                             final option = info.formats[index];
                             final active = selected == index;
                             return Material(
-                              color: active ? LColors.lime.withValues(alpha: 0.07) : LColors.panelSoft,
+                              color: active ? LColors.accent.withValues(alpha: 0.07) : LColors.panelSoft,
                               borderRadius: BorderRadius.circular(9),
                               clipBehavior: Clip.antiAlias,
                               child: InkWell(
+                                mouseCursor: SystemMouseCursors.click,
                                 onTap: () => setState(() => selected = index),
                                 hoverColor: const Color(0x0FFFFFFF),
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                                   decoration: BoxDecoration(
                                     borderRadius: BorderRadius.circular(9),
-                                    border: Border.all(color: active ? LColors.lime.withValues(alpha: 0.25) : LColors.line),
+                                    border: Border.all(color: active ? LColors.accent.withValues(alpha: 0.25) : LColors.line),
                                   ),
                                   child: Row(
                                     children: [
-                                      Icon(active ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded, size: 17, color: active ? LColors.lime : LColors.muted2),
+                                      Icon(active ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded, size: 17, color: active ? LColors.accent : LColors.muted2),
                                       const SizedBox(width: 8),
                                       Expanded(child: Text(option.label, style: TextStyle(fontSize: 13, fontWeight: active ? FontWeight.w600 : FontWeight.w400, color: active ? LColors.text : const Color(0xFFD8DAD2)))),
                                       if (option.requiresFfmpeg) const LTag(label: '自动合并', color: LColors.mint),
-                                      if (index == 0) const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.auto_awesome_rounded, size: 14, color: LColors.lime)),
+                                      if (index == 0) const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.auto_awesome_rounded, size: 14, color: LColors.accent)),
                                     ],
                                   ),
                                 ),
@@ -502,7 +503,7 @@ Future<List<PlaylistEntry>?> showPlaylistDownloadDialog(BuildContext context, Re
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('检测到视频列表', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1.4, color: LColors.lime)),
+                              const Text('检测到视频列表', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1.4, color: LColors.accent)),
                               const SizedBox(height: 5),
                               Text(info.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, letterSpacing: -0.2)),
                               const SizedBox(height: 4),
@@ -545,10 +546,11 @@ Future<List<PlaylistEntry>?> showPlaylistDownloadDialog(BuildContext context, Re
                           final entry = info.entries[index];
                           final checked = selected.contains(index);
                           return Material(
-                            color: checked ? LColors.lime.withValues(alpha: 0.06) : LColors.panelSoft,
+                            color: checked ? LColors.accent.withValues(alpha: 0.06) : LColors.panelSoft,
                             borderRadius: BorderRadius.circular(8),
                             clipBehavior: Clip.antiAlias,
                             child: InkWell(
+                              mouseCursor: SystemMouseCursors.click,
                               onTap: () => setState(() {
                                 if (checked) {
                                   selected.remove(index);
@@ -562,8 +564,8 @@ Future<List<PlaylistEntry>?> showPlaylistDownloadDialog(BuildContext context, Re
                                   children: [
                                     Checkbox(
                                       value: checked,
-                                      activeColor: LColors.lime,
-                                      checkColor: const Color(0xFF11170B),
+                                      activeColor: LColors.accent,
+                                      checkColor: LColors.onAccent,
                                       side: const BorderSide(color: LColors.muted2),
                                       onChanged: (value) => setState(() {
                                         if (value == true) {

@@ -140,7 +140,7 @@ class _LibraryPageState extends State<LibraryPage> {
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(10),
                       borderSide: BorderSide(
-                        color: LColors.lime.withValues(alpha: 0.5),
+                        color: LColors.accent.withValues(alpha: 0.5),
                       ),
                     ),
                   ),
@@ -191,7 +191,7 @@ class _LibraryPageState extends State<LibraryPage> {
           child: filtered.isEmpty
               ? _LibraryNoResults(onClear: _clearFilters)
               : GridView.builder(
-                  padding: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.fromLTRB(4, 4, 4, 10),
                   gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                     maxCrossAxisExtent: 285,
                     mainAxisExtent: 232,
@@ -251,7 +251,7 @@ class _SortMenu extends StatelessWidget {
                       ? const Icon(
                           Icons.check_rounded,
                           size: 14,
-                          color: LColors.lime,
+                          color: LColors.accent,
                         )
                       : null,
                 ),
@@ -261,7 +261,7 @@ class _SortMenu extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 12.5,
                     color: key == controller.librarySort
-                        ? LColors.lime
+                        ? LColors.accent
                         : LColors.text,
                   ),
                 ),
@@ -269,30 +269,33 @@ class _SortMenu extends StatelessWidget {
             ),
           ),
       ],
-      child: Container(
-        height: 36,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: BoxDecoration(
-          color: LColors.panelSoft,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: LColors.line),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.sort_rounded, size: 16, color: LColors.muted),
-            const SizedBox(width: 5),
-            Text(
-              librarySortLabel(controller.librarySort),
-              style: const TextStyle(fontSize: 12, color: LColors.text),
-            ),
-            const SizedBox(width: 1),
-            const Icon(
-              Icons.keyboard_arrow_down_rounded,
-              size: 16,
-              color: LColors.muted,
-            ),
-          ],
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Container(
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: LColors.panelSoft,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: LColors.line),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.sort_rounded, size: 16, color: LColors.muted),
+              const SizedBox(width: 5),
+              Text(
+                librarySortLabel(controller.librarySort),
+                style: const TextStyle(fontSize: 12, color: LColors.text),
+              ),
+              const SizedBox(width: 1),
+              const Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 16,
+                color: LColors.muted,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -347,7 +350,7 @@ class _LibraryNoResults extends StatelessWidget {
   }
 }
 
-class _LibraryCard extends StatelessWidget {
+class _LibraryCard extends StatefulWidget {
   const _LibraryCard({
     required this.controller,
     required this.item,
@@ -359,182 +362,283 @@ class _LibraryCard extends StatelessWidget {
   final int variant;
 
   @override
+  State<_LibraryCard> createState() => _LibraryCardState();
+}
+
+class _LibraryCardState extends State<_LibraryCard> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
+    final controller = widget.controller;
+    final item = widget.item;
+    final variant = widget.variant;
     final isCurrent = controller.current?.path == item.path;
     final progress = item.progress;
-    return Material(
-      color: LColors.panel,
-      borderRadius: BorderRadius.circular(16),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => controller.openPath(item.path),
-        hoverColor: const Color(0x0AFFFFFF),
-        highlightColor: Colors.transparent,
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: isCurrent
-                  ? LColors.lime.withValues(alpha: 0.28)
-                  : LColors.line,
+    return Padding(
+      padding: const EdgeInsets.all(3),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: AnimatedScale(
+          scale: _hovered ? 1.022 : 1.0,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            decoration: BoxDecoration(
+              color: _hovered ? const Color(0xFF1B1E23) : LColors.panel,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: isCurrent
+                    ? LColors.accent.withValues(alpha: _hovered ? 0.72 : 0.42)
+                    : _hovered
+                    ? LColors.accent.withValues(alpha: 0.48)
+                    : LColors.line,
+              ),
+              boxShadow: _hovered
+                  ? [
+                      const BoxShadow(
+                        color: Color(0x99000000),
+                        blurRadius: 26,
+                        offset: Offset(0, 12),
+                      ),
+                      BoxShadow(
+                        color: LColors.accent.withValues(alpha: 0.16),
+                        blurRadius: 26,
+                      ),
+                    ]
+                  : null,
             ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                height: 126,
-                child: Stack(
-                  fit: StackFit.expand,
+            clipBehavior: Clip.antiAlias,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                mouseCursor: SystemMouseCursors.click,
+                onTap: () => controller.openPath(item.path),
+                hoverColor: Colors.transparent,
+                highlightColor: Colors.transparent,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    LumareelPoster(variant: variant),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.transparent,
-                            Colors.black.withValues(alpha: 0.42),
-                          ],
-                          stops: const [0.4, 1],
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      left: 11,
-                      top: 11,
-                      child: _PosterBadge(
-                        label: isCurrent ? '正在播放' : '本地',
-                        accent: isCurrent ? LColors.lime : null,
-                      ),
-                    ),
-                    Positioned(
-                      right: 8,
-                      top: 8,
-                      child: Tooltip(
-                        message: '从媒体库移除（不删除本地文件）',
-                        child: Material(
-                          color: const Color(0x8A0A0C10),
-                          shape: const CircleBorder(),
-                          clipBehavior: Clip.antiAlias,
-                          child: InkWell(
-                            onTap: () => controller.removeFromLibrary(item),
-                            child: const SizedBox(
-                              width: 28,
-                              height: 28,
-                              child: Icon(
-                                Icons.close_rounded,
-                                size: 15,
-                                color: Color(0xCCFFFFFF),
+                    SizedBox(
+                      height: 126,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          AnimatedScale(
+                            scale: _hovered ? 1.055 : 1.0,
+                            duration: const Duration(milliseconds: 220),
+                            curve: Curves.easeOutCubic,
+                            child: LumareelPoster(variant: variant),
+                          ),
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Colors.transparent,
+                                  Colors.black.withValues(alpha: 0.42),
+                                ],
+                                stops: const [0.4, 1],
                               ),
                             ),
                           ),
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      left: 11,
-                      right: 11,
-                      bottom: 9,
-                      child: Row(
-                        children: [
-                          if (item.subtitlePath != null)
-                            const _PosterBadge(
-                              label: '字幕已挂载',
-                              accent: LColors.mint,
-                              minWidth: 0,
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            color: _hovered
+                                ? LColors.accent.withValues(alpha: 0.10)
+                                : Colors.transparent,
+                          ),
+                          Center(
+                            child: AnimatedOpacity(
+                              opacity: _hovered ? 1 : 0,
+                              duration: const Duration(milliseconds: 150),
+                              child: AnimatedScale(
+                                scale: _hovered ? 1 : 0.82,
+                                duration: const Duration(milliseconds: 180),
+                                curve: Curves.easeOutCubic,
+                                child: Container(
+                                  width: 46,
+                                  height: 46,
+                                  decoration: BoxDecoration(
+                                    color: LColors.accent,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: const Color(0x55FFFFFF),
+                                    ),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Color(0x80000000),
+                                        blurRadius: 18,
+                                        offset: Offset(0, 6),
+                                      ),
+                                    ],
+                                  ),
+                                  child: Icon(
+                                    Icons.play_arrow_rounded,
+                                    size: 28,
+                                    color: LColors.onAccent,
+                                  ),
+                                ),
+                              ),
                             ),
-                          const Spacer(),
-                          Text(
-                            item.lastPositionMs > 1000
-                                ? '已看 ${(progress * 100).round()}%'
-                                : '未开始',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Color(0xE6FFFFFF),
-                              fontWeight: FontWeight.w500,
+                          ),
+                          Positioned(
+                            left: 11,
+                            top: 11,
+                            child: _PosterBadge(
+                              label: isCurrent ? '正在播放' : '本地',
+                              accent: isCurrent ? LColors.accent : null,
+                            ),
+                          ),
+                          Positioned(
+                            right: 8,
+                            top: 8,
+                            child: IgnorePointer(
+                              ignoring: !_hovered,
+                              child: AnimatedOpacity(
+                                opacity: _hovered ? 1 : 0,
+                                duration: const Duration(milliseconds: 150),
+                                child: Tooltip(
+                                  message: '从媒体库移除（不删除本地文件）',
+                                  child: Material(
+                                    color: const Color(0x8A0A0C10),
+                                    shape: const CircleBorder(),
+                                    clipBehavior: Clip.antiAlias,
+                                    child: InkWell(
+                                      mouseCursor: SystemMouseCursors.click,
+                                      onTap: () =>
+                                          controller.removeFromLibrary(item),
+                                      child: const SizedBox(
+                                        width: 28,
+                                        height: 28,
+                                        child: Icon(
+                                          Icons.close_rounded,
+                                          size: 15,
+                                          color: Color(0xCCFFFFFF),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            left: 11,
+                            right: 11,
+                            bottom: 9,
+                            child: Row(
+                              children: [
+                                if (item.subtitlePath != null)
+                                  const _PosterBadge(
+                                    label: '字幕已挂载',
+                                    accent: LColors.mint,
+                                    minWidth: 0,
+                                  ),
+                                const Spacer(),
+                                Text(
+                                  item.lastPositionMs > 1000
+                                      ? '已看 ${(progress * 100).round()}%'
+                                      : '未开始',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: Color(0xE6FFFFFF),
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],
+                      ),
+                    ),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(13, 10, 13, 11),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              item.fileName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: LColors.muted2,
+                              ),
+                            ),
+                            const Spacer(),
+                            Row(
+                              children: [
+                                Icon(
+                                  isCurrent
+                                      ? Icons.graphic_eq_rounded
+                                      : Icons.play_circle_outline_rounded,
+                                  size: 14,
+                                  color: isCurrent
+                                      ? LColors.accent
+                                      : (_hovered
+                                            ? LColors.accentStrong
+                                            : LColors.muted),
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  item.durationMs > 0
+                                      ? _formatDuration(item.durationMs)
+                                      : '时长读取中',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: LColors.muted,
+                                  ),
+                                ),
+                                const Spacer(),
+                                if (item.lastPositionMs > 1000)
+                                  Text(
+                                    '续播 ${_formatDuration(item.lastPositionMs)}',
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: LColors.mint,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 7),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(99),
+                              child: LinearProgressIndicator(
+                                value: item.lastPositionMs > 1000
+                                    ? progress
+                                    : 0,
+                                minHeight: 3,
+                                backgroundColor: const Color(0x14FFFFFF),
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  isCurrent ? LColors.accent : LColors.mint,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(13, 10, 13, 11),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        item.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        item.fileName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          color: LColors.muted2,
-                        ),
-                      ),
-                      const Spacer(),
-                      Row(
-                        children: [
-                          Icon(
-                            isCurrent
-                                ? Icons.graphic_eq_rounded
-                                : Icons.play_circle_outline_rounded,
-                            size: 14,
-                            color: isCurrent ? LColors.lime : LColors.muted,
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            item.durationMs > 0
-                                ? _formatDuration(item.durationMs)
-                                : '时长读取中',
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              color: LColors.muted,
-                            ),
-                          ),
-                          const Spacer(),
-                          if (item.lastPositionMs > 1000)
-                            Text(
-                              '续播 ${_formatDuration(item.lastPositionMs)}',
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                color: LColors.mint,
-                              ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 7),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(99),
-                        child: LinearProgressIndicator(
-                          value: item.lastPositionMs > 1000 ? progress : 0,
-                          minHeight: 3,
-                          backgroundColor: const Color(0x14FFFFFF),
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            isCurrent ? LColors.lime : LColors.mint,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -610,13 +714,13 @@ class _LibraryEmpty extends StatelessWidget {
             width: 64,
             height: 64,
             decoration: BoxDecoration(
-              color: LColors.limeSoft,
+              color: LColors.accentSoft,
               shape: BoxShape.circle,
-              border: Border.all(color: LColors.lime.withValues(alpha: 0.18)),
+              border: Border.all(color: LColors.accent.withValues(alpha: 0.18)),
             ),
             child: const Icon(
               Icons.video_library_outlined,
-              color: LColors.lime,
+              color: LColors.accent,
               size: 28,
             ),
           ),

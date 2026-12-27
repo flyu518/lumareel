@@ -19,7 +19,7 @@ InputDecoration lInputDecoration(String hint, {String? label}) {
     contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
     border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: LColors.line)),
     enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: LColors.line)),
-    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: LColors.lime.withValues(alpha: 0.5))),
+    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: LColors.accent.withValues(alpha: 0.5))),
   );
 }
 
@@ -225,10 +225,11 @@ Future<void> showAddToListDialog(BuildContext context, LumareelController contro
                         final list = controller.videoLists[index];
                         final checked = selected.contains(list.id);
                         return Material(
-                          color: checked ? LColors.lime.withValues(alpha: 0.07) : LColors.panelSoft,
+                          color: checked ? LColors.accent.withValues(alpha: 0.07) : LColors.panelSoft,
                           borderRadius: BorderRadius.circular(9),
                           clipBehavior: Clip.antiAlias,
                           child: InkWell(
+                            mouseCursor: SystemMouseCursors.click,
                             onTap: () => setState(() {
                               if (checked) {
                                 selected.remove(list.id);
@@ -242,8 +243,8 @@ Future<void> showAddToListDialog(BuildContext context, LumareelController contro
                                 children: [
                                   Checkbox(
                                     value: checked,
-                                    activeColor: LColors.lime,
-                                    checkColor: const Color(0xFF11170B),
+                                    activeColor: LColors.accent,
+                                    checkColor: LColors.onAccent,
                                     side: const BorderSide(color: LColors.muted2),
                                     onChanged: (value) => setState(() {
                                       if (value == true) {
@@ -263,7 +264,7 @@ Future<void> showAddToListDialog(BuildContext context, LumareelController contro
                                       ],
                                     ),
                                   ),
-                                  if (checked) const Icon(Icons.check_rounded, size: 16, color: LColors.lime),
+                                  if (checked) const Icon(Icons.check_rounded, size: 16, color: LColors.accent),
                                 ],
                               ),
                             ),
@@ -346,7 +347,7 @@ Future<void> showSeriesDrawer(BuildContext context, LumareelController controlle
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text('剧集列表', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1.4, color: LColors.lime)),
+                                const Text('剧集列表', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1.4, color: LColors.accent)),
                                 const SizedBox(height: 5),
                                 Text(series.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: -0.3)),
                                 const SizedBox(height: 4),
@@ -382,8 +383,8 @@ Future<void> showSeriesDrawer(BuildContext context, LumareelController controlle
                             ),
                             Switch.adaptive(
                               value: controller.autoNext,
-                              activeTrackColor: LColors.lime,
-                              activeThumbColor: const Color(0xFF11170B),
+                              activeTrackColor: LColors.accent,
+                              activeThumbColor: LColors.onAccent,
                               onChanged: controller.setAutoNext,
                             ),
                           ],
@@ -400,10 +401,11 @@ Future<void> showSeriesDrawer(BuildContext context, LumareelController controlle
                             final isCurrent = episode.path == controller.current?.path;
                             final watched = episode.lastPositionMs > 1000 && !isCurrent;
                             return Material(
-                              color: isCurrent ? LColors.lime.withValues(alpha: 0.08) : Colors.transparent,
+                              color: isCurrent ? LColors.accent.withValues(alpha: 0.08) : Colors.transparent,
                               borderRadius: BorderRadius.circular(10),
                               clipBehavior: Clip.antiAlias,
                               child: InkWell(
+                                mouseCursor: SystemMouseCursors.click,
                                 onTap: () async {
                                   await controller.playSeriesEpisode(episode);
                                   if (dialogContext.mounted) Navigator.of(dialogContext).pop();
@@ -413,7 +415,7 @@ Future<void> showSeriesDrawer(BuildContext context, LumareelController controlle
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                                   decoration: BoxDecoration(
                                     borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(color: isCurrent ? LColors.lime.withValues(alpha: 0.18) : Colors.transparent),
+                                    border: Border.all(color: isCurrent ? LColors.accent.withValues(alpha: 0.18) : Colors.transparent),
                                   ),
                                   child: Row(
                                     children: [
@@ -424,7 +426,7 @@ Future<void> showSeriesDrawer(BuildContext context, LumareelController controlle
                                           style: TextStyle(
                                             fontSize: 12,
                                             fontWeight: FontWeight.w600,
-                                            color: isCurrent ? LColors.lime : LColors.muted2,
+                                            color: isCurrent ? LColors.accent : LColors.muted2,
                                             fontFeatures: const [FontFeature.tabularFigures()],
                                           ),
                                         ),
@@ -443,7 +445,7 @@ Future<void> showSeriesDrawer(BuildContext context, LumareelController controlle
                                         ),
                                       ),
                                       if (isCurrent)
-                                        const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.graphic_eq_rounded, size: 16, color: LColors.lime))
+                                        const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.graphic_eq_rounded, size: 16, color: LColors.accent))
                                       else if (watched)
                                         const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.check_circle_outline_rounded, size: 16, color: LColors.mint)),
                                     ],
@@ -531,9 +533,9 @@ Future<void> showVideoListDetailDialog(BuildContext context, LumareelController 
                         return Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                           decoration: BoxDecoration(
-                            color: isCurrent ? LColors.lime.withValues(alpha: 0.06) : LColors.panelSoft,
+                            color: isCurrent ? LColors.accent.withValues(alpha: 0.06) : LColors.panelSoft,
                             borderRadius: BorderRadius.circular(9),
-                            border: Border.all(color: isCurrent ? LColors.lime.withValues(alpha: 0.16) : LColors.line),
+                            border: Border.all(color: isCurrent ? LColors.accent.withValues(alpha: 0.16) : LColors.line),
                           ),
                           child: Row(
                             children: [

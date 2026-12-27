@@ -144,8 +144,8 @@ class _SettingsPageState extends State<SettingsPage> {
                             subtitle: '显示已加载的字幕；关闭后保留字幕文件',
                             trailing: Switch.adaptive(
                               value: c.subtitlesEnabled,
-                              activeTrackColor: LColors.lime,
-                              activeThumbColor: const Color(0xFF11170B),
+                              activeTrackColor: LColors.accent,
+                              activeThumbColor: LColors.onAccent,
                               onChanged: c.hasMedia
                                   ? (_) => c.toggleSubtitles()
                                   : null,
@@ -157,8 +157,8 @@ class _SettingsPageState extends State<SettingsPage> {
                             subtitle: '打开视频时查找同名 .srt / .zh.srt / .dual.srt',
                             trailing: Switch.adaptive(
                               value: c.autoLoadSubtitles,
-                              activeTrackColor: LColors.lime,
-                              activeThumbColor: const Color(0xFF11170B),
+                              activeTrackColor: LColors.accent,
+                              activeThumbColor: LColors.onAccent,
                               onChanged: (value) =>
                                   c.setAutoLoadSubtitles(value),
                             ),
@@ -169,8 +169,8 @@ class _SettingsPageState extends State<SettingsPage> {
                             subtitle: '打开媒体时从上次进度继续；关闭则从头播放',
                             trailing: Switch.adaptive(
                               value: c.resumePlayback,
-                              activeTrackColor: LColors.lime,
-                              activeThumbColor: const Color(0xFF11170B),
+                              activeTrackColor: LColors.accent,
+                              activeThumbColor: LColors.onAccent,
                               onChanged: (value) => c.setResumePlayback(value),
                             ),
                           ),
@@ -180,8 +180,8 @@ class _SettingsPageState extends State<SettingsPage> {
                             subtitle: '剧集或视频列表播放结束后自动播放下一项',
                             trailing: Switch.adaptive(
                               value: c.autoNext,
-                              activeTrackColor: LColors.lime,
-                              activeThumbColor: const Color(0xFF11170B),
+                              activeTrackColor: LColors.accent,
+                              activeThumbColor: LColors.onAccent,
                               onChanged: (value) => c.setAutoNext(value),
                             ),
                           ),
@@ -191,8 +191,8 @@ class _SettingsPageState extends State<SettingsPage> {
                             subtitle: '复制视频链接后，在应用右下角弹出播放提示',
                             trailing: Switch.adaptive(
                               value: c.clipboardMonitoring,
-                              activeTrackColor: LColors.lime,
-                              activeThumbColor: const Color(0xFF11170B),
+                              activeTrackColor: LColors.accent,
+                              activeThumbColor: LColors.onAccent,
                               onChanged: (value) =>
                                   c.setClipboardMonitoring(value),
                             ),
@@ -211,7 +211,7 @@ class _SettingsPageState extends State<SettingsPage> {
                               const Icon(
                                 Icons.build_outlined,
                                 size: 18,
-                                color: LColors.lime,
+                                color: LColors.accent,
                               ),
                               const SizedBox(width: 8),
                               const Text(
@@ -350,7 +350,7 @@ class _SettingsPageState extends State<SettingsPage> {
                               const Icon(
                                 Icons.cloud_outlined,
                                 size: 18,
-                                color: LColors.lime,
+                                color: LColors.accent,
                               ),
                               const SizedBox(width: 8),
                               const Text(
@@ -474,7 +474,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                   height: 14,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
-                                    color: LColors.lime,
+                                    color: LColors.accent,
                                   ),
                                 ),
                             ],
@@ -507,7 +507,7 @@ class _SettingsPageState extends State<SettingsPage> {
                               const Icon(
                                 Icons.videocam_outlined,
                                 size: 18,
-                                color: LColors.lime,
+                                color: LColors.accent,
                               ),
                               const SizedBox(width: 8),
                               const Text(
@@ -530,8 +530,8 @@ class _SettingsPageState extends State<SettingsPage> {
                             subtitle: '把当前已加载的字幕烧录进 PNG 截图',
                             trailing: Switch.adaptive(
                               value: c.screenshotWithSubtitles,
-                              activeTrackColor: LColors.lime,
-                              activeThumbColor: const Color(0xFF11170B),
+                              activeTrackColor: LColors.accent,
+                              activeThumbColor: LColors.onAccent,
                               onChanged: (value) =>
                                   c.setScreenshotWithSubtitles(value),
                             ),
@@ -563,8 +563,8 @@ class _SettingsPageState extends State<SettingsPage> {
                             subtitle: '录制片段时把当前字幕烧录进视频',
                             trailing: Switch.adaptive(
                               value: c.recordSubtitles,
-                              activeTrackColor: LColors.lime,
-                              activeThumbColor: const Color(0xFF11170B),
+                              activeTrackColor: LColors.accent,
+                              activeThumbColor: LColors.onAccent,
                               onChanged: (value) => c.setRecordSubtitles(value),
                             ),
                           ),
@@ -602,7 +602,7 @@ class _SettingsPageState extends State<SettingsPage> {
                               const Icon(
                                 Icons.desktop_windows_outlined,
                                 size: 18,
-                                color: LColors.lime,
+                                color: LColors.accent,
                               ),
                               const SizedBox(width: 8),
                               const Text(
@@ -628,8 +628,8 @@ class _SettingsPageState extends State<SettingsPage> {
                             subtitle: '点击最小化时隐藏到系统托盘；单击托盘图标恢复窗口',
                             trailing: Switch.adaptive(
                               value: c.minimizeToTray,
-                              activeTrackColor: LColors.lime,
-                              activeThumbColor: const Color(0xFF11170B),
+                              activeTrackColor: LColors.accent,
+                              activeThumbColor: LColors.onAccent,
                               onChanged: (value) => c.setMinimizeToTray(value),
                             ),
                           ),
@@ -639,8 +639,8 @@ class _SettingsPageState extends State<SettingsPage> {
                             subtitle: '点关闭按钮不退出；从托盘菜单选择「退出 Lumareel」才结束进程',
                             trailing: Switch.adaptive(
                               value: c.closeToTray,
-                              activeTrackColor: LColors.lime,
-                              activeThumbColor: const Color(0xFF11170B),
+                              activeTrackColor: LColors.accent,
+                              activeThumbColor: LColors.onAccent,
                               onChanged: (value) => c.setCloseToTray(value),
                             ),
                           ),
@@ -682,7 +682,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const SizedBox(height: 10),
                           const _InfoLine(
                             label: '版本',
-                            value: '0.22.0 · 中文安装向导与发布收尾',
+                            value: '0.23.0 · 浅蓝主题与交互优化',
                           ),
                           const _InfoLine(
                             label: 'Flutter',
@@ -790,10 +790,11 @@ class _SettingPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? LColors.limeSoft : LColors.panelSoft,
+      color: selected ? LColors.accentSoft : LColors.panelSoft,
       borderRadius: BorderRadius.circular(7),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        mouseCursor: SystemMouseCursors.click,
         onTap: onTap,
         child: Container(
           height: 26,
@@ -803,7 +804,7 @@ class _SettingPill extends StatelessWidget {
             borderRadius: BorderRadius.circular(7),
             border: Border.all(
               color: selected
-                  ? LColors.lime.withValues(alpha: 0.22)
+                  ? LColors.accent.withValues(alpha: 0.22)
                   : LColors.line,
             ),
           ),
@@ -812,7 +813,7 @@ class _SettingPill extends StatelessWidget {
             style: TextStyle(
               fontSize: 11.5,
               fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-              color: selected ? LColors.lime : LColors.muted,
+              color: selected ? LColors.accent : LColors.muted,
             ),
           ),
         ),
@@ -941,7 +942,7 @@ InputDecoration _cloudFieldDecoration(String hint) => InputDecoration(
   ),
   focusedBorder: OutlineInputBorder(
     borderRadius: BorderRadius.circular(9),
-    borderSide: BorderSide(color: LColors.lime.withValues(alpha: 0.5)),
+    borderSide: BorderSide(color: LColors.accent.withValues(alpha: 0.5)),
   ),
 );
 

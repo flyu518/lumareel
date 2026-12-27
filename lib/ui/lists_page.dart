@@ -54,27 +54,28 @@ class _TabButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: active ? LColors.limeSoft : Colors.transparent,
+      color: active ? LColors.accentSoft : Colors.transparent,
       borderRadius: BorderRadius.circular(9),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        mouseCursor: SystemMouseCursors.click,
         onTap: onTap,
         hoverColor: const Color(0x0FFFFFFF),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(9),
-            border: Border.all(color: active ? LColors.lime.withValues(alpha: 0.16) : LColors.line),
+            border: Border.all(color: active ? LColors.accent.withValues(alpha: 0.16) : LColors.line),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(label, style: TextStyle(fontSize: 13, fontWeight: active ? FontWeight.w600 : FontWeight.w500, color: active ? LColors.lime : LColors.muted)),
+              Text(label, style: TextStyle(fontSize: 13, fontWeight: active ? FontWeight.w600 : FontWeight.w500, color: active ? LColors.accent : LColors.muted)),
               const SizedBox(width: 6),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                 decoration: BoxDecoration(color: const Color(0x14FFFFFF), borderRadius: BorderRadius.circular(99)),
-                child: Text('$count', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: active ? LColors.lime : LColors.muted)),
+                child: Text('$count', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: active ? LColors.accent : LColors.muted)),
               ),
             ],
           ),
@@ -104,8 +105,8 @@ class _VideoListsTab extends StatelessWidget {
             Container(
               width: 56,
               height: 56,
-              decoration: BoxDecoration(color: LColors.limeSoft, shape: BoxShape.circle, border: Border.all(color: LColors.lime.withValues(alpha: 0.18))),
-              child: const Icon(Icons.playlist_add_rounded, color: LColors.lime, size: 26),
+              decoration: BoxDecoration(color: LColors.accentSoft, shape: BoxShape.circle, border: Border.all(color: LColors.accent.withValues(alpha: 0.18))),
+              child: const Icon(Icons.playlist_add_rounded, color: LColors.accent, size: 26),
             ),
             const SizedBox(height: 13),
             const Text('还没有视频列表', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
@@ -149,13 +150,14 @@ class _VideoListCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        mouseCursor: SystemMouseCursors.click,
         onTap: () => showVideoListDetailDialog(context, controller, list.id),
         hoverColor: const Color(0x0AFFFFFF),
         highlightColor: Colors.transparent,
         child: Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: items.any((item) => item.path == controller.current?.path) ? LColors.lime.withValues(alpha: 0.24) : LColors.line),
+            border: Border.all(color: items.any((item) => item.path == controller.current?.path) ? LColors.accent.withValues(alpha: 0.24) : LColors.line),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -184,7 +186,7 @@ class _VideoListCard extends StatelessWidget {
                     Positioned(
                       left: 10,
                       top: 9,
-                      child: _Badge(label: '${list.count} 个视频', accent: LColors.lime),
+                      child: _Badge(label: '${list.count} 个视频', accent: LColors.accent),
                     ),
                     Positioned(
                       right: 9,
@@ -325,13 +327,14 @@ class _SeriesCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(15),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        mouseCursor: next == null ? SystemMouseCursors.basic : SystemMouseCursors.click,
         onTap: next == null ? null : () => controller.playSeriesEpisode(next),
         hoverColor: const Color(0x0AFFFFFF),
         child: Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(15),
-            border: Border.all(color: currentEpisode != null ? LColors.lime.withValues(alpha: 0.22) : LColors.line),
+            border: Border.all(color: currentEpisode != null ? LColors.accent.withValues(alpha: 0.22) : LColors.line),
           ),
           child: Row(
             children: [
@@ -349,7 +352,7 @@ class _SeriesCard extends StatelessWidget {
                       children: [
                         Flexible(child: Text(series.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600))),
                         const SizedBox(width: 8),
-                        if (currentEpisode != null) const LTag(label: '正在播放', color: LColors.lime, dot: true),
+                        if (currentEpisode != null) const LTag(label: '正在播放', color: LColors.accent, dot: true),
                       ],
                     ),
                     const SizedBox(height: 4),
@@ -366,7 +369,7 @@ class _SeriesCard extends StatelessWidget {
                         value: series.progress.clamp(0.0, 1.0),
                         minHeight: 3,
                         backgroundColor: const Color(0x14FFFFFF),
-                        valueColor: const AlwaysStoppedAnimation<Color>(LColors.lime),
+                        valueColor: const AlwaysStoppedAnimation<Color>(LColors.accent),
                       ),
                     ),
                   ],

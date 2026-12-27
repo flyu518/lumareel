@@ -62,8 +62,8 @@ Future<void> showQuickOpenDialog(BuildContext context, LumareelController contro
                         Container(
                           width: 34,
                           height: 34,
-                          decoration: BoxDecoration(color: LColors.limeSoft, borderRadius: BorderRadius.circular(10), border: Border.all(color: LColors.lime.withValues(alpha: 0.16))),
-                          child: const Icon(Icons.link_rounded, size: 18, color: LColors.lime),
+                          decoration: BoxDecoration(color: LColors.accentSoft, borderRadius: BorderRadius.circular(10), border: Border.all(color: LColors.accent.withValues(alpha: 0.16))),
+                          child: const Icon(Icons.link_rounded, size: 18, color: LColors.accent),
                         ),
                         const SizedBox(width: 10),
                         const Expanded(

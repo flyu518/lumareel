@@ -74,6 +74,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
   bool resumePlayback = true;
   bool screenshotWithSubtitles = false;
   double volume = 1.0;
+  bool volumeMuted = false;
+  double _volumeBeforeMute = 1.0;
   double speed = 1.0;
   double? _speedBeforeHold;
   double _scrollVolumeAccumulator = 0;
@@ -318,6 +320,11 @@ class LumareelController extends ChangeNotifier with TrayListener {
 
     final settings = _db.loadSettings();
     volume = ((settings['volume'] as num?)?.toDouble() ?? 1.0).clamp(0.0, 1.0);
+    // Legacy builds persisted 0 after pressing the mute button. Treat that as
+    // muted with a sensible restore level; future mute toggles never overwrite
+    // the user's actual volume setting.
+    volumeMuted = volume <= 0.001;
+    if (volume > 0.001) _volumeBeforeMute = volume;
     speed = ((settings['speed'] as num?)?.toDouble() ?? 1.0).clamp(0.25, 3.0);
     subtitlesEnabled = settings['subtitles'] as bool? ?? true;
     autoNext = settings['autoNext'] as bool? ?? true;
@@ -942,11 +949,34 @@ class LumareelController extends ChangeNotifier with TrayListener {
     }
   }
 
-  Future<void> toggleMute() async =>
-      volume > 0.001 ? setVolume(0) : setVolume(1);
+  /// Mutes playback without changing the volume value, and restores the
+  /// previous level on the next tap. The slider and persisted volume stay put.
+  Future<void> toggleMute() async {
+    if (volumeMuted) {
+      final target = _volumeBeforeMute > 0.001 ? _volumeBeforeMute : 1.0;
+      volumeMuted = false;
+      volume = target;
+      await player.setVolume(volume);
+      unawaited(_saveSettings());
+      _notify();
+      _setNotice('已恢复音量：${(volume * 100).round()}%');
+      return;
+    }
+    if (volume > 0.001) _volumeBeforeMute = volume;
+    volumeMuted = true;
+    await player.setVolume(0);
+    _notify();
+    _setNotice('已静音（再次点击恢复 ${(_volumeBeforeMute * 100).round()}%）');
+  }
 
   Future<void> setVolume(double value) async {
     volume = value.clamp(0.0, 1.0);
+    if (volume > 0.001) {
+      _volumeBeforeMute = volume;
+      volumeMuted = false;
+    } else {
+      volumeMuted = true;
+    }
     await player.setVolume(volume);
     unawaited(_saveSettings());
     _notify();
@@ -968,7 +998,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
       _scrollVolumeAccumulator -= notches * 40;
     }
     final next = volumeAfterNotch(volume, notches);
-    if ((next - volume).abs() < 0.001) return;
+    if ((next - volume).abs() < 0.001 && !volumeMuted) return;
     await setVolume(next);
     _setNotice('音量 ${(next * 100).round()}%');
   }
@@ -2711,13 +2741,14 @@ class LumareelController extends ChangeNotifier with TrayListener {
       final dir = Directory(p.join(support.path, 'icons'));
       if (!await dir.exists()) await dir.create(recursive: true);
       final iconFile = File(p.join(dir.path, 'tray_icon.png'));
-      if (!await iconFile.exists()) {
-        final data = await rootBundle.load('assets/icon/tray_icon.png');
-        await iconFile.writeAsBytes(
-          data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-          flush: true,
-        );
-      }
+      // Always refresh the cached copy from the bundled asset. Older builds
+      // only copied the icon when missing, which left an outdated/stale tray
+      // icon in AppData even after the asset was redesigned.
+      final data = await rootBundle.load('assets/icon/tray_icon.png');
+      await iconFile.writeAsBytes(
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+        flush: true,
+      );
       trayManager.addListener(this);
       await trayManager.setIcon(iconFile.path, iconSize: 18);
       await trayManager.setToolTip('Lumareel');
@@ -2831,15 +2862,18 @@ class LumareelController extends ChangeNotifier with TrayListener {
   void beginWindowDrag() {
     _windowDragging = true;
     _windowDragTimer?.cancel();
-    _windowDragTimer = Timer(const Duration(milliseconds: 1400), endWindowDrag);
+    // Short fallback for a simple click on the title bar (no movement, and the
+    // native move loop may swallow the pointer-up event).
+    _windowDragTimer = Timer(const Duration(milliseconds: 220), endWindowDrag);
   }
 
-  /// Called from window move events: keeps the suppression alive while the
-  /// window is still moving and ends it shortly after movement stops.
+  /// Called from window move events. Always re-arms the suppression, even if
+  /// a previous idle timer already elapsed while the button was still held, so
+  /// a slow drag with pauses never starts rebuilding mid-move.
   void noteWindowMove() {
-    if (!_windowDragging) return;
+    _windowDragging = true;
     _windowDragTimer?.cancel();
-    _windowDragTimer = Timer(const Duration(milliseconds: 350), endWindowDrag);
+    _windowDragTimer = Timer(const Duration(milliseconds: 260), endWindowDrag);
   }
 
   void endWindowDrag() {

@@ -20,6 +20,7 @@ import 'bookmarks_dialog.dart';
 import 'settings_page.dart';
 import 'studio_page.dart';
 import 'widgets.dart';
+import 'window_drag_region.dart';
 
 class LumareelApp extends StatelessWidget {
   const LumareelApp({super.key, required this.controller});
@@ -361,32 +362,13 @@ class _TitleBar extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onPanStart: (_) {
-                controller.beginWindowDrag();
-                unawaited(wm.windowManager.startDragging());
-              },
-              onPanEnd: (_) => controller.endWindowDrag(),
-              onDoubleTap: () {
-                unawaited(_toggleMaximize());
-              },
+            child: WindowDragRegion(
+              controller: controller,
+              onDoubleTap: () => unawaited(_toggleMaximize()),
               child: Row(
                 children: [
                   const SizedBox(width: 14),
-                  Container(
-                    width: 28,
-                    height: 28,
-                    decoration: BoxDecoration(
-                      color: LColors.lime,
-                      borderRadius: BorderRadius.circular(9),
-                    ),
-                    child: const Icon(
-                      Icons.play_arrow_rounded,
-                      size: 21,
-                      color: Color(0xFF0E1013),
-                    ),
-                  ),
+                  const LumareelMark(size: 28, radius: 9),
                   const SizedBox(width: 9),
                   const Text(
                     'Lumareel',
@@ -493,6 +475,7 @@ class _SleepIndicator extends StatelessWidget {
         borderRadius: BorderRadius.circular(9),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
+          mouseCursor: SystemMouseCursors.click,
           onTap: controller.cancelSleepTimer,
           child: Container(
             height: 28,
@@ -594,6 +577,7 @@ class _RecordingIndicator extends StatelessWidget {
                   borderRadius: BorderRadius.circular(6),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
+                    mouseCursor: SystemMouseCursors.click,
                     onTap: () => controller.stopRecording(),
                     child: Container(
                       height: 20,
@@ -633,6 +617,7 @@ class _QuickOpenButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(8),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
+          mouseCursor: SystemMouseCursors.click,
           onTap: onTap,
           hoverColor: const Color(0x14FFFFFF),
           child: Container(
@@ -645,7 +630,7 @@ class _QuickOpenButton extends StatelessWidget {
             child: const Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.link_rounded, size: 14, color: LColors.lime),
+                Icon(Icons.link_rounded, size: 14, color: LColors.accent),
                 SizedBox(width: 5),
                 Text(
                   '快速打开',
@@ -679,7 +664,7 @@ class _ClipboardSuggestionCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: const Color(0xF516181B),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: LColors.lime.withValues(alpha: 0.24)),
+        border: Border.all(color: LColors.accent.withValues(alpha: 0.24)),
         boxShadow: const [
           BoxShadow(
             color: Color(0xB3000000),
@@ -698,16 +683,16 @@ class _ClipboardSuggestionCard extends StatelessWidget {
                 width: 30,
                 height: 30,
                 decoration: BoxDecoration(
-                  color: LColors.limeSoft,
+                  color: LColors.accentSoft,
                   borderRadius: BorderRadius.circular(9),
                   border: Border.all(
-                    color: LColors.lime.withValues(alpha: 0.16),
+                    color: LColors.accent.withValues(alpha: 0.16),
                   ),
                 ),
                 child: const Icon(
                   Icons.link_rounded,
                   size: 16,
-                  color: LColors.lime,
+                  color: LColors.accent,
                 ),
               ),
               const SizedBox(width: 9),
@@ -721,7 +706,7 @@ class _ClipboardSuggestionCard extends StatelessWidget {
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 1.1,
-                        color: LColors.lime,
+                        color: LColors.accent,
                       ),
                     ),
                     SizedBox(height: 2),
@@ -817,11 +802,11 @@ class _PulseDot extends StatelessWidget {
       width: 6,
       height: 6,
       decoration: BoxDecoration(
-        color: LColors.lime,
+        color: LColors.accent,
         shape: BoxShape.circle,
         boxShadow: [
           BoxShadow(
-            color: LColors.lime.withValues(alpha: 0.65),
+            color: LColors.accent.withValues(alpha: 0.65),
             blurRadius: 7,
             spreadRadius: 1,
           ),
@@ -857,6 +842,7 @@ class _WindowButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(7),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
+            mouseCursor: SystemMouseCursors.click,
             onTap: onTap,
             hoverColor: isClose
                 ? const Color(0xB3C73A32)
@@ -983,6 +969,7 @@ class _NavItem extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
+          mouseCursor: SystemMouseCursors.click,
           onTap: onTap,
           hoverColor: const Color(0x0DFFFFFF),
           child: Container(
@@ -1000,7 +987,7 @@ class _NavItem extends StatelessWidget {
                   width: 3,
                   height: 18,
                   decoration: BoxDecoration(
-                    color: active ? LColors.lime : Colors.transparent,
+                    color: active ? LColors.accent : Colors.transparent,
                     borderRadius: BorderRadius.circular(99),
                   ),
                 ),
@@ -1063,6 +1050,7 @@ class _NowPlayingCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(13),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        mouseCursor: SystemMouseCursors.click,
         onTap: media == null
             ? c.openFilePicker
             : () => c.setSection(AppSection.player),
@@ -1218,7 +1206,7 @@ class _StorageSummary extends StatelessWidget {
               value: count == 0 ? 0.015 : (count / 20).clamp(0.05, 1.0),
               minHeight: 4,
               backgroundColor: const Color(0x19FFFFFF),
-              valueColor: const AlwaysStoppedAnimation<Color>(LColors.lime),
+              valueColor: const AlwaysStoppedAnimation<Color>(LColors.accent),
             ),
           ),
         ],
@@ -1377,7 +1365,7 @@ class _PageHeader extends StatelessWidget {
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 1.7,
-                    color: LColors.lime,
+                    color: LColors.accent,
                   ),
                 ),
                 const SizedBox(height: 4),
