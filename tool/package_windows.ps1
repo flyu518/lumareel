@@ -56,6 +56,10 @@ Copy-Item -Path (Join-Path $release '*') -Destination $stage -Recurse -Force
 Copy-Item -LiteralPath (Join-Path $root 'THIRD_PARTY_NOTICES.md') -Destination (Join-Path $stage 'THIRD_PARTY_NOTICES.md') -Force
 Copy-Item -LiteralPath (Join-Path $root 'assets\fonts\OFL.txt') -Destination (Join-Path $stage 'OFL-NotoSansSC.txt') -Force
 Copy-Item -LiteralPath (Join-Path $root 'packaging\README-WINDOWS.txt') -Destination (Join-Path $stage 'README.txt') -Force
+$resolverGuide = Join-Path $root 'docs\RESOLVER_RULES.md'
+if (Test-Path -LiteralPath $resolverGuide) {
+    Copy-Item -LiteralPath $resolverGuide -Destination (Join-Path $stage 'RESOLVER_RULES.md') -Force
+}
 $stageTool = Join-Path $stage 'tool'
 New-Item -ItemType Directory -Path $stageTool -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $root 'tool\fetch_tools.ps1') -Destination (Join-Path $stageTool 'fetch_tools.ps1') -Force

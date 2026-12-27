@@ -20,6 +20,7 @@ import 'quick_open.dart';
 import 'bookmarks_dialog.dart';
 import 'settings_page.dart';
 import 'studio_page.dart';
+import 'url_resolve_flow.dart';
 import 'widgets.dart';
 import 'window_drag_region.dart';
 
@@ -268,6 +269,11 @@ class AppShell extends StatelessWidget {
                                 showQuickOpenDialog(context, controller),
                             controller: controller,
                           ),
+                          if (controller.resolvingUrl)
+                            _UrlResolveBar(
+                              label:
+                                  controller.resolvingUrlLabel ?? '正在解析链接…',
+                            ),
                           Expanded(
                             child: Row(
                               children: [
@@ -457,7 +463,7 @@ class _MinimalPlaybackViewState extends State<_MinimalPlaybackView> {
                       ),
                     ),
                   ),
-                if (controller.currentPartialDownload != null)
+                if (controller.currentDownloadTask != null)
                   Positioned(
                     top: 16,
                     left: 0,
@@ -474,10 +480,12 @@ class _MinimalPlaybackViewState extends State<_MinimalPlaybackView> {
                             child: child,
                           ),
                         ),
-                        child: WatchDownloadChip(
-                          task: controller.currentPartialDownload!,
-                          duration: controller.duration,
-                        ),
+                          child: WatchDownloadChip(
+                            task: controller.currentDownloadTask!,
+                            duration: controller.duration,
+                            followingRemote:
+                                controller.current?.isRemote == true,
+                          ),
                       ),
                     ),
                   ),
@@ -642,6 +650,74 @@ class _TitleBar extends StatelessWidget {
             onTap: onClose,
           ),
           const SizedBox(width: 4),
+        ],
+      ),
+    );
+  }
+}
+
+/// Persistent bar shown below the title bar while a pasted URL is resolving,
+/// so the user can always tell whether parsing is still running regardless of
+/// which page or dialog is open.
+class _UrlResolveBar extends StatelessWidget {
+  const _UrlResolveBar({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 36,
+      width: double.infinity,
+      decoration: const BoxDecoration(
+        color: LColors.accentSoft,
+        border: Border(bottom: BorderSide(color: LColors.line)),
+      ),
+      child: Stack(
+        children: [
+          Row(
+            children: [
+              const SizedBox(width: 16),
+              const SizedBox(
+                width: 13,
+                height: 13,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: LColors.accent,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: LColors.text,
+                  ),
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.only(left: 12, right: 16),
+                child: Text(
+                  '解析完成后弹窗提示 · 当前播放不受影响',
+                  style: TextStyle(fontSize: 11, color: LColors.muted2),
+                ),
+              ),
+            ],
+          ),
+          const Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: LinearProgressIndicator(
+              minHeight: 2,
+              color: LColors.accent,
+              backgroundColor: Colors.transparent,
+            ),
+          ),
         ],
       ),
     );
@@ -846,6 +922,13 @@ class _ClipboardSuggestionCard extends StatelessWidget {
   final LumareelController controller;
   final String url;
 
+  void _resolve(BuildContext context) {
+    final hostContext = Navigator.of(context).context;
+    final target = controller.takeClipboardSuggestion();
+    if (target == null) return;
+    unawaited(resolveUrlForPlayback(hostContext, controller, target));
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -901,7 +984,7 @@ class _ClipboardSuggestionCard extends StatelessWidget {
                     ),
                     SizedBox(height: 2),
                     Text(
-                      '复制后直接播放，不用再打开菜单粘贴',
+                      '复制后可一键解析，播放或导入剧集',
                       style: TextStyle(fontSize: 11.5, color: LColors.muted2),
                     ),
                   ],
@@ -953,11 +1036,11 @@ class _ClipboardSuggestionCard extends StatelessWidget {
               ),
               const SizedBox(width: 5),
               LButton(
-                label: '在线播放',
-                icon: Icons.play_arrow_rounded,
+                label: '解析链接',
+                icon: Icons.search_rounded,
                 height: 30,
                 kind: LButtonKind.primary,
-                onTap: controller.playClipboardSuggestion,
+                onTap: () => _resolve(context),
               ),
             ],
           ),

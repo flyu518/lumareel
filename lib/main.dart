@@ -29,13 +29,17 @@ import 'services/lumareel_database.dart';
 import 'services/ytdlp_service.dart';
 import 'services/secret_store.dart';
 import 'services/tool_manager.dart';
+import 'services/web_playback_resolver.dart';
 import 'theme.dart';
 import 'ui/app_shell.dart';
 import 'ui/cover_picker_dialog.dart';
 import 'ui/media_settings_dialog.dart';
 import 'ui/segments_dialog.dart';
 import 'ui/subtitle_dialog.dart';
+import 'ui/url_resolve_flow.dart';
 import 'ui/video_list_detail_dialog.dart';
+import 'ui/web_resolver_dialog.dart';
+import 'ui/widgets.dart';
 
 /// Root capture boundary used by `--loop-edit-shot` to verify the inline A-B
 /// editor without touching the user's mouse or foreground window.
@@ -65,6 +69,9 @@ const Set<String> _devInvocationFlags = {
   '--startup-resume-smoke',
   '--minimal-chrome-smoke',
   '--web-smoke',
+  '--resolver-rules-smoke',
+  '--download-remote-smoke',
+  '--resolve-flow-smoke',
   '--remote-smoke',
   '--ui-shot',
   '--record-clip',
@@ -319,6 +326,27 @@ Future<void> main(List<String> args) async {
         : '';
     unawaited(_runWebSmoke(controller, url));
   }
+  final rulesSmokeIndex = args.indexOf('--resolver-rules-smoke');
+  if (rulesSmokeIndex >= 0) {
+    final url = rulesSmokeIndex + 1 < args.length
+        ? args[rulesSmokeIndex + 1]
+        : '';
+    unawaited(_runResolverRulesSmoke(controller, url));
+  }
+  final remoteDownloadSmokeIndex = args.indexOf('--download-remote-smoke');
+  if (remoteDownloadSmokeIndex >= 0) {
+    final url = remoteDownloadSmokeIndex + 1 < args.length
+        ? args[remoteDownloadSmokeIndex + 1]
+        : '';
+    unawaited(_runDownloadRemoteSmoke(controller, url));
+  }
+  final resolveFlowSmokeIndex = args.indexOf('--resolve-flow-smoke');
+  if (resolveFlowSmokeIndex >= 0) {
+    final url = resolveFlowSmokeIndex + 1 < args.length
+        ? args[resolveFlowSmokeIndex + 1]
+        : '';
+    unawaited(_runResolveFlowSmoke(controller, url));
+  }
   final remoteSmokeIndex = args.indexOf('--remote-smoke');
   if (remoteSmokeIndex >= 0) {
     final url = remoteSmokeIndex + 1 < args.length
@@ -396,6 +424,8 @@ Future<void> main(List<String> args) async {
       args.contains('--cover-freeze-smoke') ||
       args.contains('--startup-resume-smoke') ||
       args.contains('--minimal-chrome-smoke') ||
+      args.contains('--download-remote-smoke') ||
+      args.contains('--resolve-flow-smoke') ||
       (Platform.environment['LUMAREEL_SHOT_PATH'] ?? '').trim().isNotEmpty;
   runApp(
     screenshotMode
@@ -1890,6 +1920,507 @@ Future<void> _runStartupResumeSmoke(LumareelController controller) async {
 /// Verifies the webpage playback fallback end to end: resolves formats and a
 /// direct stream, plays it online (remote item in the library), and optionally
 /// downloads it when `LUMAREEL_WEB_DOWNLOAD=1`.
+/// Tests the declarative resolver rule-pack pipeline end to end: catalog
+/// loading, rule matching/extraction, enable/priority changes, import/remove
+/// and invalid-rule reporting. Run with `LUMAREEL_RESOLVERS_DIR` pointing at a
+/// temp directory containing a rule for the served test page.
+Future<void> _runResolverRulesSmoke(
+  LumareelController controller,
+  String url,
+) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  try {
+    final catalog = await WebPlaybackResolver.loadCatalog(reload: true);
+    result['builtinCount'] = catalog.entries
+        .where((entry) => entry.builtIn)
+        .length;
+    result['ruleIds'] = catalog.entries
+        .where((entry) => !entry.builtIn)
+        .map((entry) => entry.id)
+        .toList();
+    result['issueCount'] = catalog.issues.length;
+    result['issues'] = catalog.issues
+        .map((issue) => '${issue.file}: ${issue.message}')
+        .toList();
+    final target = url.trim();
+    final first = target.isEmpty
+        ? null
+        : await WebPlaybackResolver.resolve(target);
+    result['resolved'] = first != null;
+    result['providerId'] = first?.providerId;
+    result['providerName'] = first?.providerName;
+    result['streamHost'] = first == null
+        ? null
+        : Uri.tryParse(first.streamUrl)?.host;
+    result['streamLooksHls'] =
+        first?.streamUrl.toLowerCase().contains('.m3u8');
+    if (first?.providerId != null) {
+      final matchedId = first!.providerId!;
+      final disabled = await WebPlaybackResolver.setProviderEnabled(
+        matchedId,
+        false,
+      );
+      result['matchedProviderDisabled'] = disabled.entries
+          .firstWhere((entry) => entry.id == matchedId)
+          .enabled ==
+          false;
+      final miss = await WebPlaybackResolver.resolve(target);
+      result['disabledResolutionMissed'] = miss == null;
+      final reenabled = await WebPlaybackResolver.setProviderEnabled(
+        matchedId,
+        true,
+      );
+      result['matchedProviderReenabled'] = reenabled.entries
+          .firstWhere((entry) => entry.id == matchedId)
+          .enabled;
+      final prioritised = await WebPlaybackResolver.setProviderPriority(
+        matchedId,
+        999,
+      );
+      result['priorityFirst'] = prioritised.entries.first.id == matchedId;
+      final reset = await WebPlaybackResolver.setProviderPriority(
+        matchedId,
+        50,
+      );
+      result['priorityReset'] = reset.entries
+          .firstWhere((entry) => entry.id == matchedId)
+          .priority ==
+          50;
+    }
+
+    final importPath = p.join(
+      Directory.systemTemp.path,
+      'lumareel_resolver_smoke_${DateTime.now().microsecondsSinceEpoch}.json',
+    );
+    final importFile = File(importPath);
+    await importFile.writeAsString(
+      jsonEncode({
+        'id': 'smoke.temp-rule',
+        'name': '临时规则包',
+        'match': {
+          'hosts': ['127.0.0.1'],
+          'htmlContains': ['smoke_temp_marker'],
+        },
+        'extract': {
+          'mode': 'htmlRegex',
+          'pattern': r'https?://[^"\s]+\.m3u8[^"\s]*',
+        },
+      }),
+    );
+    var afterImport = await WebPlaybackResolver.importRulePack(importPath);
+    result['imported'] = afterImport.entries.any(
+      (entry) => entry.id == 'smoke.temp-rule',
+    );
+    WebPlaybackProviderInfo? importedEntry;
+    for (final entry in afterImport.entries) {
+      if (entry.id == 'smoke.temp-rule') importedEntry = entry;
+    }
+    final importedFilePath = importedEntry?.filePath;
+    result['importedFileExists'] =
+        importedFilePath != null && await File(importedFilePath).exists();
+    afterImport = await WebPlaybackResolver.setProviderEnabled(
+      'smoke.temp-rule',
+      false,
+    );
+    result['importedDisabled'] = afterImport.entries
+        .firstWhere((entry) => entry.id == 'smoke.temp-rule')
+        .enabled ==
+        false;
+    afterImport = await WebPlaybackResolver.removeRulePack('smoke.temp-rule');
+    result['removed'] = !afterImport.entries.any(
+      (entry) => entry.id == 'smoke.temp-rule',
+    );
+    result['removedFileGone'] =
+        importedFilePath == null || !await File(importedFilePath).exists();
+    if (await importFile.exists()) await importFile.delete();
+
+    final badFile = File(
+      p.join(catalog.directoryPath, 'smoke_invalid.json'),
+    );
+    await badFile.writeAsString(
+      '{"id":"smoke.invalid","match":{},"extract":{"mode":"htmlRegex","pattern":"x"}}',
+    );
+    final withIssue = await WebPlaybackResolver.reloadCatalog();
+    result['invalidRuleIssueCount'] = withIssue.issues
+        .where((issue) => issue.file == 'smoke_invalid.json')
+        .length;
+    if (await badFile.exists()) await badFile.delete();
+    await WebPlaybackResolver.reloadCatalog();
+    result['cleanupIssueCount'] = (await WebPlaybackResolver.loadCatalog(
+      reload: true,
+    )).issues.where((issue) => issue.file == 'smoke_invalid.json').length;
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  await _writeSmokeResult('lumareel_resolver_rules_smoke.txt', result);
+  await controller.quitFromTray();
+}
+
+/// Verifies that downloading the currently playing remote URL shows a download
+/// progress task while streaming, and switches the player to the local file at
+/// the same position once the download completes.
+Future<void> _runDownloadRemoteSmoke(
+  LumareelController controller,
+  String url,
+) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  try {
+    final target = url.trim();
+    if (target.isEmpty) {
+      result['error'] = 'no url supplied';
+    } else {
+      await controller.playRemoteUrl(
+        title: '远程下载演示',
+        webpageUrl: target,
+      );
+      await _waitForMediaReady(controller, timeout: const Duration(seconds: 25));
+      final progressDeadline = DateTime.now().add(const Duration(seconds: 10));
+      while (DateTime.now().isBefore(progressDeadline) &&
+          controller.position.inMilliseconds < 800) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      result['remotePlayingBeforeDownload'] = controller.playing;
+      result['remoteCurrentBeforeDownload'] = controller.current?.isRemote == true;
+      result['positionBeforeDownloadMs'] = controller.position.inMilliseconds;
+      DownloadTask? task;
+      if ((Platform.environment['LUMAREEL_DOWNLOAD_REMOTE_WEB'] ?? '') == '1') {
+        // Mimic clicking "下载当前视频": resolve the playing webpage again to
+        // obtain its formats, then enqueue with the resolved stream URL. The
+        // current playback must keep its remote item and position.
+        final pathBeforeResolve = controller.current?.path;
+        final streamBeforeResolve = controller.currentRemoteStreamUrl;
+        final positionBeforeResolve = controller.position.inMilliseconds;
+        final info = await YtDlpService.resolve(target);
+        await Future<void>.delayed(const Duration(milliseconds: 900));
+        result['resolveDuringPlayback'] = true;
+        result['resolveProvidedUrl'] = info.resolvedUrl != null;
+        result['currentUnchangedAfterResolve'] =
+            controller.current?.path == pathBeforeResolve;
+        result['streamUnchangedAfterResolve'] =
+            controller.currentRemoteStreamUrl == streamBeforeResolve;
+        result['stillRemoteAfterResolve'] =
+            controller.current?.isRemote == true &&
+            controller.current?.path == target;
+        result['playingAfterResolve'] = controller.playing;
+        result['positionAfterResolveMs'] = controller.position.inMilliseconds;
+        result['positionKeptAfterResolve'] =
+            controller.position.inMilliseconds >= positionBeforeResolve;
+        result['errorAfterResolve'] = controller.error;
+        final format = info.formats.isEmpty ? null : info.formats.first;
+        task = await controller.enqueueDownload(
+          url: target,
+          title: info.title,
+          formatSelector: format?.selector ?? 'best[ext=mp4]/best',
+          formatLabel: format?.label ?? '单文件 · 远程下载联调',
+          watchable: format == null ? false : !format.requiresFfmpeg,
+          extension: format?.ext ?? 'mp4',
+          resolvedUrl: info.resolvedUrl,
+        );
+      } else {
+        task = await controller.enqueueDownload(
+          url: target,
+          title: '远程下载演示',
+          formatSelector: 'best[ext=mp4]/best',
+          formatLabel: '单文件 · 远程下载联调',
+          watchable: false,
+          extension: 'mp4',
+        );
+      }
+      result['taskEnqueued'] = task != null;
+      if (task != null) {
+        final activeDeadline = DateTime.now().add(const Duration(seconds: 30));
+        while (DateTime.now().isBefore(activeDeadline) &&
+            task.status != DownloadStatus.failed &&
+            task.status != DownloadStatus.completed &&
+            task.downloadedBytes < 200 * 1024) {
+          await Future<void>.delayed(const Duration(milliseconds: 150));
+        }
+        result['chipTaskVisible'] = controller.currentDownloadTask?.id == task.id;
+        result['chipTaskProgress'] = controller.currentDownloadTask?.progress;
+        result['stillRemoteWhileDownloading'] =
+            controller.current?.isRemote == true;
+        final shot = (Platform.environment['LUMAREEL_SHOT_PATH'] ?? '').trim();
+        if (shot.isNotEmpty) {
+          result['shotSaved'] = await _captureAppScreenshot(shot);
+        }
+        final doneDeadline = DateTime.now().add(const Duration(seconds: 90));
+        while (DateTime.now().isBefore(doneDeadline) &&
+            task.status != DownloadStatus.completed &&
+            task.status != DownloadStatus.failed) {
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 1800));
+        result['downloadStatus'] = task.status.name;
+        result['downloadError'] = task.error;
+        result['currentPathIsLocalAfterDone'] =
+            controller.current?.path == task.outputPath &&
+            controller.current?.isRemote == false;
+        result['currentFileExists'] =
+            controller.current != null &&
+            await File(controller.current!.path).exists();
+        result['playingAfterSwitch'] = controller.playing;
+        result['positionAfterSwitchMs'] = controller.position.inMilliseconds;
+        final baselineMs =
+            (result['positionBeforeDownloadMs'] as int?) ?? 0;
+        result['positionResumedFromBeforeDownload'] =
+            baselineMs > 0 &&
+            controller.position.inMilliseconds >= baselineMs + 1200;
+        result['noticeAfterSwitch'] = controller.notice;
+        result['error'] = controller.error;
+        await controller.pause();
+      }
+    }
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  await _writeSmokeResult('lumareel_download_remote_smoke.txt', result);
+  await controller.quitFromTray();
+}
+
+/// Finds the currently visible dialog whose title contains [titlePart].
+Element? _findDialogByTitle(String titlePart) {
+  Element? found;
+  void visit(Element element) {
+    if (found != null) return;
+    final widget = element.widget;
+    if (widget is Text && (widget.data ?? '').contains(titlePart)) {
+      element.visitAncestorElements((ancestor) {
+        if (ancestor.widget is Dialog) {
+          found = ancestor;
+          return false;
+        }
+        return true;
+      });
+      if (found != null) return;
+    }
+    element.visitChildren(visit);
+  }
+
+  WidgetsBinding.instance.rootElement?.visitChildren(visit);
+  return found;
+}
+
+bool _tapResolveDialogButton(Element dialog, String label) {
+  var tapped = false;
+  void visit(Element element) {
+    if (tapped) return;
+    final widget = element.widget;
+    if (widget is LButton && widget.label == label && widget.onTap != null) {
+      widget.onTap!();
+      tapped = true;
+      return;
+    }
+    element.visitChildren(visit);
+  }
+
+  dialog.visitChildren(visit);
+  return tapped;
+}
+
+/// Drives the real URL resolve UX end to end against a local rule-pack demo
+/// page: persistent top resolving bar, multi-episode import dialog, single
+/// video play dialog, and failure dialog. Buttons are tapped through the
+/// widget tree so the actual dialog flow runs without moving the mouse.
+Future<void> _runResolveFlowSmoke(
+  LumareelController controller,
+  String url,
+) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  try {
+    final navContext = _appNavigatorKey.currentContext;
+    final demoUrl = url.trim();
+    if (navContext == null || demoUrl.isEmpty) {
+      result['error'] = navContext == null ? 'no navigator context' : 'no url supplied';
+    } else {
+      var sawResolving = false;
+      var resolvingLabelSeen = false;
+      var resolvingShotSaved = false;
+      void pollResolving() {
+        if (controller.resolvingUrl) {
+          sawResolving = true;
+          if ((controller.resolvingUrlLabel ?? '').isNotEmpty) {
+            resolvingLabelSeen = true;
+          }
+        }
+      }
+
+      final resolvingShot =
+          (Platform.environment['LUMAREEL_SHOT_PATH_RESOLVING'] ?? '').trim();
+      final multiShot =
+          (Platform.environment['LUMAREEL_SHOT_PATH_MULTI'] ?? '').trim();
+      final singleShot =
+          (Platform.environment['LUMAREEL_SHOT_PATH_SINGLE'] ?? '').trim();
+      final errorShot =
+          (Platform.environment['LUMAREEL_SHOT_PATH_ERROR'] ?? '').trim();
+
+      // 1. Multi-episode page -> import prompt -> import all + play.
+      var multiDialogShown = false;
+      var multiTapped = false;
+      var multiShotSaved = false;
+      final multiFuture = resolveUrlForPlayback(navContext, controller, demoUrl);
+      final multiDeadline = DateTime.now().add(const Duration(seconds: 90));
+      while (DateTime.now().isBefore(multiDeadline)) {
+        pollResolving();
+        if (controller.resolvingUrl &&
+            !resolvingShotSaved &&
+            resolvingShot.isNotEmpty) {
+          await Future<void>.delayed(const Duration(milliseconds: 350));
+          if (controller.resolvingUrl) {
+            resolvingShotSaved = await _captureAppScreenshot(resolvingShot);
+          }
+        }
+        final dialog = _findDialogByTitle('解析完成 · 多集视频');
+        if (dialog != null) {
+          multiDialogShown = true;
+          if (!multiShotSaved && multiShot.isNotEmpty) {
+            await Future<void>.delayed(const Duration(milliseconds: 450));
+            multiShotSaved = await _captureAppScreenshot(multiShot);
+          }
+          if (_tapResolveDialogButton(dialog, '导入并播放')) {
+            multiTapped = true;
+            break;
+          }
+        }
+        if (_findDialogByTitle('解析失败') != null) break;
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+      }
+      if (!multiTapped) {
+        final errorDialog = _findDialogByTitle('解析失败');
+        if (errorDialog != null) {
+          _tapResolveDialogButton(errorDialog, '关闭');
+        }
+        if (multiDialogShown) {
+          _appNavigatorKey.currentState?.pop();
+        }
+      }
+      await multiFuture.timeout(
+        const Duration(seconds: 35),
+        onTimeout: () {},
+      );
+      result['resolvingVisibleDuringParse'] = sawResolving;
+      result['resolvingLabelSeen'] = resolvingLabelSeen;
+      result['resolvingShotSaved'] = resolvingShotSaved;
+      result['resolvingClearedAfterParse'] = !controller.resolvingUrl;
+      result['multiDialogShown'] = multiDialogShown;
+      result['multiDialogShotSaved'] = multiShotSaved;
+      result['multiDialogTapped'] = multiTapped;
+      await _waitForMediaReady(controller, timeout: const Duration(seconds: 25));
+      await Future<void>.delayed(const Duration(milliseconds: 1800));
+      result['multiVideoListImported'] = controller.videoLists.any(
+        (list) => list.title == '本地演示剧' && list.paths.length == 3,
+      );
+      result['multiEpisodeCount'] = controller.remoteEpisodes.length;
+      result['multiCurrentIsRemote'] = controller.current?.isRemote == true;
+      result['multiPlaying'] = controller.playing;
+      result['multiError'] = controller.error;
+      result['multiNotice'] = controller.notice;
+      await controller.pause();
+
+      // 2. Single direct video -> play prompt -> play.
+      final directUrl = demoUrl.replaceFirst(
+        RegExp(r'/demo/page/\d+$'),
+        '/media/demo.mp4',
+      );
+      var singleDialogShown = false;
+      var singleTapped = false;
+      var singleShotSaved = false;
+      final singleFuture = resolveUrlForPlayback(
+        navContext,
+        controller,
+        directUrl,
+      );
+      final singleDeadline = DateTime.now().add(const Duration(seconds: 60));
+      while (DateTime.now().isBefore(singleDeadline)) {
+        pollResolving();
+        final dialog = _findDialogByTitle('解析完成 · 单集视频');
+        if (dialog != null) {
+          singleDialogShown = true;
+          if (!singleShotSaved && singleShot.isNotEmpty) {
+            await Future<void>.delayed(const Duration(milliseconds: 450));
+            singleShotSaved = await _captureAppScreenshot(singleShot);
+          }
+          if (_tapResolveDialogButton(dialog, '播放')) {
+            singleTapped = true;
+            break;
+          }
+        }
+        if (_findDialogByTitle('解析失败') != null) break;
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+      }
+      if (!singleTapped) {
+        final errorDialog = _findDialogByTitle('解析失败');
+        if (errorDialog != null) {
+          _tapResolveDialogButton(errorDialog, '关闭');
+        }
+        if (singleDialogShown) {
+          _appNavigatorKey.currentState?.pop();
+        }
+      }
+      await singleFuture.timeout(
+        const Duration(seconds: 35),
+        onTimeout: () {},
+      );
+      result['singleDialogShown'] = singleDialogShown;
+      result['singleDialogShotSaved'] = singleShotSaved;
+      result['singleDialogTapped'] = singleTapped;
+      result['singleResolvingCleared'] = !controller.resolvingUrl;
+      await _waitForMediaReady(controller, timeout: const Duration(seconds: 25));
+      await Future<void>.delayed(const Duration(milliseconds: 1000));
+      result['singleCurrentIsDirect'] = controller.current?.path == directUrl;
+      result['singlePlaying'] = controller.playing;
+      result['singleError'] = controller.error;
+      await controller.pause();
+
+      // 3. Unsupported page -> failure dialog with persistent error + close.
+      final badUrl = demoUrl.replaceFirst(
+        RegExp(r'/demo/page/\d+$'),
+        '/no-such-page',
+      );
+      var errorDialogShown = false;
+      var errorTapped = false;
+      var errorShotSaved = false;
+      final errorFuture = resolveUrlForPlayback(navContext, controller, badUrl);
+      final errorDeadline = DateTime.now().add(const Duration(seconds: 60));
+      while (DateTime.now().isBefore(errorDeadline)) {
+        pollResolving();
+        final dialog = _findDialogByTitle('解析失败');
+        if (dialog != null) {
+          errorDialogShown = true;
+          if (!errorShotSaved && errorShot.isNotEmpty) {
+            await Future<void>.delayed(const Duration(milliseconds: 450));
+            errorShotSaved = await _captureAppScreenshot(errorShot);
+          }
+          if (_tapResolveDialogButton(dialog, '关闭')) {
+            errorTapped = true;
+            break;
+          }
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+      }
+      if (!errorTapped && errorDialogShown) {
+        _appNavigatorKey.currentState?.pop();
+      }
+      await errorFuture.timeout(
+        const Duration(seconds: 20),
+        onTimeout: () {},
+      );
+      result['errorDialogShown'] = errorDialogShown;
+      result['errorDialogShotSaved'] = errorShotSaved;
+      result['errorDialogClosed'] = errorTapped;
+      result['errorResolvingCleared'] = !controller.resolvingUrl;
+      result['resolvingShotSavedFinal'] = resolvingShotSaved;
+    }
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  await _writeSmokeResult('lumareel_resolve_flow_smoke.txt', result);
+  await controller.quitFromTray();
+}
+
 Future<void> _runWebSmoke(LumareelController controller, String url) async {
   await Future<void>.delayed(const Duration(seconds: 2));
   final result = <String, Object?>{};
@@ -1929,10 +2460,39 @@ Future<void> _runWebSmoke(LumareelController controller, String url) async {
       result['inLibrary'] = controller.libraryItems.any(
         (item) => item.isRemote && item.path == target,
       );
+      await Future<void>.delayed(const Duration(milliseconds: 1800));
+      final episodes = controller.remoteEpisodes;
+      result['episodeCount'] = episodes.length;
+      result['seriesTitleLen'] = controller.remoteSeriesTitle?.length ?? 0;
+      result['activeQueueIsEpisodes'] =
+          episodes.isNotEmpty &&
+          controller.queuedItems.length == episodes.length &&
+          controller.activeQueueList == null;
+      result['currentEpisodeIsListed'] = episodes.any(
+        (episode) => episode.url == controller.currentRemoteSourceUrl,
+      );
       final shotPath = (Platform.environment['LUMAREEL_SHOT_PATH'] ?? '')
           .trim();
       if (shotPath.isNotEmpty) {
         result['shotSaved'] = await _captureAppScreenshot(shotPath);
+      }
+      if ((Platform.environment['LUMAREEL_WEB_EPISODES'] ?? '') == '1' &&
+          episodes.length > 1) {
+        final second = episodes[1];
+        await controller.playRemoteEpisode(second);
+        await _waitForMediaReady(controller, timeout: const Duration(seconds: 25));
+        await Future<void>.delayed(const Duration(milliseconds: 2600));
+        result['episodeSwitchCurrent'] =
+            controller.current?.path == second.url;
+        result['episodeSwitchPlaying'] = controller.playing;
+        result['episodeSwitchPositionMs'] = controller.position.inMilliseconds;
+        result['episodeSwitchError'] = controller.error;
+        result['episodeCountAfterSwitch'] = controller.remoteEpisodes.length;
+        final shotPath2 = (Platform.environment['LUMAREEL_SHOT_PATH2'] ?? '')
+            .trim();
+        if (shotPath2.isNotEmpty) {
+          result['shot2Saved'] = await _captureAppScreenshot(shotPath2);
+        }
       }
       if ((Platform.environment['LUMAREEL_WEB_DOWNLOAD'] ?? '') == '1' &&
           info.formats.isNotEmpty &&
@@ -2197,6 +2757,14 @@ Future<void> _runUiShot(LumareelController controller, String target) async {
           }
           await Future<void>.delayed(const Duration(milliseconds: 2000));
         }
+      } else if (target == 'web-resolvers') {
+        controller.setSection(AppSection.settings);
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+        final navContext = _appNavigatorKey.currentContext;
+        if (navContext != null) {
+          unawaited(showWebResolverDialog(navContext, controller));
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 1800));
       } else {
         result['error'] = 'unknown shot target: $target';
       }

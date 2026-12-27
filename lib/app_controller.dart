@@ -41,6 +41,7 @@ import 'services/subtitle_pipeline.dart';
 import 'services/subtitle_parser.dart';
 import 'services/subtitle_timing.dart';
 import 'services/tool_manager.dart';
+import 'services/web_playback_resolver.dart';
 import 'services/ytdlp_service.dart';
 
 enum AppSection { player, library, lists, downloads, studio, settings }
@@ -83,6 +84,10 @@ class LumareelController extends ChangeNotifier with TrayListener {
   List<Series> allSeries = [];
   List<DownloadTask> downloadTasks = [];
   List<SubtitleTask> subtitleTasks = [];
+  /// Episode list discovered for the current remote webpage, shown in the
+  /// player side panel instead of the generic library playlist.
+  List<WebPlaybackEpisode> remoteEpisodes = const [];
+  String? remoteSeriesTitle;
 
   AppSection section = AppSection.player;
   MediaItem? current;
@@ -111,6 +116,10 @@ class LumareelController extends ChangeNotifier with TrayListener {
   String? subtitlePath;
   String? error;
   String? notice;
+  int _urlResolveDepth = 0;
+  /// Label of the persistent top-of-window URL resolving indicator.
+  String? resolvingUrlLabel;
+  bool get resolvingUrl => _urlResolveDepth > 0;
   double subtitleDelayMs = 0;
   double subtitleFontSize = 26;
   double subtitlePosition = 20;
@@ -357,7 +366,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
       wrap: loopPlaylist,
     )) {
       if (i == _queueIndex) continue;
-      final item = mediaAtPath(queue[i]);
+      final item = _queueItemForPath(queue[i]);
       if (item != null &&
           _isPathPlayable(item.path) &&
           item.path != current?.path) {
@@ -377,7 +386,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
       wrap: loopPlaylist,
     )) {
       if (i == _queueIndex) continue;
-      final item = mediaAtPath(queue[i]);
+      final item = _queueItemForPath(queue[i]);
       if (item != null &&
           _isPathPlayable(item.path) &&
           item.path != current?.path) {
@@ -396,7 +405,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     if (queue == null || queue.isEmpty) return const [];
     final items = <MediaItem>[];
     for (final path in queue) {
-      final item = mediaAtPath(path);
+      final item = _queueItemForPath(path);
       if (item != null) items.add(item);
     }
     return List.unmodifiable(items);
@@ -416,9 +425,35 @@ class LumareelController extends ChangeNotifier with TrayListener {
   }
 
   bool _isPathPlayable(String path) {
+    if (_remoteEpisodeForUrl(path) != null) return true;
     final item = mediaAtPath(path);
     if (item?.isRemote == true) return true;
     return File(path).existsSync();
+  }
+
+  WebPlaybackEpisode? _remoteEpisodeForUrl(String path) {
+    final key = normalizeDownloadUrl(path);
+    for (final episode in remoteEpisodes) {
+      if (normalizeDownloadUrl(episode.url) == key) return episode;
+    }
+    return null;
+  }
+
+  MediaItem? _queueItemForPath(String path) {
+    final item = mediaAtPath(path);
+    if (item != null) return item;
+    final episode = _remoteEpisodeForUrl(path);
+    if (episode != null) {
+      return MediaItem(
+        path: episode.url,
+        title: episode.label,
+        lastPlayedAt: 0,
+      );
+    }
+    if (path.startsWith('http://') || path.startsWith('https://')) {
+      return MediaItem(path: path, title: '在线视频', lastPlayedAt: 0);
+    }
+    return null;
   }
 
   List<MediaItem> get currentSeriesEpisodes =>
@@ -430,6 +465,17 @@ class LumareelController extends ChangeNotifier with TrayListener {
     final media = current;
     if (media == null || !media.transient) return null;
     return _downloadTaskForPartialPath(media.path);
+  }
+
+  /// Download task related to the current player item: either the growing file
+  /// being watched while downloading, or the download of the current remote
+  /// URL. Used for the player's download progress chip and post-download switch.
+  DownloadTask? get currentDownloadTask {
+    final partial = currentPartialDownload;
+    if (partial != null) return partial;
+    final media = current;
+    if (media == null || !media.isRemote) return null;
+    return downloadTaskForUrl(currentRemoteSourceUrl ?? media.path);
   }
 
   // ---------------------------------------------------------------------------
@@ -973,6 +1019,11 @@ class LumareelController extends ChangeNotifier with TrayListener {
     var item = mediaAtPath(path);
     if (item == null &&
         (path.startsWith('http://') || path.startsWith('https://'))) {
+      final episode = _remoteEpisodeForUrl(path);
+      if (episode != null) {
+        await playRemoteEpisode(episode);
+        return;
+      }
       await playRemoteUrl(
         title: MediaItem.titleFromPath(path),
         webpageUrl: path,
@@ -1164,11 +1215,11 @@ class LumareelController extends ChangeNotifier with TrayListener {
   Future<void> playRemoteUrl({
     required String title,
     required String webpageUrl,
+    String? streamUrl,
   }) async {
     setSection(AppSection.player);
-    _setNotice('正在解析在线播放地址…');
     final target = webpageUrl.trim();
-    final direct = await YtDlpService.directUrl(target);
+    final direct = streamUrl ?? await _resolveDirectUrl(target);
     final now = DateTime.now().millisecondsSinceEpoch;
     final cleanTitle = title.trim().isEmpty ? '在线视频' : title.trim();
     var item = _remoteMediaForUrl(target);
@@ -1183,6 +1234,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     _reloadCollections();
     _setQueueForItem(item);
     await _openMedia(item, autoplay: true, streamUrl: direct);
+    unawaited(_loadRemoteEpisodes(target));
     if (error == null) _setNotice('在线播放：${item.title}（已加入媒体库）');
   }
 
@@ -1194,9 +1246,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
   }) async {
     item.lastPlayedAt = DateTime.now().millisecondsSinceEpoch;
     _db.upsertMedia(item);
-    _setNotice('正在解析在线播放地址…');
     try {
-      final direct = await YtDlpService.directUrl(item.path);
+      final direct = await _resolveDirectUrl(item.path);
       await _openMedia(
         item,
         autoplay: autoplay,
@@ -1204,6 +1255,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
         startAtMs: startAtMs,
         streamUrl: direct,
       );
+      unawaited(_loadRemoteEpisodes(item.path));
       if (error == null) _setNotice('在线播放：${item.title}');
     } catch (exception) {
       final message =
@@ -1213,6 +1265,135 @@ class LumareelController extends ChangeNotifier with TrayListener {
       _notify();
       _setNotice(message);
     }
+  }
+
+  void beginUrlResolve([String label = '正在解析链接…']) {
+    _urlResolveDepth++;
+    resolvingUrlLabel = label;
+    _notify();
+  }
+
+  void endUrlResolve() {
+    if (_urlResolveDepth > 0) _urlResolveDepth--;
+    if (_urlResolveDepth == 0) resolvingUrlLabel = null;
+    _notify();
+  }
+
+  Future<String> _resolveDirectUrl(String target) async {
+    beginUrlResolve('正在解析在线播放地址…');
+    try {
+      return await YtDlpService.directUrl(target);
+    } finally {
+      endUrlResolve();
+    }
+  }
+
+  /// Loads the episode list for the current remote webpage (if the resolver
+  /// can discover one) and keeps the playback queue in the same order.
+  Future<void> _loadRemoteEpisodes(String pageUrl) async {
+    WebPlaybackSource? source;
+    try {
+      source = await WebPlaybackResolver.resolve(pageUrl);
+    } catch (_) {}
+    final media = current;
+    if (media == null || !media.isRemote) return;
+    if (normalizeDownloadUrl(media.path) != normalizeDownloadUrl(pageUrl)) {
+      return;
+    }
+    final episodes = source?.episodes ?? const <WebPlaybackEpisode>[];
+    remoteEpisodes = episodes;
+    remoteSeriesTitle = source?.seriesTitle;
+    if (episodes.isNotEmpty) {
+      final key = normalizeDownloadUrl(media.path);
+      final index = episodes.indexWhere(
+        (episode) => normalizeDownloadUrl(episode.url) == key,
+      );
+      if (index >= 0) {
+        _playQueue = episodes.map((episode) => episode.url).toList();
+        _queueIndex = index;
+        _queueListId = null;
+      }
+    }
+    _notify();
+  }
+
+  /// Plays one episode from the current remote webpage's episode list.
+  Future<void> playRemoteEpisode(WebPlaybackEpisode episode) async {
+    WebPlaybackSource? source;
+    beginUrlResolve('正在解析选集…');
+    try {
+      source = await WebPlaybackResolver.resolve(episode.url);
+    } catch (_) {
+      source = null;
+    } finally {
+      endUrlResolve();
+    }
+    final title = (source?.title ?? '').trim();
+    await playRemoteUrl(
+      title: title.isEmpty ? episode.label : title,
+      webpageUrl: episode.url,
+      streamUrl: source?.streamUrl,
+    );
+  }
+
+  /// Imports every episode of a remote webpage as remote library items and a
+  /// named video list. Existing remote items are reused; no video is downloaded.
+  Future<VideoList> importRemoteSeries(WebPlaybackSource source) async {
+    final episodes = source.episodes;
+    if (episodes.isEmpty) {
+      throw const WebPlaybackException('这个页面没有可导入的剧集列表。');
+    }
+    final rawTitle = (source.seriesTitle ?? '').trim();
+    final seriesTitle = rawTitle.isNotEmpty
+        ? rawTitle
+        : (source.title.trim().isNotEmpty ? source.title.trim() : '网页剧集');
+    final episodePaths = episodes.map((episode) => episode.url).toList();
+    for (final list in videoLists) {
+      if (list.title != seriesTitle || list.paths.length != episodePaths.length) {
+        continue;
+      }
+      var same = true;
+      for (var i = 0; i < episodePaths.length; i++) {
+        if (normalizeDownloadUrl(list.paths[i]) !=
+            normalizeDownloadUrl(episodePaths[i])) {
+          same = false;
+          break;
+        }
+      }
+      if (same) {
+        _setNotice('已存在相同视频列表：${list.title}');
+        return list;
+      }
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    var listId = 'list-$now';
+    var bump = 1;
+    while (videoLists.any((list) => list.id == listId)) {
+      listId = 'list-${now + bump++}';
+    }
+    for (final episode in episodes) {
+      if (mediaAtPath(episode.url) != null) continue;
+      final media = MediaItem(
+        path: episode.url,
+        title: '$seriesTitle · ${episode.label}',
+        addedAt: now,
+      );
+      _library.add(media);
+      _db.upsertMedia(media);
+    }
+    final list = VideoList(
+      id: listId,
+      title: seriesTitle,
+      description: '网页解析导入 · 共 ${episodes.length} 集',
+      createdAt: now,
+      updatedAt: now,
+      paths: episodePaths,
+    );
+    _db.createVideoList(list);
+    _reloadCollections();
+    _notify();
+    _setNotice('已导入 ${episodes.length} 集到视频列表：$seriesTitle');
+    return list;
   }
 
   Future<void> _openMedia(
@@ -1236,6 +1417,10 @@ class LumareelController extends ChangeNotifier with TrayListener {
     currentRemoteSourceUrl = item.isRemote ? item.path : null;
     currentRemoteStreamUrl = item.isRemote ? (streamUrl ?? item.path) : null;
     videoSurfaceRevision++;
+    if (!item.isRemote) {
+      remoteEpisodes = const [];
+      remoteSeriesTitle = null;
+    }
     if (item.isRemote || item.transient) {
       segments = PlaybackSegments();
       segmentsInherited = false;
@@ -2591,6 +2776,8 @@ final args = <String>[
       _playQueue = null;
       _queueIndex = 0;
       _queueListId = null;
+      remoteEpisodes = const [];
+      remoteSeriesTitle = null;
     }
     _library.removeWhere((entry) => entry.path == item.path);
     _db.deleteMedia(item.path);
@@ -3211,7 +3398,13 @@ final args = <String>[
               media.title = task.title;
               _db.upsertMedia(media);
             }
-            _setNotice('下载完成：${task.title}${isPlayingOutput ? '（正在播放）' : ''}');
+            final switchedToLocal =
+                await _switchToDownloadedFileIfWatching(task, path);
+            _setNotice(
+              switchedToLocal
+                  ? '下载完成，已切换到本地文件：${task.title}'
+                  : '下载完成：${task.title}${isPlayingOutput ? '（正在播放）' : ''}',
+            );
           } else {
             task.status = DownloadStatus.failed;
             task.error = '下载结束但未找到输出文件。';
@@ -3353,6 +3546,62 @@ final args = <String>[
     _db.clearCompletedDownloads();
     _notify();
     _setNotice(before == downloadTasks.length ? '没有已完成的下载' : '已清空已完成记录（文件仍保留）');
+  }
+
+  /// If the user is still playing the remote video that just finished
+  /// downloading, switch to the local file at the same position and play
+  /// state. The active queue keeps its order (the remote entry is replaced by
+  /// the downloaded file) so list-loop continues through the same playlist.
+  Future<bool> _switchToDownloadedFileIfWatching(
+    DownloadTask task,
+    String path,
+  ) async {
+    final media = current;
+    if (media == null || !media.isRemote) return false;
+    final sourceUrl = currentRemoteSourceUrl ?? media.path;
+    final taskUrl = normalizeDownloadUrl(task.url);
+    if (normalizeDownloadUrl(sourceUrl) != taskUrl) return false;
+    final resumeMs = position.inMilliseconds;
+    final wasPlaying = playing;
+    final savedLoopA = loopAms;
+    final savedLoopB = loopBms;
+    final queue = _playQueue;
+    var replacedInQueue = false;
+    if (queue != null) {
+      for (var i = 0; i < queue.length; i++) {
+        if (normalizeDownloadUrl(queue[i]) == taskUrl) {
+          queue[i] = path;
+          replacedInQueue = true;
+        }
+      }
+    }
+    if (replacedInQueue) {
+      _queueListId = null;
+      await _openPathInternal(
+        path,
+        autoplay: wasPlaying,
+        seedQueue: false,
+        startAtMs: resumeMs,
+      );
+    } else {
+      await _openPathInternal(
+        path,
+        autoplay: wasPlaying,
+        startAtMs: resumeMs,
+      );
+    }
+    if (current?.path == path) {
+      if (savedLoopA != null &&
+          savedLoopB != null &&
+          loopAms == null &&
+          loopBms == null) {
+        loopAms = savedLoopA;
+        loopBms = savedLoopB;
+      }
+      _notify();
+      return true;
+    }
+    return false;
   }
 
   Future<void> playDownloaded(DownloadTask task) async {
@@ -4136,6 +4385,18 @@ final args = <String>[
     setSection(AppSection.player);
     _notify();
     await openQuickUrl(url);
+  }
+
+  /// Consumes the current clipboard suggestion and returns its URL. Used by the
+  /// UI flow that shows the persistent resolving indicator and result dialogs.
+  String? takeClipboardSuggestion() {
+    final url = clipboardUrl;
+    if (url == null) return null;
+    clipboardUrl = null;
+    _dismissedClipboardUrl = url;
+    _clipboardHideTimer?.cancel();
+    _notify();
+    return url;
   }
 
   Future<void> openQuickUrl(String raw) async {

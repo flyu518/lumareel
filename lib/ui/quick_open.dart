@@ -6,9 +6,11 @@ import 'package:pasteboard/pasteboard.dart';
 import '../app_controller.dart';
 import '../theme.dart';
 import 'dialogs.dart';
+import 'url_resolve_flow.dart';
 import 'widgets.dart';
 
 Future<void> showQuickOpenDialog(BuildContext context, LumareelController controller) async {
+  final hostContext = context;
   final input = TextEditingController();
   String? error;
   var busy = false;
@@ -42,7 +44,7 @@ Future<void> showQuickOpenDialog(BuildContext context, LumareelController contro
             }
             setState(() => busy = true);
             Navigator.of(dialogContext).pop();
-            await controller.openQuickUrl(raw);
+            await resolveUrlForPlayback(hostContext, controller, raw);
           }
 
           return Dialog(
@@ -72,7 +74,7 @@ Future<void> showQuickOpenDialog(BuildContext context, LumareelController contro
                             children: [
                               Text('快速打开', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
                               SizedBox(height: 2),
-                              Text('粘贴视频链接，解析后直接在线播放', style: TextStyle(fontSize: 12, color: LColors.muted)),
+                              Text('粘贴视频链接，解析后选择播放或导入剧集', style: TextStyle(fontSize: 12, color: LColors.muted)),
                             ],
                           ),
                         ),
@@ -93,7 +95,7 @@ Future<void> showQuickOpenDialog(BuildContext context, LumareelController contro
                       Text(error!, style: const TextStyle(fontSize: 12, color: LColors.danger)),
                     ],
                     const SizedBox(height: 9),
-                    const Text('会先用本机 yt-dlp 解析；在线播放自动选择单文件直链。需要自动合并的高画质、或链接是视频列表时，请到下载页解析。', style: TextStyle(fontSize: 11.5, color: LColors.muted2, height: 1.5)),
+                    const Text('会先用本机 yt-dlp 解析，网页播放页再交给解析提供方 / 规则包；解析期间窗口顶部固定显示进度，完成后弹窗提示。单集可直接播放，多集可导入为视频列表。', style: TextStyle(fontSize: 11.5, color: LColors.muted2, height: 1.5)),
                     const SizedBox(height: 12),
                     Row(
                       children: [
@@ -101,7 +103,7 @@ Future<void> showQuickOpenDialog(BuildContext context, LumareelController contro
                         const Spacer(),
                         LButton(label: '取消', onTap: busy ? null : () => Navigator.of(dialogContext).pop()),
                         const SizedBox(width: 8),
-                        LButton(label: '解析并播放', icon: Icons.play_arrow_rounded, height: 34, kind: LButtonKind.primary, onTap: busy ? null : submit),
+                        LButton(label: '解析', icon: Icons.search_rounded, height: 34, kind: LButtonKind.primary, onTap: busy ? null : submit),
                       ],
                     ),
                   ],

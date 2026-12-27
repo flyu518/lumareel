@@ -14,6 +14,8 @@ theme.dart               设计 token 与全局主题
   series_parser.dart     S01E01 / 第3集 / EP03 剧集文件名识别
   lumareel_database.dart SQLite 持久化（媒体、设置、视频列表、剧集）
   ytdlp_service.dart     yt-dlp 定位、解析、格式构建、进度行解析、工具/下载目录
+  web_playback_resolver.dart 网页播放解析提供方（MediaResolverProvider）、调度器、JSON 规则包、选集识别与状态
+  playback_buffer.dart   进度条已播放 / 已下载 / 已缓冲比例计算
   providers.dart         ASR / 翻译 Provider 接口，whisper.cpp 与 OpenAI 兼容适配器
   subtitle_formatter.dart SRT / 双语格式化与语言标签
   subtitle_pipeline.dart  ffmpeg 抽音 → ASR → 翻译 → SRT 导出流水线
@@ -34,7 +36,9 @@ ui/
   player_tools.dart      截图、片头片尾设置与 A-B 循环面板
   bookmarks_dialog.dart  书签与时间标记面板（添加/编辑/删除/跳转）
   tool_manager_dialog.dart 工具与模型管理面板（状态、下载进度、取消、删除）
-  quick_open.dart        快速打开链接弹窗（剪贴板粘贴 / 在线播放）
+  web_resolver_dialog.dart 网页播放解析管理弹窗（内置 / 规则提供方、启停、优先级、导入删除、测试 URL）
+  url_resolve_flow.dart  URL 解析交互流程（顶部固定状态条、单集 / 多集 / 列表 / 失败弹窗、导入剧集）
+  quick_open.dart        快速打开链接弹窗（剪贴板粘贴 / 解析）
   dialogs.dart           新建列表、加入列表、剧集抽屉、列表详情
   settings_page.dart     本地优先开关、截图/录制默认行为、工具就绪状态、快捷键与关于
   widgets.dart           按钮、标签、海报绘制等基础组件
@@ -55,11 +59,11 @@ packaging/               便携版说明模板
 - 数据写入 `getApplicationSupportDirectory()` 下的 `lumareel.sqlite`（Windows 为 `%APPDATA%\com.lumareel\lumareel\lumareel.sqlite`）。
 - 自动连播由控制器内的播放队列驱动：从剧集抽屉、剧集页或视频列表播放时建立队列；普通打开带剧集标记的文件时自动以该剧集为队列。
 - 下载由控制器协调：`enqueueDownload()` 写入 SQLite 队列；同一时刻只运行一个 yt-dlp 子进程；解析 `--progress-template` 更新进度；完成后把输出文件加入媒体库。暂停通过结束进程实现，继续时利用 yt-dlp 的 `--continue` 断点续传。
-- 在线播放由 `YtDlpService.directUrl()` 取得单文件直链，控制器以临时 `MediaItem(isRemote)` 播放；远程条目不写入媒体库，也不会持久化播放位置；需要合并音视频的格式会提示改为下载。
-- URL playlist 解析时 `DownloadsPage` 弹出勾选确认框，所选条目以最佳格式顺序加入下载队列；当前不会自动创建剧集/视频列表。
+- 在线播放与网页解析：`YtDlpService.resolve()` / `directUrl()` 先走 yt-dlp，失败后交给 `WebPlaybackResolver`（抓页 → 按启用提供方优先级调度 → 注解提供方、选集与系列名）。远程 `MediaItem(isRemote)` 会写入媒体库并持久化进度 / 标题 / 时长；`currentRemoteSourceUrl` 保存原始网页地址，`currentRemoteStreamUrl` 保存本次解析出的直链；远程下载、加入视频列表、列表循环与导入的网页选集均可用。
+- yt-dlp 解析到的 URL playlist 由 `DownloadsPage` 勾选加入下载队列；网页播放页的多集列表则由 `ui/url_resolve_flow.dart` 的多集弹窗选择只播放当前集或导入为远程视频列表 + 远程媒体库条目，导入不自动下载。
 - 字幕工坊以 Provider 接口组织：本地 `WhisperCppAsrProvider` 调用 tools 目录里的 whisper.cpp，`OpenAiCompatibleTranslationProvider` 通过环境变量配置；`SubtitlePipeline` 可独立测试（测试用模拟 Provider + 真实 ffmpeg）。产物写入视频同目录的 `*.lumareel*.srt`，完成后写回 `media.subtitle_path` 并加载。
 - 播放工具由 `LumareelController` 持有：片头片尾存 `media_segments`；位置监听里执行自动跳过与 A-B 循环（循环优先）；截图调用 ffmpeg 抓取当前时间帧到文档目录。
-- 剪贴板监听：控制器用 `pasteboard` 约每 0.85 秒读取文本，提取首个 URL 后设置 `clipboardUrl`，AppShell 右下角渲染建议卡片；忽略/播放后去重。快速打开弹窗与标题栏按钮复用 `openQuickUrl()`。
+- 剪贴板监听：控制器用 `pasteboard` 约每 0.85 秒读取文本，提取首个 URL 后设置 `clipboardUrl`，AppShell 右下角渲染建议卡片；忽略 / 解析后去重。快速打开、建议卡片与下载页「解析格式」共用固定顶部解析状态；快捷打开与建议卡片经 `resolveUrlForPlayback()` 在解析完成后按单集 / 多集 / 列表 / 失败弹窗处理，确认播放或导入并播放后才切到播放页。
 - 极简模式：`LumareelController.minimalMode` 控制 AppShell 走独立分支（仅 `PlayerPage(minimal: true)`），并通过 window_manager 切换全屏；`Esc` / 退出按钮恢复。
 - 本地识别工具：`tools/` 内放置 whisper-cli.exe、whisper.dll、ggml*.dll、ggml-tiny.bin；`WhisperCppAsrProvider` 通过 `-m -f -osrt -of` 输出 SRT 并解析为分段。`--transcribe <video>` 命令行走和应用内 Studio 相同的控制器/流水线，便于真实识别验收。
 - 悬停帧预览：`LumareelController.previewFrameAt(seconds)` 用 ffmpeg 异步抽帧，输出到 `getApplicationSupportDirectory()/previews/<path hash>/frame_<秒>.jpg`，进行中的请求去重；`player_page.dart` 的 `_TimelineScrubber`（LayoutBuilder + MouseRegion + GestureDetector）负责悬停映射时间、90ms 防抖、内存缓存与预览卡片，替换了原 Slider，支持点击与拖动跳转。
@@ -88,7 +92,7 @@ packaging/               便携版说明模板
 - 音量静音：控制器新增 `volumeMuted` 与 `_volumeBeforeMute`；`toggleMute()` 静音时只把播放器音量设为 0，`volume` 与持久化值不变；再次点击把播放器恢复到 `_volumeBeforeMute`。`setVolume()`/滚轮会同步更新 `_volumeBeforeMute` 并解除静音；加载到旧版本保存的 0 时视为已静音。
 - 托盘图标缓存：`_initTray()` 每次启动都将 `assets/icon/tray_icon.png` 覆盖写入 `%APPDATA%\com.lumareel\lumareel\icons\tray_icon.png` 后再调用 `setIcon`，避免旧资源一直残留。
 - 播放页信息架构（0.25.0）：`PlayerPage` 使用 `Row` 布局：左侧占满的 `_Stage`，右侧 320px 的 `_PlayerSidePanel`（默认打开，可由底部「选集」按钮或侧栏关闭按钮切换）。侧栏顶部显示当前剧集/视频名称、信息按钮与收起按钮，下方是剧集选集（当前剧集）或当前视频列表/媒体库播放列表，并提供「全部剧集 / 剧集目录」入口；点击条目调用 `playSeriesEpisode()` / `openPath()`。`app_shell.dart` 在 `AppSection.player` 时隐藏 `_PageHeader`，侧栏移除 `_LocalCard`/`_StorageSummary`。原 `_SubtitleCard` 与 `_FileCard` 改由 `showSubtitleDialog()` / `showVideoInfoDialog()` 按需以弹窗展示（用 `Listenable.merge([controller, controller.playheadTick])` 刷新）；底部控制栏只保留播放/进度/音量/字幕弹窗/播放工具/选集/倍速/迷你/极简。`dialogs.dart` 的 `showSeriesDirectory()` 绘制全部剧集抽屉（无剧集时显示命名提示）；右键菜单与 `Ctrl/Cmd+O` 提供打开本地视频等入口。
-- 音量与在线跳转（0.25.0）：media_kit 的 `Player.setVolume` 使用 0–100 标度，`playerVolumeFromNormalized()` 将应用内 0–1 音量映射到 0–100，并在初始化、`setVolume()`、静音恢复时统一使用；`--volume-smoke` 验证播放器真实状态音量。`playClipboardSuggestion()`、`openQuickUrl()` 与 `playRemoteUrl()` 在解析前先 `setSection(AppSection.player)`，因此点击剪贴板建议或快捷键弹窗的「在线播放」后立即显示播放页解析提示。
+- 音量与在线跳转（0.25.0）：media_kit 的 `Player.setVolume` 使用 0–100 标度，`playerVolumeFromNormalized()` 将应用内 0–1 音量映射到 0–100，并在初始化、`setVolume()`、静音恢复时统一使用；`--volume-smoke` 验证播放器真实状态音量。`playClipboardSuggestion()` 与 `openQuickUrl()` 为旧入口（0.34.0 起界面不再调用）；`ui/url_resolve_flow.dart` 的 `resolveUrlForPlayback()` 保持当前页面并在标题栏下显示 `controller.resolvingUrl` 状态条，结果确认后再由 `playRemoteUrl()` 切入播放页。
 - 0.26.0 交互补充：`MiniPlayerPage` 改为 StatefulWidget，鼠标移出后 2 秒/初始 3 秒自动隐藏顶栏与控制层（`AnimatedOpacity` + `IgnorePointer`），移入或移动时显示；底部新增可拖动进度 `Slider`（`_dragValue` 本地拖动态，松手 `seekToFraction`）、音量图标与 `Slider`，`Listener.onPointerSignal` 支持滚轮调音量；字幕底部间距随控制层显隐变化。`currentRemoteSourceUrl` 保存在线播放的原始网页 URL，右侧栏/底部控制/右键菜单的「下载当前视频」调用 `showDownloadForUrlFlow()`（`downloads_page.dart`，复用格式选择弹窗并关闭其「在线播放」按钮）加入下载队列。`assignMediaToSeries()` 支持手动新建/选择/移出剧集并更新 `media.series_id/season_number/episode_number`，`showSeriesMembershipDialog()` 提供媒体库卡片悬停、右键菜单与信息弹窗入口。
 - 0.27.0 A-B 时间轴内联编辑：`LumareelController` 新增 `loopEditing`、`_loopABeforeEdit` / `_loopBBeforeEdit`，以及 `beginLoopEditing()`、`updateLoopDraft()`、`commitLoopEditing()`、`cancelLoopEditing()`；进入编辑时暂停播放并按 `initialLoopDraft()` 生成或保留 A/B 草稿，`updateLoopDraft()` 用 `clampLoopA()` / `clampLoopB()` 保持 A 早于 B 至少 300ms。`_PlayerControls` 在编辑态显示 `_LoopInlineEditorBar`（A/B 精确到 0.1 秒、区间长度、A = 当前 / B = 当前 / 取消 / 完成），`_TimelineScrubber` 高度增至 64px 并叠加 `LoopTimelineHandles`（`ui/loop_timeline.dart`）；手柄拖动会暂停播放、更新草稿、以 60ms 节流调用 `seekTo()` 实时预览画面，并复用 `_HoverFramePreview` 显示拖动位置的帧预览与 `A/B · mm:ss.d` 标签；手柄悬停或点击也可预览/跳到对应时间点。`commitLoopEditing()` 在播放位置位于区间外时跳到 A 点并开启循环，`cancelLoopEditing()` 恢复进入前的 A/B 点；`openMedia()`、切换媒体与清除循环都会重置编辑状态。原 `ui/loop_range_dialog.dart`（双滑块弹窗）已删除。`services/loop_range.dart` 中的 `LoopDraft`、`initialLoopDraft()`、`clampLoopA()`、`clampLoopB()` 与 `formatClockTenths()` 均有单元测试，`LoopTimelineHandles` 有拖动组件测试。
 - 0.28.0 下载、真实封面与视频设置：下载侧新增 `services/download_utils.dart`，以 `normalizeDownloadUrl()` / `findDuplicateDownloadTask()` 阻止同地址重复入队，`downloadTaskForUrl()` 驱动播放页下载按钮的状态图标与“查看下载页”行为；格式弹窗支持自定义 `saveName`，`enqueueDownload()` 记录 `ext` 与 `watchable = !option.requiresFfmpeg`。`_startDownload()` 使用稳定的 `fileBase` + 扩展名模板：单文件任务加 `--no-part` 并提前写入确定性的 `partialPath`，续传、边下边看和完成归档共用同一路径；进度模板保持纯 ASCII，输出文件通过 `after_move` 或 `_findDownloadOutput()`（按 `fileBase` 匹配）定位，避免 Windows 控制台编码导致 UTF-8 stdout 中断。完成时 `_finalizeDownloadPath()` 应用当前标题，若正在播放该文件则跳过改名并把临时 `MediaItem` 升级为正式媒体库条目；`playDownloadingTask()` 用 `MediaItem.transient` 打开正在写入的文件（不写数据库、书签和字幕，失败时回到下载页提示）；当 mpv 读到当前已写入数据的末尾触发 `completed` 时，`_handleCompleted()` 识别临时下载条目并调用 `_resumePartialPlayback()`：等待至少 384 KB 新数据后重新 `player.open()`、回退 300ms 续播，直到任务完成或失败；`renameDownloadTask()` 支持进行中任务改名（完成时生效）和已完成任务改名（重命名文件并经事务更新数据库）；`LumareelDatabase.renameMediaPath()` 同步 media、video_list_items、bookmarks、media_segments、subtitle_tasks。封面侧新增 `services/media_cover.dart`（`MediaCoverService`，ffmpeg 抽帧、默认 duration/2、ffprobe 探测时长、covers/<hash>_<ms>.jpg 与 picker 预览缓存）、`ui/media_cover.dart`（实际帧 + 旧海报回退，`coverRevision` 驱动刷新）与 `ui/cover_picker_dialog.dart`（滑块预览、当前画面、恢复默认、保存）；`media.cover_ms` 与下载任务新列由 `_ensureColumn()` 自动补列（user_version 7）。视频设置侧新增 `ui/media_settings_dialog.dart` 统一入口（媒体库卡片常驻齿轮、播放页侧栏齿轮、右键菜单、视频列表卡片/行），集中管理封面、书签、视频列表、剧集分组、播放与移除；`bookmarks_dialog.dart` 支持传入 `MediaItem`，对非当前视频按时间输入添加书签并用 `openPathAt()` 打开跳转。视频列表详情由 `ui/video_list_detail_dialog.dart` 重做，支持真实封面卡片 / 列表两种视图、每项视频设置 / 移出与播放全部；媒体库、视频列表概览、剧集卡片和侧栏当前播放均改用 `MediaCover`。新增 `--cover-smoke`、`--series-smoke`、`--download-smoke` 与 `--ui-shot`，通过 `LUMAREEL_DB_PATH`、`LUMAREEL_DOWNLOADS_DIR` 隔离环境，使用根 `RepaintBoundary` 在应用内截图。
@@ -101,6 +105,8 @@ packaging/               便携版说明模板
 
 - 0.33.0 启动 / 表面黑屏、极简全屏控件、方向键、网页解析与缓冲进度：启动恢复路径在 `init()` 记录 `_startupVideoWarmupPath`；`_VideoHostState.initState` 调用 `onVideoSurfaceMounted()`，当启动恢复或同一 `videoSurfaceRevision` 下重新挂载视频表面（普通 / 极简 / 迷你切换）时，通过 post-frame 的 `_reopenCurrentForVideoSurface()` 按当前位置与播放状态重开当前媒体（`_lastVideoSurfaceRevision` 判定重挂；保留 A-B 区间、队列不重建，本地走 `_openMedia`，远程走 `_openRemoteItem`）。极简全屏由 `AppShell` 的 `_MinimalPlaybackView` 接管：`ValueNotifier<bool> _chromeVisible` 经 `PlayerPage.chromeVisible` → `_Stage` 控制底部 `_PlayerControls` 的透明度 / IgnorePointer，`MouseRegion` 根据指针位置与 2.8s 静止 / 0.42s 移出定时器显示或隐藏底部控件、右上角关闭按钮与下载状态胶囊；不再渲染常驻「极简模式」药丸，录制 / 睡眠指示仍固定显示；`_MinimalPlaybackView` 内部复用 `_WindowMoveListener`、`PlayerPage(minimal: true)`、`_SleepIndicator` / `_RecordingIndicator`。方向键在 `app_shell.dart` 的 mini / minimal / normal 三套 `CallbackShortcuts` 中绑定 `arrowLeft/Right` → `seekBy(±10)`、`arrowUp/Down` → `adjustVolumeByStep(±1)`（`volumeAfterNotch` 5% 步进）；播放页与迷你进度 / 音量 `Slider` 使用 `FocusNode(canRequestFocus:false, skipTraversal:true)` 避免抢走方向键。网页兜底：新增 `services/web_playback_resolver.dart`（`WebPlaybackResolver.resolve`：HttpClient 抓页、简单 `document.cookie` 挑战重试、`ninePlayData` 的 `ninePlaybackRequest` POST、`player_aaaa` / `player_data` 的 `resolveFromHtml`、60s 内存缓存）；`YtDlpService.resolve/directUrl` 在 yt-dlp 失败后调用兜底，`resolve` 用解析出的 HLS 再取格式并把 `resolvedUrl` 放进 `ResolvedInfo`；`DownloadTask.resolvedUrl` 与 SQLite `resolved_url`（user_version 8）持久化，`_startDownload()` 用 `YtDlpService.refreshDownloadUrl()` 刷新签名直链后再传给 yt-dlp；下载页 / `--download` / 快速打开调用处传递 `resolvedUrl`。缓冲进度：控制器新增 `buffered`（监听 `player.stream.buffer`，500ms 节流）与 `currentPartialDownload`；`services/playback_buffer.dart` 的 `downloadedRatioFor()` 返回本地=1、边下边看=任务字节进度、远程=mpv 缓冲终点/总时长；`_TimelineScrubber` 在背景轨道与已播放浅蓝条之间绘制灰色缓冲 / 已下载条；`WatchDownloadChip` 在普通播放页顶栏（及极简全屏控件可见时）显示下载百分比与约缓存时间。新增 `--startup-resume-smoke`、`--minimal-chrome-smoke`、`--web-smoke`，并扩充 `--download-smoke` 记录观看时下载进度与截图。
 
+- 0.34.0 网页解析提供方、规则包、远程选集与下载联动：`services/web_playback_resolver.dart` 现以 `MediaResolverProvider`（`id / name / version / defaultPriority / builtIn / filePath / supports / resolve`）组织；`WebPlaybackResolver` 负责 `_fetchPage`（HttpClient、Cookie 挑战、http/https 限制、4 MB 上限、响应体 25s 超时、网络异常 / 5xx 短暂重试）、`_sendRequest`（同源才带页面 Cookie、只允许 http/https）、60s `_cache` 与 `loadCatalog`（内置 `NinePlayDataProvider` / `PlayerConfigProvider` + `resolvers/*.json` 规则包）。`WebPlaybackRulePack` 校验并执行 `match`（hosts / pathRegex / htmlContains）与 `extract`（`htmlRegex` / `jsonScript` / `postJson`），可选 `episodes.htmlLinks`；规则状态（enabled / priority）写入规则目录 `.state.json`，`setProviderEnabled / setProviderPriority / importRulePack / removeRulePack / reloadCatalog` 均由设置页 `ui/web_resolver_dialog.dart` 调用；`LUMAREEL_RESOLVERS_DIR` 可覆盖目录。`WebPlaybackSource` 增加 `providerId / providerName / seriesTitle / episodes`；内置与规则提取均附带集数列表；`_loadRemoteEpisodes()` 在 `playRemoteUrl` / `_openRemoteItem` 后异步加载当前远程页选集，写入 `remoteEpisodes / remoteSeriesTitle` 并把 `_playQueue` 设为集数 URL 队列；`playRemoteEpisode()` 解析目标集后带着 `streamUrl` 调 `playRemoteUrl`；`importRemoteSeries()` 复用已有远程 `MediaItem` 并创建远程视频列表。`ui/player_page.dart` 的 `_PlayerSidePanel` 在远程选集模式下渲染 `_RemoteEpisodeSelector`（每页 100 集分页签、5 列序号网格、当前高亮并自动翻页）。解析交互：`ui/url_resolve_flow.dart` 的 `resolveUrlForPlayback()` 用 `controller.beginUrlResolve / endUrlResolve` 驱动 `AppShell` 标题栏下的 `_UrlResolveBar`，`YtDlpService.resolve` 后按结果弹窗：单集（播放）、多集（只播放当前集 / 导入并播放）、yt-dlp 列表（去下载页）、失败（关闭 / 重试）；`quick_open.dart` 与剪贴板建议卡片改用该流程。下载联动：控制器新增 `currentDownloadTask`（本地边下边看或当前远程 URL 的下载任务）；`WatchDownloadChip` 区分远程下载文案；`_startDownload()` 完成归档后调用 `_switchToDownloadedFileIfWatching()`，当播放器仍停留在同一远程 URL 时替换 `_playQueue` 对应项并以 `_openPathInternal(..., seedQueue: false, startAtMs: resumeMs)` 切到本地文件，保留播放状态 / A-B 区间，随后设置「已切换到本地文件」提示；下载页对暂不可播放的活动任务显示「完成后可播放 / 准备中」。`--resolve-flow-smoke` 自动驱动实际弹窗流程，`--resolver-rules-smoke` / `--download-remote-smoke` / 扩展后的 `--web-smoke` 分别覆盖规则包、下载切换与选集切换。
+
 ## 2. 能力提供方（Provider）与可选组件包（Pack）
 
 用户已确认的方向：字幕/语音识别、大模型、下载等能力可以**选择性安装或替换**，但不要把所有东西都做成不受控的任意代码插件。
@@ -110,9 +116,9 @@ packaging/               便携版说明模板
 | 层 | 内容 | 状态 |
 | --- | --- | --- |
 | 核心 | 播放（libmpv）、媒体库、列表、进度、字幕渲染、任务调度、SQLite | 内置，保持稳定 |
-| 能力提供方 | 语音识别、翻译、链接解析 / 下载、后续可能的字幕源 | 通过统一接口接入，内置默认实现 |
+| 能力提供方 | 语音识别、翻译、链接解析 / 下载、后续可能的字幕源 | 语音识别 / 翻译已有 `AsrProvider` / `TranslationProvider` 与本地 / 云端适配器；网页解析 0.34.0 已落地 `MediaResolverProvider` + 内置 + JSON 规则包；下载仍由核心统一协调 yt-dlp |
 | 组件包 | 模型、运行时（ffmpeg、whisper.cpp、llama.cpp、加速库）、词库 | 清单驱动，安装 / 校验 / 卸载 / 替换 |
-| 外部代码插件（后期） | 第三方进程实现的 Provider | JSON-RPC 子进程，受控安装，默认不自动启用 |
+| 外部代码插件（后期） | 第三方进程实现的 Provider | 尚未实现；计划为 JSON-RPC 子进程，受控安装，默认不自动启用 |
 
 ### 2.2 接口草案
 
@@ -143,6 +149,8 @@ abstract class TranslationProvider {
 ```
 
 每个任务保存自己的 Provider 选择；支持失败回退、重试、取消。云端 Provider 的 API 密钥由核心持有（系统钥匙串），不直接交给外部插件进程。
+
+> 0.34.0 已落地的网页解析接口为 `MediaResolverProvider`（见 `services/web_playback_resolver.dart`）：内置提供方以 Dart 实现，第三方扩展以 JSON 规则包声明匹配与提取（`htmlRegex` / `jsonScript` / `postJson`、可选 `htmlLinks` 选集），不加载外部代码；规则 schema、启用状态、优先级、安全边界与示例见 [RESOLVER_RULES.md](RESOLVER_RULES.md)。上述 `MediaResolver` / `DownloadProvider` 仍是后续接口的规划草案。
 
 ### 2.3 组件包 manifest 草案
 
@@ -176,10 +184,10 @@ abstract class TranslationProvider {
 
 ## 3. 下一阶段需要改动的点
 
-- 数据库已包含 `media`、`series`、`video_lists`、`video_list_items`、`download_tasks`、`app_settings`；下一阶段新增 `subtitle_tasks`、`providers`。
-- 新增 `PlaybackSession`（或将播放逻辑从 `LumareelController` 拆分）：A-B 循环、片头片尾、自动连播、片尾行为与录制状态统一进入状态机。
-- 媒体库增加：加入视频列表选择器、剧集抽屉、列表详情与排序。
-- 建立 `ProviderRegistry` 与 `PackManager`，优先用 manifest 安装本地模型/运行时，而非捆绑进基础安装包。
+- 将外部进程 Provider 协议（JSON-RPC over stdio / 本地 IPC）与一个官方示例落地；声明式规则包继续作为不需要执行代码的轻量扩展方式，并把规则包导入 / 更新纳入来源、版本、签名 / 校验管理。
+- 继续完善 `ProviderRegistry` 与 `PackManager`，优先用 manifest 安装本地模型 / 运行时，而非捆绑进基础安装包。
+- 视需要将 `LumareelController` 中的播放 / 下载 / 解析流程拆分为更小的服务（如 `PlaybackSession`），降低控制器体积。
+- 远程导入的视频列表后续可增加分页 / 搜索与批量维护；下载 Provider 接口尚未抽象，仍由核心统一调度 yt-dlp。
 - 为 `windows/CMakeLists.txt` 的安装前缀兼容代码保留注释；后续升级 Flutter 时可以再验证是否仍需要。
 
 ## 4. 已知技术注意点
@@ -188,4 +196,4 @@ abstract class TranslationProvider {
 - 首次构建在 CMake 3.30 + Flutter 3.50 组合下可能把安装前缀默认成 `C:/Program Files/<app>`，已在 `windows/CMakeLists.txt` 里增加兜底修复。
 - media_kit 首次构建会下载 libmpv 与 ANGLE：网络不稳定时 CMake 里的 `file(DOWNLOAD)` 没有重试；如失败可手动把 `ANGLE.7z` / `mpv-dev-*.7z` 放到 `build/windows/x64/` 并校验 MD5。
 - 下载队列为单 worker 顺序执行；退出时会暂停活动任务；播放位置每 3 秒及暂停时写入 SQLite。后续会加入窗口关闭拦截，保证所有退出路径都完成写入。
-- 下载任务为 SQLite 持久队列，单 worker 顺序处理；在线播放直链与 URL 视频列表确认加入尚未接入。yt-dlp 与 ffmpeg 下载失败时会在任务卡片显示 stderr 摘要。
+- 下载任务为 SQLite 持久队列，单 worker 顺序处理；网页解析直链与 yt-dlp 视频列表均已接入（0.34.0：远程下载前刷新解析地址，完成后若正在播放同一远程 URL 会自动切到本地）。yt-dlp 与 ffmpeg 下载失败时会在任务卡片显示 stderr 摘要。

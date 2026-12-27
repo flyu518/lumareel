@@ -8,6 +8,7 @@ import '../services/providers.dart';
 import '../services/ytdlp_service.dart';
 import '../theme.dart';
 import 'tool_manager_dialog.dart';
+import 'web_resolver_dialog.dart';
 import 'widgets.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -329,7 +330,52 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           const SizedBox(height: 10),
                           const Text(
-                            '工具位于应用数据目录的 tools/（ffmpeg、yt-dlp、whisper.cpp 与模型）；云端翻译可在上方配置，或读取 LUMAREEL_OPENAI_API_KEY / BASE_URL / MODEL。能力提供方组件包与模型管理将在后续阶段接入。',
+                            '工具位于应用数据目录的 tools/（ffmpeg、yt-dlp、whisper.cpp 与模型）；云端翻译可在上方配置，或读取 LUMAREEL_OPENAI_API_KEY / BASE_URL / MODEL。网页解析规则包位于 resolvers/，在下方管理。',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: LColors.muted2,
+                              height: 1.55,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    LPanel(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.extension_outlined,
+                                size: 18,
+                                color: LColors.accent,
+                              ),
+                              const SizedBox(width: 8),
+                              const Text(
+                                '网页播放解析',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const Spacer(),
+                              LButton(
+                                label: '管理解析提供方',
+                                icon: Icons.tune_rounded,
+                                height: 28,
+                                onTap: () => showWebResolverDialog(
+                                  context,
+                                  widget.controller,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          const Text(
+                            'yt-dlp 不支持的自定义播放页，会按优先级尝试内置提供方与 resolvers/ 目录中的 JSON 规则包；规则包只做声明式匹配与提取，不执行代码。可管理启停、优先级、导入 / 删除规则包并测试 URL。',
                             style: TextStyle(
                               fontSize: 11.5,
                               color: LColors.muted2,
@@ -688,7 +734,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const SizedBox(height: 10),
                           const _InfoLine(
                             label: '版本',
-                            value: '0.33.0 · 全屏自动隐藏、启动修复与网页播放',
+                            value: '0.34.0 · 解析提供方、远程选集与下载联动',
                           ),
                           const _InfoLine(
                             label: 'Flutter',

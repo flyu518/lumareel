@@ -1680,6 +1680,264 @@ void main() {
         'https://cdn.example.com/stream/index.m3u8',
       );
     });
+
+    test('discovers MacCMS episode links and the series title', () {
+      const html =
+          '<html><head><title>示例剧 第1集</title></head><body><h1>示例剧</h1>'
+          '<a href="/vodplay/6-1-1.html">第01集</a>'
+          '<a href="/vodplay/6-1-2.html">第02集</a>'
+          '<a href="/vodplay/6-1-3.html">第03集</a>'
+          '<a href="/vodplay/6-2-1.html">线路二</a>'
+          '<script>var player_aaaa={"encrypt":0,"url":"https://cdn.example.com/video/index.m3u8"}</script>'
+          '</body></html>';
+      final source = WebPlaybackResolver.resolveFromHtml(
+        'https://example.com/vodplay/6-1-1.html',
+        html,
+      );
+      expect(source, isNotNull);
+      expect(source!.seriesTitle, '示例剧');
+      expect(source.episodes.map((episode) => episode.number).toList(), [1, 2, 3]);
+      expect(source.episodes[1].url, 'https://example.com/vodplay/6-1-2.html');
+      expect(source.episodes[1].label, '第2集');
+    });
+
+    test('discovers ninePlayData episodes and marks the current one', () {
+      const html =
+          '<script id="ninePlayData" type="application/json">'
+          '{"title":"示例短剧","playBase":"/video/42/","startEp":2,'
+          '"current":{"n":2,"src":"https://cdn.example.com/stream/2.m3u8"},'
+          '"eps":[{"n":2,"url":"/video/42/2/"},{"n":1,"url":"/video/42/"}]}'
+          '</script>';
+      final source = WebPlaybackResolver.resolveFromHtml(
+        'https://example.com/video/42/2/',
+        html,
+      );
+      expect(source, isNotNull);
+      expect(source!.seriesTitle, '示例短剧');
+      expect(source.episode, 2);
+      expect(source.episodes.map((episode) => episode.number).toList(), [1, 2]);
+      expect(source.episodes[1].url, 'https://example.com/video/42/2/');
+    });
+  });
+
+  group('web playback rule packs', () {
+    WebPlaybackContext contextFor(
+      String pageUrl,
+      String html, {
+      Future<WebPlaybackResponse> Function(WebPlaybackRequest)? request,
+    }) {
+      return WebPlaybackContext(
+        pageUri: Uri.parse(pageUrl),
+        html: html,
+        cookies: const [],
+        request:
+            request ??
+            (_) async => const WebPlaybackResponse(
+              statusCode: 200,
+              body: '',
+            ),
+      );
+    }
+
+    test('matches hosts, path and markers and extracts with htmlRegex', () async {
+      final rule = WebPlaybackRulePack.fromJson({
+        'id': 'example.regex',
+        'name': '示例正则规则',
+        'version': 2,
+        'match': {
+          'hosts': ['example.com', '*.example.com', '*.example.org'],
+          'pathRegex': r'/video/\d+',
+          'htmlContains': ['player_ok'],
+        },
+        'extract': {
+          'mode': 'htmlRegex',
+          'pattern': r'https?://[^"\s]+\.m3u8[^"\s]*',
+        },
+      });
+      expect(rule.name, '示例正则规则');
+      expect(rule.version, '2');
+      expect(rule.priority, 50);
+      const html =
+          '<html><head><title>示例视频</title></head><body>player_ok '
+          '<script>var s="https://cdn.example.com/video/index.m3u8";</script>'
+          '</body></html>';
+      expect(
+        rule.matches(Uri.parse('https://www.example.com/video/12/'), html),
+        isTrue,
+      );
+      expect(
+        rule.matches(Uri.parse('https://example.org/video/12/'), html),
+        isTrue,
+      );
+      expect(
+        rule.matches(Uri.parse('https://other.com/video/12/'), html),
+        isFalse,
+      );
+      expect(
+        rule.matches(Uri.parse('https://www.example.com/other/'), html),
+        isFalse,
+      );
+      expect(
+        rule.matches(
+          Uri.parse('https://www.example.com/video/12/'),
+          html.replaceAll('player_ok', 'x'),
+        ),
+        isFalse,
+      );
+      final source = await rule.resolve(
+        contextFor('https://www.example.com/video/12/', html),
+      );
+      expect(source?.streamUrl, 'https://cdn.example.com/video/index.m3u8');
+      expect(source?.title, '示例视频');
+    });
+
+    test('reads an inline JSON script and rejects encrypted configs', () async {
+      final rule = WebPlaybackRulePack.fromJson({
+        'id': 'example.json',
+        'name': '示例 JSON 规则',
+        'match': {
+          'htmlContains': ['player_cfg'],
+        },
+        'extract': {
+          'mode': 'jsonScript',
+          'scriptId': 'player_cfg',
+          'path': 'url',
+          'encryptPath': 'encrypt',
+          'titlePath': 'title',
+        },
+      });
+      const html =
+          '<html><head><title>页面标题</title></head><body>'
+          '<script id="player_cfg" type="application/json">'
+          '{"encrypt":0,"title":"配置标题","url":"https:\\/\\/cdn.example.com\\/a.m3u8"}'
+          '</script></body></html>';
+      final source = await rule.resolve(
+        contextFor('https://example.com/play', html),
+      );
+      expect(source?.streamUrl, 'https://cdn.example.com/a.m3u8');
+      expect(source?.title, '配置标题');
+      const encrypted =
+          '<html><body><script id="player_cfg" type="application/json">'
+          '{"encrypt":1,"url":"https://cdn.example.com/a.m3u8"}'
+          '</script></body></html>';
+      await expectLater(
+        rule.resolve(contextFor('https://example.com/play', encrypted)),
+        throwsA(isA<WebPlaybackException>()),
+      );
+    });
+
+    test('posts to a configured playback endpoint and reads the response', () async {
+      final rule = WebPlaybackRulePack.fromJson({
+        'id': 'example.post',
+        'name': '示例 POST 规则',
+        'priority': 70,
+        'match': {
+          'hosts': ['example.com'],
+          'htmlContains': ['playbackEndpoint'],
+        },
+        'extract': {
+          'mode': 'postJson',
+          'scriptId': 'cfg',
+          'endpointKey': 'playbackEndpoint',
+          'episodeKey': 'startEp',
+          'responsePath': 'data.streams.main',
+          'titlePath': 'title',
+        },
+      });
+      const html =
+          '<script id="cfg" type="application/json">'
+          '{"startEp":2,"title":"示例短剧","playbackEndpoint":"/api/play/__EP__"}'
+          '</script>';
+      WebPlaybackRequest? captured;
+      final context = contextFor(
+        'https://example.com/video/2/',
+        html,
+        request: (request) async {
+          captured = request;
+          return const WebPlaybackResponse(
+            statusCode: 200,
+            body:
+                '{"data":{"streams":{"main":"https://cdn.example.com/ep2/index.m3u8"}}}',
+          );
+        },
+      );
+      final source = await rule.resolve(context);
+      expect(captured?.method, 'POST');
+      expect(captured?.uri.toString(), 'https://example.com/api/play/2');
+      expect(captured?.body, '{}');
+      expect(source?.streamUrl, 'https://cdn.example.com/ep2/index.m3u8');
+      expect(source?.title, '示例短剧');
+      expect(source?.episode, 2);
+    });
+
+    test('validates rule pack fields', () {
+      expect(
+        () => WebPlaybackRulePack.fromJson({'id': 'x'}),
+        throwsA(isA<WebPlaybackException>()),
+      );
+      expect(
+        () => WebPlaybackRulePack.fromJson({
+          'id': 'example.bad',
+          'match': {'hosts': ['example.com']},
+          'extract': {'mode': 'unknown'},
+        }),
+        throwsA(isA<WebPlaybackException>()),
+      );
+      expect(
+        () => WebPlaybackRulePack.fromJson({
+          'id': 'example.bad',
+          'match': {'hosts': ['example.com']},
+          'extract': {'mode': 'htmlRegex', 'pattern': '['},
+        }),
+        throwsA(isA<WebPlaybackException>()),
+      );
+      expect(
+        () => WebPlaybackRulePack.fromJson({
+          'id': 'example.bad',
+          'match': {},
+          'extract': {'mode': 'htmlRegex', 'pattern': 'x'},
+        }),
+        throwsA(isA<WebPlaybackException>()),
+      );
+      expect(
+        () => WebPlaybackRulePack.fromJson({
+          'id': 'builtin.fake',
+          'match': {'hosts': ['example.com']},
+          'extract': {'mode': 'htmlRegex', 'pattern': 'x'},
+        }),
+        throwsA(isA<WebPlaybackException>()),
+      );
+    });
+
+    test('extracts declared episode links for a rule pack', () async {
+      final rule = WebPlaybackRulePack.fromJson({
+        'id': 'example.episodes',
+        'match': {
+          'hosts': ['example.com'],
+        },
+        'extract': {
+          'mode': 'htmlRegex',
+          'pattern': r'https://cdn\.example\.com/[^"\s]+\.m3u8',
+        },
+        'episodes': {
+          'mode': 'htmlLinks',
+          'hrefRegex': r'/watch/(\d+)',
+          'numberGroup': 1,
+        },
+      });
+      const html =
+          '<html><head><title>示例剧 第2集</title></head><body>'
+          '<a href="/watch/2">第2集</a><a href="/watch/1">第1集</a>'
+          '<script>var s="https://cdn.example.com/video/index.m3u8"</script>'
+          '</body></html>';
+      final source = await rule.resolve(
+        contextFor('https://example.com/watch/2', html),
+      );
+      expect(source, isNotNull);
+      expect(source!.episodes.map((episode) => episode.number).toList(), [1, 2]);
+      expect(source.episodes.first.url, 'https://example.com/watch/1');
+      expect(source.seriesTitle, '示例剧');
+    });
   });
 
   group('timeline downloaded segment', () {

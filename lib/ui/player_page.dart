@@ -14,7 +14,9 @@ import '../app_controller.dart';
 import '../models/download_task.dart';
 import '../models/media_item.dart';
 import '../models/subtitle_cue.dart';
+import '../services/download_utils.dart';
 import '../services/playback_buffer.dart';
+import '../services/web_playback_resolver.dart';
 import '../services/ytdlp_service.dart';
 import '../theme.dart';
 import 'bookmarks_dialog.dart';
@@ -206,7 +208,7 @@ class _Stage extends StatelessWidget {
     final c = controller;
     final media = c.current;
     final cue = c.activeCue;
-    final watchDownload = c.currentPartialDownload;
+    final watchDownload = c.currentDownloadTask;
 
     return Container(
       decoration: BoxDecoration(
@@ -309,6 +311,7 @@ class _Stage extends StatelessWidget {
                     WatchDownloadChip(
                       task: watchDownload,
                       duration: c.duration,
+                      followingRemote: c.current?.isRemote == true,
                     ),
                   ],
                   const Spacer(),
@@ -708,10 +711,14 @@ class WatchDownloadChip extends StatelessWidget {
     super.key,
     required this.task,
     required this.duration,
+    this.followingRemote = false,
   });
 
   final DownloadTask task;
   final Duration duration;
+  /// True when the player is streaming the remote URL being downloaded, so
+  /// completion will switch playback to the local file at the same position.
+  final bool followingRemote;
 
   @override
   Widget build(BuildContext context) {
@@ -720,27 +727,36 @@ class WatchDownloadChip extends StatelessWidget {
     final durationMs = duration.inMilliseconds;
     final cachedMs = durationMs > 0 ? (durationMs * progress).round() : 0;
     final cachedLabel = cachedMs > 0 ? _clockLabel(cachedMs) : null;
+    final isCurrentRemoteDownload = followingRemote;
     final String label;
     final Color accent;
     switch (task.status) {
       case DownloadStatus.downloading:
         accent = LColors.mint;
         if (percent <= 0) {
-          label = '边下边看 · 下载中';
+          label = isCurrentRemoteDownload ? '当前视频下载中' : '边下边看 · 下载中';
         } else {
-          label = cachedLabel == null
-              ? '下载中 $percent%'
-              : '下载中 $percent% · 已缓存 $cachedLabel';
+          if (isCurrentRemoteDownload) {
+            label = '当前视频下载中 $percent%';
+          } else {
+            label = cachedLabel == null
+                ? '下载中 $percent%'
+                : '下载中 $percent% · 已缓存 $cachedLabel';
+          }
         }
       case DownloadStatus.paused:
         accent = LColors.amber;
-        label = '下载已暂停 $percent%';
+        label = isCurrentRemoteDownload
+            ? '当前视频下载已暂停 $percent%'
+            : '下载已暂停 $percent%';
       case DownloadStatus.failed:
         accent = LColors.danger;
-        label = '下载中断 $percent%';
+        label = isCurrentRemoteDownload
+            ? '当前视频下载中断 $percent%'
+            : '下载中断 $percent%';
       case DownloadStatus.queued:
         accent = LColors.accent;
-        label = '下载排队中';
+        label = isCurrentRemoteDownload ? '当前视频下载排队中' : '下载排队中';
       case DownloadStatus.canceled:
       case DownloadStatus.completed:
         accent = LColors.mint;
@@ -751,7 +767,9 @@ class WatchDownloadChip extends StatelessWidget {
         ? ' / ${YtDlpService.formatBytes(task.totalBytes)}'
         : '';
     final tip = StringBuffer('已下载 $bytes$total');
-    if (cachedLabel != null) {
+    if (isCurrentRemoteDownload) {
+      tip.write(' · 完成后自动切换到本地文件，并保持播放位置');
+    } else if (cachedLabel != null) {
       tip.write(
         ' · 约可看到 $cachedLabel / ${_clockLabel(durationMs)}',
       );
@@ -1976,9 +1994,25 @@ class _PlayerSidePanel extends StatelessWidget {
         ? c.downloadTaskForUrl(c.currentRemoteSourceUrl ?? media.path)
         : null;
     final series = c.currentSeries;
+    final remoteEpisodes = media.isRemote && c.remoteEpisodes.isNotEmpty
+        ? c.remoteEpisodes
+        : const <WebPlaybackEpisode>[];
+    final showingRemoteEpisodes = series == null && remoteEpisodes.isNotEmpty;
+    WebPlaybackEpisode? currentRemoteEpisode;
+    if (showingRemoteEpisodes) {
+      final currentKey = normalizeDownloadUrl(
+        c.currentRemoteSourceUrl ?? media.path,
+      );
+      for (final episode in remoteEpisodes) {
+        if (normalizeDownloadUrl(episode.url) == currentKey) {
+          currentRemoteEpisode = episode;
+          break;
+        }
+      }
+    }
     var listTitle = '媒体库';
     var playlistItems = <MediaItem>[];
-    if (series == null) {
+    if (series == null && !showingRemoteEpisodes) {
       final queued = c.queuedItems;
       if (queued.any((item) => item.path == media.path)) {
         // Show the active queue order so looping through a list or the media
@@ -2033,7 +2067,11 @@ class _PlayerSidePanel extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        series?.title ?? media.title,
+                        series?.title ??
+                            (showingRemoteEpisodes &&
+                                    (c.remoteSeriesTitle ?? '').trim().isNotEmpty
+                                ? c.remoteSeriesTitle!.trim()
+                                : media.title),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -2093,25 +2131,33 @@ class _PlayerSidePanel extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    series != null
+                    showingRemoteEpisodes
+                        ? '选集 · 共 ${remoteEpisodes.length} 集${currentRemoteEpisode == null ? '' : ' · 第 ${currentRemoteEpisode.number} 集'}'
+                        : series != null
                         ? '选集 · 共 ${series.episodeCount} 集'
                         : '播放列表 · $listTitle',
                     style: const TextStyle(fontSize: 12, color: LColors.muted),
                   ),
                 ),
-                LButton(
-                  label: series != null ? '全部剧集' : '剧集目录',
-                  icon: Icons.video_library_outlined,
-                  height: 28,
-                  kind: LButtonKind.quiet,
-                  onTap: () => showSeriesDirectory(context, c),
-                ),
+                if (!showingRemoteEpisodes)
+                  LButton(
+                    label: series != null ? '全部剧集' : '剧集目录',
+                    icon: Icons.video_library_outlined,
+                    height: 28,
+                    kind: LButtonKind.quiet,
+                    onTap: () => showSeriesDirectory(context, c),
+                  ),
               ],
             ),
           ),
           const Divider(height: 1, color: LColors.line),
           Expanded(
-            child: items.isEmpty
+            child: showingRemoteEpisodes
+                ? _RemoteEpisodeSelector(
+                    controller: c,
+                    episodes: remoteEpisodes,
+                  )
+                : items.isEmpty
                 ? const Center(
                     child: Text(
                       '暂无视频',
@@ -2145,6 +2191,192 @@ class _PlayerSidePanel extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Compact, paged episode selector for remote webpages with long episode lists
+/// (often hundreds of episodes). Shows only episode numbers in a 5-column grid;
+/// lists longer than 100 are split into tabs such as `1-100`, `101-200`.
+class _RemoteEpisodeSelector extends StatefulWidget {
+  const _RemoteEpisodeSelector({
+    required this.controller,
+    required this.episodes,
+  });
+
+  final LumareelController controller;
+  final List<WebPlaybackEpisode> episodes;
+
+  @override
+  State<_RemoteEpisodeSelector> createState() => _RemoteEpisodeSelectorState();
+}
+
+class _RemoteEpisodeSelectorState extends State<_RemoteEpisodeSelector> {
+  static const int _pageSize = 100;
+  int _groupIndex = 0;
+  String _lastCurrentKey = '';
+
+  int get _groupCount =>
+      (widget.episodes.length + _pageSize - 1) ~/ _pageSize;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncToCurrent(force: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant _RemoteEpisodeSelector oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.episodes.length != widget.episodes.length) {
+      _lastCurrentKey = '';
+    }
+    _syncToCurrent();
+  }
+
+  String _currentKey() {
+    final c = widget.controller;
+    return normalizeDownloadUrl(c.currentRemoteSourceUrl ?? c.current?.path ?? '');
+  }
+
+  void _syncToCurrent({bool force = false}) {
+    final key = _currentKey();
+    if (!force && key == _lastCurrentKey) return;
+    _lastCurrentKey = key;
+    final index = widget.episodes.indexWhere(
+      (episode) => normalizeDownloadUrl(episode.url) == key,
+    );
+    if (index >= 0) {
+      final group = index ~/ _pageSize;
+      if (force || group != _groupIndex) _groupIndex = group;
+    } else if (force) {
+      _groupIndex = 0;
+    }
+    final groups = _groupCount;
+    if (groups > 0 && _groupIndex >= groups) _groupIndex = groups - 1;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    final total = widget.episodes.length;
+    final groups = _groupCount;
+    final groupIndex = groups == 0
+        ? 0
+        : _groupIndex.clamp(0, groups - 1).toInt();
+    final start = groupIndex * _pageSize;
+    final end = math.min(total, start + _pageSize);
+    final groupEpisodes = widget.episodes.sublist(start, end);
+    final currentKey = _currentKey();
+    return Column(
+      children: [
+        if (groups > 1)
+          SizedBox(
+            height: 40,
+            child: ListView.separated(
+              padding: const EdgeInsets.fromLTRB(10, 7, 10, 3),
+              scrollDirection: Axis.horizontal,
+              itemCount: groups,
+              separatorBuilder: (_, _) => const SizedBox(width: 6),
+              itemBuilder: (context, index) {
+                final active = index == groupIndex;
+                final first = index * _pageSize + 1;
+                final last = math.min(total, (index + 1) * _pageSize);
+                return Material(
+                  color: active
+                      ? LColors.accent.withValues(alpha: 0.14)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(7),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    mouseCursor: SystemMouseCursors.click,
+                    onTap: () => setState(() => _groupIndex = index),
+                    child: Container(
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(7),
+                        border: Border.all(
+                          color: active
+                              ? LColors.accent.withValues(alpha: 0.35)
+                              : LColors.line,
+                        ),
+                      ),
+                      child: Text(
+                        '$first-$last',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: active
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                          color: active ? LColors.accent : LColors.muted,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        Expanded(
+          child: GridView.builder(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 12),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 5,
+              mainAxisSpacing: 6,
+              crossAxisSpacing: 6,
+              childAspectRatio: 1.65,
+            ),
+            itemCount: groupEpisodes.length,
+            itemBuilder: (context, index) {
+              final episode = groupEpisodes[index];
+              final active =
+                  normalizeDownloadUrl(episode.url) == currentKey;
+              return Tooltip(
+                message: '第 ${episode.number} 集',
+                child: Material(
+                  color: active
+                      ? LColors.accent.withValues(alpha: 0.16)
+                      : LColors.panelSoft,
+                  borderRadius: BorderRadius.circular(7),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    mouseCursor: SystemMouseCursors.click,
+                    onTap: active
+                        ? null
+                        : () => unawaited(c.playRemoteEpisode(episode)),
+                    child: Container(
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(7),
+                        border: Border.all(
+                          color: active
+                              ? LColors.accent.withValues(alpha: 0.55)
+                              : LColors.line,
+                        ),
+                      ),
+                      child: Text(
+                        '${episode.number}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: active
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          color: active
+                              ? LColors.accent
+                              : const Color(0xFFE3E5DE),
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }

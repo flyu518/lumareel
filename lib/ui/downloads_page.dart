@@ -50,8 +50,14 @@ class _DownloadsPageState extends State<DownloadsPage> {
       _resolving = true;
       _error = null;
     });
+    widget.controller.beginUrlResolve('正在解析下载格式…');
     try {
-      final info = await YtDlpService.resolve(raw);
+      final ResolvedInfo info;
+      try {
+        info = await YtDlpService.resolve(raw);
+      } finally {
+        widget.controller.endUrlResolve();
+      }
       if (!mounted) return;
       setState(() => _resolving = false);
       if (info.isPlaylist) {
@@ -91,7 +97,11 @@ class _DownloadsPageState extends State<DownloadsPage> {
       if (choice == null) return;
       if (choice.online) {
         try {
-          await widget.controller.playRemoteUrl(title: info.title, webpageUrl: raw);
+          await widget.controller.playRemoteUrl(
+            title: info.title,
+            webpageUrl: raw,
+            streamUrl: info.resolvedUrl,
+          );
           _urlController.clear();
         } catch (exception) {
           if (mounted) setState(() => _error = exception.toString());
@@ -406,6 +416,27 @@ class _DownloadTaskCard extends StatelessWidget {
                   height: 28,
                   tooltip: '不等待下载完成，直接播放已写入的视频数据',
                   onTap: () => controller.playDownloadingTask(task),
+                ),
+              if (!canWatch &&
+                  (task.status == DownloadStatus.downloading ||
+                      task.status == DownloadStatus.paused))
+                Tooltip(
+                  message: task.watchable
+                      ? '已写入的数据还不够，稍后可点「边下边看」'
+                      : '该格式需要分段下载或合并音视频，完成后才能播放',
+                  child: LButton(
+                    label: task.watchable ? '准备中' : '完成后可播放',
+                    icon: task.watchable
+                        ? Icons.hourglass_empty_rounded
+                        : Icons.lock_outline_rounded,
+                    height: 28,
+                    kind: LButtonKind.quiet,
+                    onTap: () => controller.showNotice(
+                      task.watchable
+                          ? '已写入的数据还不够，请稍候再试'
+                          : '该格式需要下载完成后才能播放',
+                    ),
+                  ),
                 ),
               if (canPause)
                 Tooltip(message: '暂停下载', child: MiniIconButton(icon: Icons.pause_rounded, onTap: () => controller.pauseDownload(task.id), size: 28, iconSize: 17)),
@@ -742,9 +773,15 @@ Future<void> showDownloadForUrlFlow(
     controller.showNotice('这个地址已经在下载队列中，无需重复添加');
     return;
   }
-  controller.showNotice('正在解析下载地址：$title');
+  controller.showNotice('正在解析下载格式：$title（不会中断当前播放）');
+  controller.beginUrlResolve('正在解析下载格式：$title');
   try {
-    final info = await YtDlpService.resolve(raw);
+    final ResolvedInfo info;
+    try {
+      info = await YtDlpService.resolve(raw);
+    } finally {
+      controller.endUrlResolve();
+    }
     if (!context.mounted) return;
     if (info.isPlaylist) {
       final entries = await showPlaylistDownloadDialog(context, info);
