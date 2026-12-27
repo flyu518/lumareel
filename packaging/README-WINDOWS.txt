@@ -1,4 +1,4 @@
-Lumareel 0.23.0 — Windows x64 安装版 / 便携版
+Lumareel 0.24.0 — Windows x64 安装版 / 便携版
 ====================================
 
 Lumareel 是一个本地优先的桌面视频播放器：本地/在线播放、字幕叠加与同目录字幕、
@@ -7,7 +7,7 @@ Lumareel 是一个本地优先的桌面视频播放器：本地/在线播放、�
 
 启动
 ----
-1. 如果使用安装程序（Lumareel-0.23.0-windows-x64-setup.exe）：双击运行，按向导完成安装；默认按当前用户安装到 %LOCALAPPDATA%\Programs\Lumareel，并创建开始菜单快捷方式（桌面快捷方式与“打开方式”注册可在安装向导中勾选）。可在 Windows「设置 → 应用」或开始菜单卸载；卸载不会删除你的媒体库、设置、截图、录制与下载文件。
+1. 如果使用安装程序（Lumareel-0.24.0-windows-x64-setup.exe）：双击运行，按向导完成安装；默认按当前用户安装到 %LOCALAPPDATA%\Programs\Lumareel，并创建开始菜单快捷方式（桌面快捷方式与“打开方式”注册可在安装向导中勾选）。可在 Windows「设置 → 应用」或开始菜单卸载；卸载不会删除你的媒体库、设置、截图、录制与下载文件。
 2. 便携版：直接双击 lumareel.exe 即可使用。
 3. 也可以右键 Install-Lumareel.ps1，选择“使用 PowerShell 运行”，或在 PowerShell 中执行：
    powershell -ExecutionPolicy Bypass -File .\Install-Lumareel.ps1
@@ -30,7 +30,7 @@ Lumareel 是一个本地优先的桌面视频播放器：本地/在线播放、�
 安装向导语言
 ------------
 - 安装 / 卸载向导提供简体中文与英文界面，按 Windows 显示语言自动选择；主向导页面使用对应语言，由 Windows 提供的部分系统按钮会随系统语言显示。
-- 也可以用命令行强制指定：`Lumareel-0.23.0-windows-x64-setup.exe /LANG=english` 或 `/LANG=chinese`。
+- 也可以用命令行强制指定：`Lumareel-0.24.0-windows-x64-setup.exe /LANG=english` 或 `/LANG=chinese`。
 
 没有 ffmpeg 时：截图、悬停帧预览与片段录制不可用；没有 yt-dlp 时：链接解析与下载不可用。
 本地播放、媒体库、视频列表、SRT 字幕与片头片尾/A-B 循环不依赖这些工具。
@@ -101,12 +101,13 @@ Lumareel 是一个本地优先的桌面视频播放器：本地/在线播放、�
 ----------
 - 强调色为柔和浅蓝（腾讯浅蓝风格），用于 logo、主按钮、页面小标题、滑块、开关与进度条。
 - 媒体库卡片悬停时轻微放大，显示蓝色描边、播放浮层与移除按钮；主要可点击控件显示手型光标。
+- 标题栏拖动保留 Windows DWM 合成框（只隐藏系统标题栏），修复拖动时视频/界面掉帧刷新；双击标题栏仍可最大化/还原。
 
 界面与字体
 ----------
 - 中性炭黑/深灰配色，柔和浅蓝只用于主操作与少量强调。
 - 内置 Noto Sans SC 字体（SIL Open Font License 1.1，见 OFL-NotoSansSC.txt）。
-- 版本信息：0.23.0+23。
+- 版本信息：0.24.0+24。
 
 许可证与安全提示
 ----------------

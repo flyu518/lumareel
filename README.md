@@ -167,7 +167,7 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
   - Debug/Release entitlements 关闭 App Sandbox（保留网络客户端与 Debug JIT/VM 服务权限），以支持外部 ffmpeg / yt-dlp / whisper-cli 子进程、任意媒体路径与 Keychain CLI
   - `Info.plist` 增加显示名、视频分类、高分屏与 9 种视频扩展名的文档类型（Viewer / Alternate，不抢占默认播放器）
   - `AppDelegate.swift` + `MainFlutterWindow.swift` + Dart `MethodChannel("lumareel/open_files")`：Finder / `open -a Lumareel <file>` 打开文件转发到 `controller.openPath()`，启动前事件排队
-  - `main.dart` 仅在 Windows 调用 `setAsFrameless()`；`ffmpegPath()` 增加 PATH 回退；Whisper 本地运行时发现同时支持 `whisper-cli` / `whisper` / `main`（无 `.exe`）与 Windows 名称
+  - `main.dart` 当时在 Windows 调用 `setAsFrameless()`（0.24.0 起改为仅隐藏标题栏并保留 DWM 合成框，见第二十七阶段）；`ffmpegPath()` 增加 PATH 回退；Whisper 本地运行时发现同时支持 `whisper-cli` / `whisper` / `main`（无 `.exe`）与 Windows 名称
   - 新增 [docs/MACOS.md](docs/MACOS.md)：构建步骤、外部工具、Keychain、签名/公证参考与 Mac 实机验收清单
 - [x] **第二十四阶段（A-B 步骤条与长按倍速）**
   - 设置 A 点后，播放控制条时间轴上方出现内联 A-B 步骤条：`A 时间` / `在此设 B 点`（或 `B 时间`）/ 操作提示 / `清除`；无需回到工具面板
@@ -187,6 +187,11 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
   - 所有可点击控件使用明确手型光标（主按钮、侧栏、筛选、排序、媒体卡片、关闭按钮、开关等）；媒体库卡片悬停时轻微放大、蓝色描边与阴影增强、出现播放浮层与移除按钮
   - 修复音量静音/恢复：静音不改变音量值，再次点击恢复静音前音量；实测 80% → 静音 → 80%，SQLite 始终保持 0.8
   - 刷新 README 主要截图（播放、设置、媒体库、字幕工坊、工具、书签、A-B、长按、悬停预览、托盘、迷你窗、安装向导）
+- [x] **第二十七阶段（修复拖动时视频/界面闪断）**
+  - 进一步定位到根因：Windows 上调用 `setAsFrameless()` 强制剥离 DWM 合成框后，拖动窗口期间视频纹理层在部分帧丢失/不同步（对运行中应用的 30fps 桌面复制录屏统计：199 帧中 19 帧视频层消失，仅剩 UI），表现为拖动时不断“刷新/闪断”
+  - 修复：不再调用 `setAsFrameless()`，只通过 `TitleBarStyle.hidden` 隐藏系统标题栏，保留 Windows DWM 合成框；自定义标题栏、按下即拖动、双击最大化/还原、迷你小窗恢复按钮保持不变
+  - 验证：0.24.0 标题栏 45 步慢速拖动窗口坐标与光标逐帧 1:1 同步，单击不位移，双击最大化到 `(-11,-11,3851,2099)` 再双击还原；托盘、迷你小窗、睡眠定时、双音轨、逐帧、云端密钥冒烟通过；Whisper 模型重下本轮遇到 hf-mirror HTTP 429 限流，已有模型备份恢复且 SHA-256 一致（前序轮次已真实验证下载成功）
+  - 版本 0.24.0+24，重新打包安装程序、便携 ZIP 与安装版升级验证
 - [ ] 能力提供方 / 可选组件包与云端 ASR
 - [ ] 代码签名、最终许可证确认与 macOS 实机验证/打包
 
@@ -226,9 +231,9 @@ pwsh -File tool\package_windows.ps1 -SkipBuild -NoInstaller
 
 输出：
 
-- 暂存目录：`build\package\Lumareel-0.23.0-windows-x64\`
-- 安装程序：`dist\Lumareel-0.23.0-windows-x64-setup.exe`
-- 便携压缩包：`dist\Lumareel-0.23.0-windows-x64-portable.zip`
+- 暂存目录：`build\package\Lumareel-0.24.0-windows-x64\`
+- 安装程序：`dist\Lumareel-0.24.0-windows-x64-setup.exe`
+- 便携压缩包：`dist\Lumareel-0.24.0-windows-x64-portable.zip`
 - 演示媒体（随发布另附的测试样片）：`dist\Lumareel-demo-media.zip`（15 秒彩条测试片段 + 字幕 + 双音轨样片）
 
 生成安装程序需要本机有 Inno Setup 6（`ISCC.exe` 在 PATH 中，或默认位于 `%LOCALAPPDATA%\Programs\Inno Setup 6` / `Program Files (x86)\Inno Setup 6`）；找不到时只跳过安装程序并给出警告，仍会生成便携 ZIP。安装程序默认按当前用户安装、卸载保留用户数据；安装向导提供简体中文与英文界面，按 Windows 显示语言自动选择（中文系统默认中文，其他系统回退英文，也可用 `/LANG=english` / `/LANG=chinese` 指定）。便携包默认不包含 ffmpeg / yt-dlp / whisper.cpp / 模型（见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）；压缩包内提供 `tool\fetch_tools.ps1` 与 `Install-Lumareel.ps1`。个人便携备份可用 `-IncludeTools` 把本机 `tools\` 一起打进包。
@@ -255,7 +260,7 @@ flutter test
 
 当前 40 项测试覆盖 SRT 解析、剧集文件名识别、SQLite 媒体/剧集/多列表/下载任务/字幕任务/片头片尾/书签、数据库重开、yt-dlp 格式/进度解析、剪贴板 URL 提取、字幕格式化、字幕延迟计算与格式化、睡眠定时剩余时间格式化、音轨显示名格式化、云端 Base URL/模型归一化与 Provider 就绪检查、媒体库多关键词搜索/状态筛选/时长筛选/5 种排序、滚轮音量换算、工具校验文件解析/SHA-256/大小格式化、真实 ffmpeg 字幕流水线，以及录制参数构建与真实 MP4 / GIF / 字幕烧录导出。
 
-Windows 实机已验证：`--tray-smoke`、`--mini-smoke`、`--sleep-smoke`、`--audio-smoke`、`--frame-smoke`、`--cloud-smoke`、`--tools-smoke`、`--record-clip` 与真实本地 Whisper 识别；真实鼠标/键盘事件覆盖右键菜单、A-B 循环（含回跳与清除）、长按 2×、滚轮音量、单击暂停/恢复、双击极简全屏、悬停帧预览；0.23.0 追加验证了标题栏拖动（45 步慢速拖动窗口位置与光标 1:1 同步）、单击标题栏不位移、双击最大化/还原、迷你小窗拖动与恢复按钮、静音恢复原音量（80% → 静音 → 80%）、手型光标与媒体库卡片悬停；安装程序完成静默安装/卸载与中英文向导截图检查。构建版本 0.23.0+23。
+Windows 实机已验证：`--tray-smoke`、`--mini-smoke`、`--sleep-smoke`、`--audio-smoke`、`--frame-smoke`、`--cloud-smoke`、`--tools-smoke`、`--record-clip` 与真实本地 Whisper 识别；真实鼠标/键盘事件覆盖右键菜单、A-B 循环（含回跳与清除）、长按 2×、滚轮音量、单击暂停/恢复、双击极简全屏、悬停帧预览；0.23.0 追加验证了标题栏拖动（45 步慢速拖动窗口位置与光标 1:1 同步）、单击标题栏不位移、双击最大化/还原、迷你小窗拖动与恢复按钮、静音恢复原音量（80% → 静音 → 80%）、手型光标与媒体库卡片悬停；0.24.0 修复拖动掉帧根因并复验标题栏拖动、双击最大化/还原与窗口冒烟；安装程序完成静默安装/卸载、升级验证与中英文向导截图检查。构建版本 0.24.0+24。
 
 ## 当前限制与未验证项
 
@@ -270,10 +275,10 @@ Windows 实机已验证：`--tray-smoke`、`--mini-smoke`、`--sleep-smoke`、`-
 - 系统托盘已通过 `--tray-smoke` 验证隐藏/恢复/关闭到托盘，并用 UI Automation 与截图确认托盘图标出现在隐藏图标面板；托盘右键菜单点击未做人工验收。Windows 11 默认收进隐藏图标面板；macOS 托盘行为未实机验证。睡眠定时（到点真实暂停）与迷你小窗（尺寸/置顶/恢复）已通过 `--sleep-smoke` / `--mini-smoke` 验证；“播完暂停”分支未单独自动化测试。音轨切换与逐帧步进已通过 `--audio-smoke` / `--frame-smoke` 验证；音轨选择不跨重启保存，精确跳转提供 ±0.1 秒微调而非任意毫秒输入。
 - 真实鼠标事件（Win32 鼠标注入 + 截图）已验证：右键快捷菜单、设 A 点 / 设 B 点、时间轴 A/B 标记与区间高亮、步骤条「清除」、循环回跳（A=00:05 / B=00:09 时位置在 05–09 间循环，清除后继续播放到 00:12 / 00:14）、长按 2× 与松开恢复（不修改持久化 speed）、滚轮音量（1.00→0.95→1.00）、单击暂停/恢复、双击进入极简全屏、Esc 恢复、时间轴悬停帧预览。工具面板、书签面板、设置页开关、托盘右键菜单、搜索/筛选/排序控件尚未逐项做真实鼠标点击验收；极简全屏中的完整鼠标/键盘交互与 macOS 对应行为未验证。
 - Windows 安装程序已真实验证静默安装 → 安装版 `--tray-smoke` → 静默卸载、9 种视频格式的「打开方式」注册与卸载清理、中文安装向导界面（模式选择、欢迎页、目标位置、附加任务、退出确认）；以 `/LANG=english` 验证了英文主向导界面（模式选择与退出确认中的系统按钮由 Windows 提供，随系统语言显示）。安装包尚未做代码签名（SmartScreen 可能提示），`tool/sign_windows.ps1` 仅验证了无证书/缺少 PFX 的参数校验，尚未用真实证书签名；安装向导按 Windows 显示语言自动选择中/英文，未强制设置默认播放器、未注册右键菜单、卸载默认保留用户数据；macOS 安装包与公证尚未进行。
-- 无边框窗口的边缘缩放、桌面录屏与组件包市场尚未实现；拖动窗口的通知抑制依赖 window_manager 的移动事件与 1.4 秒兜底定时器。
+- 窗口边缘缩放的鼠标操作、桌面录屏与组件包市场尚未单独验收/实现；拖动窗口的通知抑制依赖 window_manager 的移动事件与 220ms/260ms 定时器。
 - macOS 兼容配置已补齐并做静态校验（Podfile、entitlements、Info.plist 文档类型、Finder 打开文件转发、ffmpeg PATH 回退、Whisper 非 .exe 查找，详见 [docs/MACOS.md](docs/MACOS.md)），但尚未在 Mac 实机上执行 `pod install`、构建、运行、签名与公证；Swift 文件打开通道、nativeapi 窗口/托盘行为与 Keychain CLI 均需实机验证。
 - 便携包与安装包未做代码签名，首次运行可能触发 SmartScreen；应用自身许可证待定，第三方组件与再分发注意点见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
-- 窗口拖动手感与刷新抑制已在当前 150% 缩放、双显示器环境验证；未逐一测试所有 DPI 组合下的跨屏拖动。拖动期间播放头/字幕时钟会暂停更新，松开后恢复，这是为了避免移动窗口时界面抖动。
+- 窗口拖动手感与刷新抑制已在当前 150% 缩放、双显示器环境验证；未逐一测试所有 DPI 组合下的跨屏拖动。拖动期间播放头/字幕时钟会暂停更新，松开后恢复，这是为了避免移动窗口时界面抖动。0.24.0 通过保留 DWM 合成框修复视频纹理掉帧；本轮 Whisper 模型重下冒烟因 hf-mirror HTTP 429 限流未完成，模型备份已恢复并校验一致，前序轮次已验证下载成功。
 - 静音状态只在本次运行中生效（音量值会跨重启保留）；旧版本曾把 0 写入音量设置，本版会将已保存的 0 视为静音，点击恢复为 100% 或重新拖动音量。媒体库卡片的悬停放大/播放浮层/移除按钮已截图与光标验证，移除按钮尚未单独点击验收。
 
 ## 目录

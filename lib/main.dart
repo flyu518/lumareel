@@ -214,9 +214,10 @@ Future<void> main(List<String> args) async {
 
   unawaited(
     wm.windowManager.waitUntilReadyToShow(options, () async {
-      if (Platform.isWindows) {
-        await wm.windowManager.setAsFrameless();
-      }
+      // Keep the native DWM compositor frame and only hide the title bar
+      // (TitleBarStyle.hidden). Forcing an explicit frameless window with
+      // setAsFrameless() caused the video/UI surface to drop frames while the
+      // window was being dragged on Windows.
       await wm.windowManager.setBackgroundColor(LColors.window);
       await wm.windowManager.show();
       await wm.windowManager.focus();

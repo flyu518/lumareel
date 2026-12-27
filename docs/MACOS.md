@@ -10,7 +10,7 @@
 | App Sandbox | `DebugProfile.entitlements` / `Release.entitlements` 关闭 `com.apple.security.app-sandbox`，保留 `com.apple.security.network.client`；Debug 保留 `allow-jit` 与 `network.server`。原因：Lumareel 需要启动外部 `ffmpeg` / `yt-dlp` / `whisper-cli` 子进程、访问用户选择的任意磁盘媒体、调用 `/usr/bin/security` 读写 Keychain。 |
 | Info.plist | 增加 `CFBundleDisplayName = Lumareel`、`LSApplicationCategoryType = public.app-category.video`、`NSHighResolutionCapable = true`，以及 9 种视频扩展名的 `CFBundleDocumentTypes`（Viewer / Alternate，不抢占默认播放器）。 |
 | Finder 打开文件 | `AppDelegate.swift` 重写 `application(_:openFiles:)`，启动前收到的文件先入队；`MainFlutterWindow.swift` 创建 `FlutterMethodChannel("lumareel/open_files")`；Dart `main.dart` 启动后注册处理器并调用 `getPendingFiles`，将首个存在的文件交给 `controller.openPath()`。 |
-| 窗口 | `main.dart` 仅在 Windows 调用 `setAsFrameless()`；macOS 使用 `TitleBarStyle.hidden` 隐藏系统标题栏，保留自定义标题栏与窗口按钮。 |
+| 窗口 | 各平台统一使用 `TitleBarStyle.hidden` 隐藏系统标题栏并保留自定义标题栏与窗口按钮；0.24.0 起 Windows 不再调用 `setAsFrameless()`（保留 DWM 合成框以修复拖动视频掉帧），macOS 行为不变。 |
 | 外部工具查找 | `YtDlpService.ffmpegPath()` 在 tools 目录/应用目录未找到时回退到 PATH（适配 Homebrew 的 `/opt/homebrew/bin` 或 `/usr/local/bin`）。`WhisperCppAsrProvider.discover()` 同时识别 `whisper-cli` / `whisper` / `main`（无 `.exe`）与 Windows 的 `.exe` 名称。 |
 | 工具与模型管理 | `ToolManager` 在 macOS 上只支持自动下载 Whisper tiny 模型（`~/Library/Application Support/com.lumareel.lumareel/tools/ggml-tiny.bin`）；`yt-dlp` / `ffmpeg` 需通过 Homebrew 或手动放入 tools/PATH。Whisper 本地运行时需从源码构建并放入 tools。 |
 | 云端翻译密钥 | `SecretStore` 在 macOS 使用 `/usr/bin/security` 读写 Keychain（`find-generic-password` / `add-generic-password` / `delete-generic-password`，service `com.lumareel.lumareel.lumareel_openai_api_key`，account `lumareel`）。沙盒关闭后该子进程方式可用；尚未在 Mac 上实测。 |
