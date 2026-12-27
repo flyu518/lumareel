@@ -14,6 +14,7 @@ import 'package:lumareel/models/subtitle_task.dart';
 import 'package:lumareel/services/lumareel_database.dart';
 import 'package:lumareel/services/library_filter.dart';
 import 'package:lumareel/services/providers.dart';
+import 'package:lumareel/services/player_gestures.dart';
 import 'package:lumareel/services/recording.dart';
 import 'package:lumareel/services/series_parser.dart';
 import 'package:lumareel/services/sleep_timer.dart';
@@ -960,6 +961,15 @@ void main() {
       expect(libraryDurationFilterLabels, hasLength(4));
       expect(librarySortLabel('unknown'), '最近播放');
     });
+  });
+
+  test('mouse wheel notches adjust volume in 5% steps and clamp to range', () {
+    expect(volumeAfterNotch(0.5, 1), closeTo(0.55, 1e-9));
+    expect(volumeAfterNotch(0.5, -1), closeTo(0.45, 1e-9));
+    expect(volumeAfterNotch(0.5, 2), closeTo(0.60, 1e-9));
+    expect(volumeAfterNotch(0.98, 1), 1.0);
+    expect(volumeAfterNotch(0.02, -1), 0.0);
+    expect(volumeAfterNotch(0.5, 0), 0.5);
   });
 
   testWidgets('poster artwork renders without assets', (tester) async {

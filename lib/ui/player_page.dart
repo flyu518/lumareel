@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:window_manager/legacy.dart' as wm;
@@ -11,6 +12,7 @@ import 'package:window_manager/legacy.dart' as wm;
 import '../app_controller.dart';
 import '../models/subtitle_cue.dart';
 import '../theme.dart';
+import 'bookmarks_dialog.dart';
 import 'dialogs.dart';
 import 'player_tools.dart';
 import 'widgets.dart';
@@ -82,7 +84,30 @@ class _Stage extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           if (media != null)
-            _VideoHost(controller: c)
+            Positioned.fill(
+              child: Listener(
+                onPointerSignal: (event) {
+                  if (event is PointerScrollEvent &&
+                      event.scrollDelta.dy != 0) {
+                    unawaited(c.adjustVolumeByScroll(event.scrollDelta.dy));
+                  }
+                },
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => unawaited(c.togglePlay()),
+                  onDoubleTap: () => unawaited(c.setMinimalMode(!minimal)),
+                  onSecondaryTapDown: (details) => unawaited(
+                    _showStageContextMenu(
+                      context,
+                      c,
+                      details.globalPosition,
+                      minimal: minimal,
+                    ),
+                  ),
+                  child: _VideoHost(controller: c),
+                ),
+              ),
+            )
           else
             const LumareelPoster(variant: 0),
 
@@ -1279,6 +1304,137 @@ class _MetaRow extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+Future<void> _showStageContextMenu(
+  BuildContext context,
+  LumareelController c,
+  Offset globalPosition, {
+  required bool minimal,
+}) async {
+  if (c.current == null) return;
+  final overlay = Overlay.of(context).context.findRenderObject();
+  if (overlay is! RenderBox) return;
+  final position = RelativeRect.fromRect(
+    Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 0, 0),
+    Offset.zero & overlay.size,
+  );
+  PopupMenuItem<String> item(
+    String value,
+    IconData icon,
+    String label, {
+    String? hint,
+    Color? color,
+  }) {
+    return PopupMenuItem<String>(
+      value: value,
+      height: 36,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(
+        children: [
+          Icon(icon, size: 16, color: color ?? LColors.muted),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(fontSize: 12.5, color: color ?? LColors.text),
+            ),
+          ),
+          if (hint != null)
+            Text(
+              hint,
+              style: const TextStyle(fontSize: 10, color: LColors.muted2),
+            ),
+        ],
+      ),
+    );
+  }
+
+  const recordColor = Color(0xFFDE958C);
+  final selected = await showMenu<String>(
+    context: context,
+    position: position,
+    color: LColors.panel,
+    elevation: 14,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+      side: const BorderSide(color: LColors.line),
+    ),
+    items: [
+      item(
+        'play',
+        c.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+        c.playing ? '暂停' : '播放',
+      ),
+      item('screenshot', Icons.photo_camera_outlined, '截图当前帧', hint: 'S'),
+      item(
+        'record',
+        c.recording
+            ? Icons.stop_circle_outlined
+            : Icons.fiber_manual_record_outlined,
+        c.recording ? '停止并保存录制' : '开始录制片段',
+        hint: 'R',
+        color: c.recording ? recordColor : null,
+      ),
+      const PopupMenuDivider(height: 8, color: LColors.line),
+      item(
+        'bookmark',
+        Icons.bookmark_add_outlined,
+        '在 ${formatClock(c.position)} 添加书签',
+        hint: 'M',
+      ),
+      item('bookmarks', Icons.bookmarks_outlined, '书签面板', hint: 'K'),
+      item('loop_a', Icons.first_page_rounded, '设 A 点'),
+      item('loop_b', Icons.last_page_rounded, '设 B 点'),
+      if (c.loopAms != null)
+        item('loop_clear', Icons.loop_rounded, '清除 A-B 循环'),
+      item('tools', Icons.tune_rounded, '播放工具（片头片尾 / 字幕 / 睡眠）', hint: 'T'),
+      if (c.currentSeries != null)
+        item('series', Icons.video_library_outlined, '剧集列表', hint: 'L'),
+      const PopupMenuDivider(height: 8, color: LColors.line),
+      item(
+        'minimal',
+        Icons.open_in_full_rounded,
+        minimal ? '退出极简全屏' : '极简全屏',
+        hint: 'B',
+      ),
+      item('mini', Icons.picture_in_picture_alt_rounded, '迷你置顶小窗', hint: 'P'),
+      item('shortcuts', Icons.keyboard_outlined, '快捷键与设置'),
+    ],
+  );
+  if (selected == null || !context.mounted) return;
+  switch (selected) {
+    case 'play':
+      await c.togglePlay();
+    case 'screenshot':
+      await c.takeScreenshot();
+    case 'record':
+      if (c.recording) {
+        await c.stopRecording();
+      } else {
+        await c.startRecording();
+      }
+    case 'bookmark':
+      await c.addBookmark();
+    case 'bookmarks':
+      if (context.mounted) await showBookmarksDialog(context, c);
+    case 'loop_a':
+      c.setLoopPointA();
+    case 'loop_b':
+      c.setLoopPointB();
+    case 'loop_clear':
+      c.clearLoop();
+    case 'tools':
+      if (context.mounted) await showPlayerToolsDialog(context, c);
+    case 'series':
+      if (context.mounted) await showSeriesDrawer(context, c);
+    case 'minimal':
+      await c.setMinimalMode(!minimal);
+    case 'mini':
+      await c.setMiniMode(true);
+    case 'shortcuts':
+      c.setSection(AppSection.settings);
   }
 }
 

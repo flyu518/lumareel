@@ -29,6 +29,7 @@ import 'services/lumareel_database.dart';
 import 'services/library_filter.dart';
 import 'services/providers.dart';
 import 'services/recording.dart';
+import 'services/player_gestures.dart';
 import 'services/secret_store.dart';
 import 'services/series_parser.dart';
 import 'services/subtitle_pipeline.dart';
@@ -73,6 +74,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
   bool screenshotWithSubtitles = false;
   double volume = 1.0;
   double speed = 1.0;
+  double _scrollVolumeAccumulator = 0;
   String? subtitleName;
   String? subtitlePath;
   String? error;
@@ -934,6 +936,27 @@ class LumareelController extends ChangeNotifier with TrayListener {
     await player.setVolume(volume);
     unawaited(_saveSettings());
     _notify();
+  }
+
+  Future<void> adjustVolumeByScroll(double scrollDeltaY) async {
+    if (scrollDeltaY == 0) return;
+    int notches;
+    if (scrollDeltaY.abs() >= 30) {
+      // Discrete mouse-wheel notch: Windows Flutter reports ~50, other
+      // platforms may report ~120; treat one event as one 5% notch.
+      _scrollVolumeAccumulator = 0;
+      notches = scrollDeltaY < 0 ? 1 : -1;
+    } else {
+      // High-resolution trackpad / smooth scrolling: accumulate small deltas.
+      _scrollVolumeAccumulator -= scrollDeltaY;
+      if (_scrollVolumeAccumulator.abs() < 40) return;
+      notches = (_scrollVolumeAccumulator / 40).truncate();
+      _scrollVolumeAccumulator -= notches * 40;
+    }
+    final next = volumeAfterNotch(volume, notches);
+    if ((next - volume).abs() < 0.001) return;
+    await setVolume(next);
+    _setNotice('音量 ${(next * 100).round()}%');
   }
 
   Future<void> cycleSpeed() async {

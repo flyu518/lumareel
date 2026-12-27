@@ -22,6 +22,7 @@ theme.dart               设计 token 与全局主题
   sleep_timer.dart       睡眠定时剩余时间格式化
   secret_store.dart      云端密钥安全存储（Windows DPAPI / macOS Keychain / 文件回退）
   library_filter.dart    媒体库搜索/筛选/排序纯函数与中文标签
+  player_gestures.dart   鼠标滚轮音量换算
 ui/
   app_shell.dart         标题栏、侧边栏、页头、页面路由
   player_page.dart       播放舞台、字幕叠加、控制条、字幕列表、文件信息、迷你置顶小窗
@@ -75,6 +76,7 @@ packaging/               便携版说明模板
 - 音轨与逐帧：控制器订阅 `player.stream.tracks` 把音轨映射为 `AudioTrackOption(id,label,details)`，`selectedAudioTrackId` 跟随 `player.stream.track`；`selectAudioTrack(id)` 从 `player.state.tracks.audio` 找目标并调用 `player.setAudioTrack`。`stepFrame(direction)` 先暂停并稍等位置刷新，读取 mpv `container-fps`（默认 30fps）得到帧间隔，再用 `seekTo` 精确移动 ±1 帧；`seekByMilliseconds` 提供 ±0.1 秒微调；`, / .` 快捷键与工具面板按钮触发。`--audio-smoke` / `--frame-smoke` 提供真实验证。
 - 云端翻译配置：`SecretStore` 在 Windows 通过 FFI 调用 `crypt32.dll` 的 `CryptProtectData / CryptUnprotectData`（附带固定 entropy，当前用户作用域、禁止 UI），把密文写入应用数据目录 `secrets/<key>.bin`；macOS 通过 `/usr/bin/security` 读写 Keychain；其他平台回退为 base64 文件。控制器 `init` 读取 `cloudBaseUrl/cloudModel` 设置和密钥（无保存密钥时回退 `LUMAREEL_OPENAI_API_KEY`）；`saveCloudConfig()` 写安全存储与设置，`clearCloudApiKey()` 删除密钥并回退环境变量，`testCloudConnection()` 用 `cloudTranslator.testConnection()` 发送最小 chat 请求；`_runSubtitleTask` 与 Studio 状态均使用 `cloudTranslator` / `cloudTranslationReady`。`--cloud-smoke` 自动验证安全存储读写、密钥不以明文出现在密文文件或 SQLite、失败测试与清除流程。
 - 媒体库搜索/筛选/排序：`filterAndSortLibrary()` 对 `libraryItems` 做多关键词标题/文件名匹配、字幕状态（有/无字幕）、观看状态（观看中/未开始）、时长区间（<10 / 10–60 / >60 分钟）过滤与 5 种排序；控制器保存 `libraryFilter`、`libraryDurationFilter`、`librarySort` 到 `app_settings`，`libraryQuery` 仅保留在会话内；`LibraryPage` 为 StatefulWidget，搜索框 + 排序 PopupMenu + `LFilterChip` 筛选条 + 无结果空状态；海报 variant 使用媒体在完整库中的原始索引保持稳定。
+- 鼠标交互：`_Stage` 用 `Listener(onPointerSignal)` 捕获 `PointerScrollEvent`，调用 `adjustVolumeByScroll()`（离散滚轮事件一格 ±0.05，触控板小增量累积到 40 后按 `volumeAfterNotch()` 步进并夹在 0–1）调节音量；`GestureDetector` 在视频层处理单击 `togglePlay`、双击 `setMinimalMode(!minimal)` 与 `onSecondaryTapDown` 打开 `_showStageContextMenu()`（`showMenu`，深色圆角菜单，包含播放/截图/录制/书签/书签面板/A-B/工具/剧集/极简/迷你/设置入口，操作复用控制器与现有弹窗）。
 - 解析/下载依赖的 `yt-dlp.exe`、`ffmpeg.exe`、`ffprobe.exe` 放在应用数据目录 `tools/`（Windows 为 `%APPDATA%\com.lumareel\lumareel\tools\`），不进入仓库；可用 `tool/fetch_tools.ps1` 重新获取。
 
 ## 2. 能力提供方（Provider）与可选组件包（Pack）
