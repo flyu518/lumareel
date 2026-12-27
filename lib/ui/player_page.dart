@@ -791,6 +791,20 @@ class _PlayerControlsState extends State<_PlayerControls> {
     final remoteTask = c.current?.isRemote == true
         ? c.downloadTaskForUrl(c.currentRemoteSourceUrl ?? c.current!.path)
         : null;
+    final previous = c.queuedPreviousItem;
+    final next = c.queuedNextItem;
+    final navNoun = c.currentSeries != null ? '集' : '项';
+    final queueEmptyTip = '当前没有可切换的列表';
+    final previousTip = !c.hasPlaybackQueue
+        ? queueEmptyTip
+        : previous == null
+        ? '已经是第一$navNoun'
+        : '上一$navNoun · PageUp';
+    final nextTip = !c.hasPlaybackQueue
+        ? queueEmptyTip
+        : next == null
+        ? '已经是最后一$navNoun'
+        : '下一$navNoun · PageDown';
     final shownPosition = _dragValue != null && totalMs > 0
         ? Duration(milliseconds: (totalMs * _dragValue!).round())
         : c.position;
@@ -857,6 +871,12 @@ class _PlayerControlsState extends State<_PlayerControls> {
           Row(
             children: [
               _TransportButton(
+                icon: Icons.skip_previous_rounded,
+                tooltip: previousTip,
+                onTap: previous == null ? null : c.playPreviousInQueue,
+              ),
+              const SizedBox(width: 2),
+              _TransportButton(
                 icon: Icons.replay_10_rounded,
                 tooltip: '后退 10 秒',
                 onTap: () => c.seekBy(-10),
@@ -868,6 +888,12 @@ class _PlayerControlsState extends State<_PlayerControls> {
                 icon: Icons.forward_10_rounded,
                 tooltip: '前进 10 秒',
                 onTap: () => c.seekBy(10),
+              ),
+              const SizedBox(width: 2),
+              _TransportButton(
+                icon: Icons.skip_next_rounded,
+                tooltip: nextTip,
+                onTap: next == null ? null : c.playNextInQueue,
               ),
               const SizedBox(width: 8),
               MiniIconButton(
@@ -956,19 +982,6 @@ class _PlayerControlsState extends State<_PlayerControls> {
                 ),
                 const SizedBox(width: 2),
               ],
-              if (c.duration.inMilliseconds > 0 &&
-                  c.position.inMilliseconds >=
-                      c.duration.inMilliseconds - 500 &&
-                  c.queuedNextItem != null) ...[
-                LButton(
-                  label: '下一集',
-                  icon: Icons.skip_next_rounded,
-                  kind: LButtonKind.primary,
-                  height: 30,
-                  onTap: c.playNextInQueue,
-                ),
-                const SizedBox(width: 4),
-              ],
               _TextControl(
                 label: '${c.speed}x',
                 tooltip: '播放速度',
@@ -1039,7 +1052,7 @@ class _TransportButton extends StatelessWidget {
 
   final IconData icon;
   final String tooltip;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -1316,19 +1329,28 @@ Future<void> _showStageContextMenu(
     String label, {
     String? hint,
     Color? color,
+    bool enabled = true,
   }) {
     return PopupMenuItem<String>(
       value: value,
+      enabled: enabled,
       height: 36,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Row(
         children: [
-          Icon(icon, size: 16, color: color ?? LColors.muted),
+          Icon(
+            icon,
+            size: 16,
+            color: enabled ? (color ?? LColors.muted) : LColors.muted2,
+          ),
           const SizedBox(width: 9),
           Expanded(
             child: Text(
               label,
-              style: TextStyle(fontSize: 12.5, color: color ?? LColors.text),
+              style: TextStyle(
+                fontSize: 12.5,
+                color: enabled ? (color ?? LColors.text) : LColors.muted2,
+              ),
             ),
           ),
           if (hint != null)
@@ -1345,6 +1367,9 @@ Future<void> _showStageContextMenu(
   final remoteTask = c.current?.isRemote == true
       ? c.downloadTaskForUrl(c.currentRemoteSourceUrl ?? c.current!.path)
       : null;
+  final previous = c.queuedPreviousItem;
+  final next = c.queuedNextItem;
+  final navNoun = c.currentSeries != null ? '集' : '项';
   final selected = await showMenu<String>(
     context: context,
     position: position,
@@ -1359,6 +1384,20 @@ Future<void> _showStageContextMenu(
         'play',
         c.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
         c.playing ? '暂停' : '播放',
+      ),
+      item(
+        'previous',
+        Icons.skip_previous_rounded,
+        previous == null ? '已经是第一$navNoun' : '上一$navNoun',
+        hint: previous == null ? null : 'PageUp',
+        enabled: previous != null,
+      ),
+      item(
+        'next',
+        Icons.skip_next_rounded,
+        next == null ? '已经是最后一$navNoun' : '下一$navNoun',
+        hint: next == null ? null : 'PageDown',
+        enabled: next != null,
       ),
       item(
         'playlist_loop',
@@ -1459,6 +1498,10 @@ Future<void> _showStageContextMenu(
   switch (selected) {
     case 'play':
       await c.togglePlay();
+    case 'previous':
+      await c.playPreviousInQueue();
+    case 'next':
+      await c.playNextInQueue();
     case 'playlist_loop':
       await c.toggleLoopPlaylist();
     case 'reload':

@@ -351,6 +351,29 @@ class LumareelController extends ChangeNotifier with TrayListener {
     return null;
   }
 
+  /// The previous item in the active playback queue, respecting list-loop.
+  MediaItem? get queuedPreviousItem {
+    final queue = _playQueue;
+    if (queue == null || queue.isEmpty) return null;
+    for (final i in playlistPreviousOrder(
+      queue.length,
+      _queueIndex,
+      wrap: loopPlaylist,
+    )) {
+      if (i == _queueIndex) continue;
+      final item = mediaAtPath(queue[i]);
+      if (item != null &&
+          _isPathPlayable(item.path) &&
+          item.path != current?.path) {
+        return item;
+      }
+    }
+    return null;
+  }
+
+  /// Whether there is an active playback queue to navigate within.
+  bool get hasPlaybackQueue => _playQueue != null && _playQueue!.isNotEmpty;
+
   /// Items of the active playback queue, in queue order.
   List<MediaItem> get queuedItems {
     final queue = _playQueue;
@@ -2328,9 +2351,39 @@ final args = <String>[
     return null;
   }
 
+  /// Moves manually to the next or previous item in the playlist shown in the
+  /// side panel. Unlike [_advanceQueue] (which runs after natural completion)
+  /// this keeps the current item's playback position, so returning to it
+  /// resumes where the user left off. Missing entries are skipped and the
+  /// current index is never replayed as a fallback.
+  Future<bool> _stepQueue(int direction) async {
+    final queue = _playQueue;
+    if (queue == null || queue.isEmpty) return false;
+    final order = direction < 0
+        ? playlistPreviousOrder(queue.length, _queueIndex, wrap: loopPlaylist)
+        : playlistAdvanceOrder(queue.length, _queueIndex, wrap: loopPlaylist);
+    for (final i in order) {
+      if (i == _queueIndex) continue;
+      final path = queue[i];
+      if (!_isPathPlayable(path) || path == current?.path) continue;
+      _queueIndex = i;
+      // _openMedia saves the outgoing item via _syncCurrentPosition/_persistMedia
+      // before resetting the position, so do not zero it here.
+      await _openPathInternal(path, autoplay: true, seedQueue: false);
+      return true;
+    }
+    return false;
+  }
+
   Future<void> playNextInQueue() async {
-    if (!await _advanceQueue(wrap: loopPlaylist)) {
-      _setNotice('已经是最后一个视频了');
+    if (!await _stepQueue(1)) {
+      _setNotice(currentSeries != null ? '已经是最后一集了' : '已经是最后一项了');
+    }
+  }
+
+  Future<void> playPreviousInQueue() async {
+    if (!await _stepQueue(-1)) {
+      _setNotice(currentSeries != null ? '已经是第一集了' : '已经是第一项了');
     }
   }
 

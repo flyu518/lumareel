@@ -1358,6 +1358,15 @@ void main() {
       expect(playlistAdvanceOrder(0, 0, wrap: true), isEmpty);
     });
 
+    test('orders manual previous-item navigation with and without wrap', () {
+      expect(playlistPreviousOrder(3, 2, wrap: false), [1, 0]);
+      expect(playlistPreviousOrder(3, 2, wrap: true), [1, 0, 2]);
+      expect(playlistPreviousOrder(3, 0, wrap: true), [2, 1, 0]);
+      expect(playlistPreviousOrder(3, 0, wrap: false), isEmpty);
+      expect(playlistPreviousOrder(1, 0, wrap: true), [0]);
+      expect(playlistPreviousOrder(0, 0, wrap: true), isEmpty);
+    });
+
     test('uses progress frame only for in-progress videos', () {
       expect(
         progressFrameMsFor(

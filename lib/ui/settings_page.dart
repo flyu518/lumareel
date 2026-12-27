@@ -306,6 +306,10 @@ class _SettingsPageState extends State<SettingsPage> {
                               _KeyHint(keys: 'B', label: '极简全屏 / 退出'),
                               _KeyHint(keys: 'L', label: '剧集列表'),
                               _KeyHint(
+                                keys: 'PageUp / PageDown',
+                                label: '上一集 / 下一集（列表为上一项 / 下一项）',
+                              ),
+                              _KeyHint(
                                 keys: 'Ctrl+Shift+Space',
                                 label: '快速打开链接',
                               ),
@@ -682,7 +686,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const SizedBox(height: 10),
                           const _InfoLine(
                             label: '版本',
-                            value: '0.31.0 · 播放时冻结列表进度缩略图',
+                            value: '0.32.0 · 上一集 / 下一集与队列导航',
                           ),
                           const _InfoLine(
                             label: 'Flutter',

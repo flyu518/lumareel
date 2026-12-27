@@ -148,6 +148,10 @@ class AppShell extends StatelessWidget {
                   controller.setMiniMode(true),
               const SingleActivator(LogicalKeyboardKey.keyL): () =>
                   showSeriesForCurrent(context, controller),
+              const SingleActivator(LogicalKeyboardKey.pageUp): () =>
+                  controller.playPreviousInQueue(),
+              const SingleActivator(LogicalKeyboardKey.pageDown): () =>
+                  controller.playNextInQueue(),
               const SingleActivator(LogicalKeyboardKey.f5): () =>
                   controller.reloadCurrentMedia(),
               const SingleActivator(LogicalKeyboardKey.keyO, control: true):
@@ -267,6 +271,10 @@ class AppShell extends StatelessWidget {
                   controller.setMinimalMode(true),
               const SingleActivator(LogicalKeyboardKey.keyL): () =>
                   showSeriesForCurrent(context, controller),
+              const SingleActivator(LogicalKeyboardKey.pageUp): () =>
+                  controller.playPreviousInQueue(),
+              const SingleActivator(LogicalKeyboardKey.pageDown): () =>
+                  controller.playNextInQueue(),
               const SingleActivator(LogicalKeyboardKey.f5): () =>
                   controller.reloadCurrentMedia(),
             },

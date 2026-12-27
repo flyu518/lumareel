@@ -55,6 +55,7 @@ const Set<String> _devInvocationFlags = {
   '--playlist-loop-smoke',
   '--cover-freeze-smoke',
   '--loop-context-smoke',
+  '--queue-nav-smoke',
   '--remote-smoke',
   '--ui-shot',
   '--record-clip',
@@ -291,6 +292,9 @@ Future<void> main(List<String> args) async {
   }
   if (args.contains('--loop-context-smoke')) {
     unawaited(_runLoopContextSmoke(controller));
+  }
+  if (args.contains('--queue-nav-smoke')) {
+    unawaited(_runQueueNavSmoke(controller));
   }
   final remoteSmokeIndex = args.indexOf('--remote-smoke');
   if (remoteSmokeIndex >= 0) {
@@ -1531,6 +1535,199 @@ Future<void> _runLoopContextSmoke(LumareelController controller) async {
     result['error'] = exception.toString();
   }
   await _writeSmokeResult('lumareel_loop_context_smoke.txt', result);
+  await controller.quitFromTray();
+}
+
+/// Verifies manual previous/next queue navigation: jumping mid-video keeps
+/// the current item's saved position, previous returns to that position,
+/// boundaries follow the list-loop toggle, both ends wrap when loop is on, and
+/// a single-item list never replays itself from the navigation actions.
+Future<void> _runQueueNavSmoke(LumareelController controller) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  try {
+    await _waitForMediaReady(controller);
+    final firstPath = controller.current?.path;
+    if (firstPath == null) {
+      result['error'] = 'no media opened';
+    } else {
+      final secondPath = p.join(p.dirname(firstPath), 'demo_multi_audio.mp4');
+      if (!await File(secondPath).exists()) {
+        result['error'] = 'need two local demo clips';
+      } else {
+        await controller.openPath(secondPath, autoplay: false);
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        final first = controller.mediaAtPath(firstPath);
+        final second = controller.mediaAtPath(secondPath);
+        if (first == null || second == null) {
+          result['error'] = 'demo clips missing from library';
+        } else {
+          await controller.setLoopPlaylist(true);
+
+          Future<bool> waitForPosition(int targetMs) async {
+            final deadline = DateTime.now().add(const Duration(seconds: 20));
+            while (DateTime.now().isBefore(deadline)) {
+              if (controller.position.inMilliseconds >= targetMs) return true;
+              await Future<void>.delayed(const Duration(milliseconds: 100));
+            }
+            return false;
+          }
+
+          Future<bool> waitForCurrent(
+            String path, {
+            int seconds = 12,
+          }) async {
+            final deadline = DateTime.now().add(Duration(seconds: seconds));
+            while (DateTime.now().isBefore(deadline)) {
+              if (controller.current?.path == path) return true;
+              await Future<void>.delayed(const Duration(milliseconds: 150));
+            }
+            return controller.current?.path == path;
+          }
+
+          Future<void> settlePaused() async {
+            await _waitForMediaReady(controller);
+            await controller.pause();
+            await Future<void>.delayed(const Duration(milliseconds: 250));
+          }
+
+          // A) Media-library queue: manual next mid-video keeps the outgoing
+          //    item's progress; previous resumes there; loop-on wraps both ends.
+          await controller.openPath(first.path, autoplay: true);
+          await _waitForMediaReady(controller);
+          await waitForPosition(1400);
+          await controller.pause();
+          final savedBeforeNext = first.lastPositionMs;
+          result['libraryNextIsSecond'] =
+              controller.queuedNextItem?.path == second.path;
+          result['libraryPreviousAtFirstWrapsToSecond'] =
+              controller.queuedPreviousItem?.path == second.path;
+          await controller.playNextInQueue();
+          await waitForCurrent(second.path);
+          await settlePaused();
+          result['libraryNextMovedToSecond'] =
+              controller.current?.path == second.path;
+          result['libraryFirstProgressKept'] =
+              first.lastPositionMs >= 1000 &&
+              first.lastPositionMs >= savedBeforeNext - 150;
+          result['libraryFirstSavedMs'] = first.lastPositionMs;
+          await controller.playPreviousInQueue();
+          await waitForCurrent(first.path);
+          await _waitForMediaReady(controller);
+          await Future<void>.delayed(const Duration(milliseconds: 900));
+          result['libraryPreviousReturnedToFirst'] =
+              controller.current?.path == first.path;
+          result['libraryResumePositionMs'] =
+              controller.position.inMilliseconds;
+          result['libraryResumedNearSaved'] =
+              controller.position.inMilliseconds >= 800;
+          await controller.pause();
+          await controller.playPreviousInQueue();
+          await waitForCurrent(second.path);
+          await settlePaused();
+          result['libraryPreviousWrappedToSecond'] =
+              controller.current?.path == second.path;
+          await controller.playNextInQueue();
+          await waitForCurrent(first.path);
+          await settlePaused();
+          result['libraryNextWrappedToFirst'] =
+              controller.current?.path == first.path;
+
+          // B) Video-list queue with list-loop off: previous at the first item
+          //    and next at the last item are unavailable and must not move.
+          final list = await controller.createVideoList(
+            '上一项下一项测试列表',
+            description: '验证手动切集与边界状态',
+          );
+          await controller.setMediaLists(first.path, {list.id});
+          await controller.setMediaLists(second.path, {list.id});
+          VideoList? createdList;
+          for (final candidate in controller.videoLists) {
+            if (candidate.id == list.id) createdList = candidate;
+          }
+          if (createdList == null) {
+            result['error'] = 'list not found';
+          } else {
+            await controller.setLoopPlaylist(false);
+            await controller.playVideoList(createdList, startIndex: 0);
+            await _waitForMediaReady(controller);
+            await waitForPosition(1200);
+            await controller.pause();
+            result['loopOffPreviousAtFirstIsNull'] =
+                controller.queuedPreviousItem == null;
+            result['loopOffNextAtFirstIsSecond'] =
+                controller.queuedNextItem?.path == second.path;
+            await controller.playPreviousInQueue();
+            await Future<void>.delayed(const Duration(milliseconds: 450));
+            result['loopOffPreviousAtFirstStayed'] =
+                controller.current?.path == first.path &&
+                controller.position.inMilliseconds >= 1200;
+            final savedListFirstMs = first.lastPositionMs;
+            await controller.playNextInQueue();
+            await waitForCurrent(second.path);
+            await settlePaused();
+            result['listNextMovedToSecond'] =
+                controller.current?.path == second.path;
+            result['listFirstProgressKept'] =
+                first.lastPositionMs >= 1000 &&
+                first.lastPositionMs >= savedListFirstMs - 150;
+            result['loopOffNextAtLastIsNull'] =
+                controller.queuedNextItem == null;
+            result['loopOffPreviousAtLastIsFirst'] =
+                controller.queuedPreviousItem?.path == first.path;
+            final secondPosBefore = controller.position.inMilliseconds;
+            await controller.playNextInQueue();
+            await Future<void>.delayed(const Duration(milliseconds: 450));
+            result['loopOffNextAtLastStayed'] =
+                controller.current?.path == second.path;
+            result['loopOffNextAtLastDidNotRestart'] =
+                controller.position.inMilliseconds >= secondPosBefore;
+            await controller.setLoopPlaylist(true);
+            result['loopOnNextAtLastIsFirst'] =
+                controller.queuedNextItem?.path == first.path;
+            await controller.playNextInQueue();
+            await waitForCurrent(first.path);
+            await settlePaused();
+            result['loopOnNextWrappedToFirst'] =
+                controller.current?.path == first.path;
+
+            // C) Single-item list: neither direction is offered even with
+            //    list-loop on, and calling them must not replay the item.
+            final single = await controller.createVideoList(
+              '单项测试列表',
+              description: '验证单项列表不提供上一项/下一项',
+            );
+            await controller.setMediaLists(first.path, {single.id});
+            VideoList? singleList;
+            for (final candidate in controller.videoLists) {
+              if (candidate.id == single.id) singleList = candidate;
+            }
+            if (singleList != null) {
+              await controller.playVideoList(singleList, startIndex: 0);
+              await _waitForMediaReady(controller);
+              await Future<void>.delayed(const Duration(milliseconds: 500));
+              result['singlePreviousIsNull'] =
+                  controller.queuedPreviousItem == null;
+              result['singleNextIsNull'] = controller.queuedNextItem == null;
+              final posBefore = controller.position.inMilliseconds;
+              await controller.playPreviousInQueue();
+              await controller.playNextInQueue();
+              await Future<void>.delayed(const Duration(milliseconds: 500));
+              result['singleStayedOnFirst'] =
+                  controller.current?.path == first.path;
+              result['singleDidNotRestart'] =
+                  controller.position.inMilliseconds >= posBefore;
+              await controller.pause();
+            }
+          }
+          await controller.pause();
+        }
+      }
+    }
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  await _writeSmokeResult('lumareel_queue_nav_smoke.txt', result);
   await controller.quitFromTray();
 }
 
