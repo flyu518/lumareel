@@ -385,6 +385,86 @@ class _SettingsPageState extends State<SettingsPage> {
                         ],
                       ),
                     ),
+                    const SizedBox(height: 14),
+                    LPanel(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.download_for_offline_outlined,
+                                size: 18,
+                                color: LColors.accent,
+                              ),
+                              const SizedBox(width: 8),
+                              const Text(
+                                '下载并发',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const Spacer(),
+                              LTag(
+                                label: c.downloadConcurrency > 1
+                                    ? '同时 ${c.downloadConcurrency} 个任务'
+                                    : '逐个下载',
+                                color: LColors.muted,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          const Text(
+                            '暂停 / 继续沿用 yt-dlp 断点续传；同时下载的任务会共享带宽。普通 MP4 单文件仍是单连接，多段并行需要外部下载器，目前未接入。',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: LColors.muted2,
+                              height: 1.55,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          _SettingRow(
+                            title: '同时下载任务数',
+                            subtitle: '1 = 按顺序逐个下载；2–4 可同时下载多个任务 / 剧集',
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                for (final value in const [1, 2, 3, 4]) ...[
+                                  _SettingPill(
+                                    label: '$value',
+                                    selected: c.downloadConcurrency == value,
+                                    onTap: () =>
+                                        c.setDownloadConcurrency(value),
+                                  ),
+                                  if (value != 4) const SizedBox(width: 5),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const Divider(height: 20, color: LColors.line),
+                          _SettingRow(
+                            title: 'HLS / DASH 分片并发数',
+                            subtitle: '仅 HLS / DASH 分段流生效，对普通 MP4 无影响；下次开始 / 继续的任务生效',
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                for (final value in const [1, 2, 4, 8]) ...[
+                                  _SettingPill(
+                                    label: value == 1 ? '关' : '$value',
+                                    selected: c.downloadFragments == value,
+                                    onTap: () =>
+                                        c.setDownloadFragments(value),
+                                  ),
+                                  if (value != 8) const SizedBox(width: 5),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -734,7 +814,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const SizedBox(height: 10),
                           const _InfoLine(
                             label: '版本',
-                            value: '0.35.0 · 远程刷新保护、批量下载与剧集合并',
+                            value: '0.36.0 · 并发下载、分集详情与剧集合并',
                           ),
                           const _InfoLine(
                             label: 'Flutter',

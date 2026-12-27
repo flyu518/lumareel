@@ -6,6 +6,7 @@ import '../app_controller.dart';
 import '../models/collections.dart';
 import '../models/media_item.dart';
 import '../theme.dart';
+import 'library_series_dialog.dart';
 import 'media_cover.dart';
 import 'video_list_detail_dialog.dart';
 import 'widgets.dart';
@@ -393,7 +394,12 @@ class _SeriesCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         mouseCursor: next == null ? SystemMouseCursors.basic : SystemMouseCursors.click,
-        onTap: next == null ? null : () => controller.playSeriesEpisode(next),
+        onTap: () => showLibrarySeriesDialog(
+          context,
+          controller,
+          title: series.title,
+          episodes: series.episodes,
+        ),
         hoverColor: const Color(0x0AFFFFFF),
         child: Container(
           padding: const EdgeInsets.all(12),

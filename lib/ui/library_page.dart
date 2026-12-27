@@ -54,6 +54,10 @@ class _LibraryPageState extends State<LibraryPage> {
       final series = c.seriesForId(item.seriesId);
       if (series != null) return 'series:${series.id}';
     }
+    for (final list in c.videoLists) {
+      if (!list.description.startsWith('网页解析导入')) continue;
+      if (list.paths.contains(item.path)) return 'import:${list.id}';
+    }
     final parts = parseEpisodeTitle(item.title);
     return parts == null ? null : 'title:${parts.seriesTitle}';
   }
@@ -66,6 +70,14 @@ class _LibraryPageState extends State<LibraryPage> {
           .replaceAll(RegExp(r'[·•\-–—:：\s]+$'), '')
           .trim();
       if (title.isNotEmpty) return title;
+    }
+    if (key.startsWith('import:')) {
+      final id = key.substring('import:'.length);
+      for (final list in c.videoLists) {
+        if (list.id != id) continue;
+        final title = list.title.trim();
+        if (title.isNotEmpty) return title;
+      }
     }
     return parseEpisodeTitle(fallback.title)?.seriesTitle ?? fallback.title;
   }

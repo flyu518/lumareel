@@ -149,8 +149,11 @@ class LumareelController extends ChangeNotifier with TrayListener {
   Timer? _windowDragTimer;
   Timer? _noticeTimer;
 
-  Process? _downloadProcess;
-  String? _activeDownloadId;
+  final Map<String, Process> _downloadProcesses = {};
+  final Set<String> _startingDownloadIds = {};
+  bool _quitting = false;
+  int downloadConcurrency = 1;
+  int downloadFragments = 1;
   DateTime _lastDownloadPersist = DateTime.fromMillisecondsSinceEpoch(0);
   bool _subtitleWorking = false;
   PlaybackSegments segments = PlaybackSegments();
@@ -532,6 +535,14 @@ class LumareelController extends ChangeNotifier with TrayListener {
     screenshotWithSubtitles = settings['screenshotSubtitles'] as bool? ?? false;
     minimizeToTray = settings['minimizeToTray'] as bool? ?? true;
     closeToTray = settings['closeToTray'] as bool? ?? false;
+    downloadConcurrency =
+        ((settings['downloadConcurrency'] as num?)?.toInt() ?? 1)
+            .clamp(1, 4)
+            .toInt();
+    downloadFragments =
+        ((settings['downloadFragments'] as num?)?.toInt() ?? 1)
+            .clamp(1, 8)
+            .toInt();
     recordingFormat = (settings['recordFormat'] as String? ?? 'mp4') == 'gif'
         ? 'gif'
         : 'mp4';
@@ -1273,12 +1284,16 @@ class LumareelController extends ChangeNotifier with TrayListener {
     final direct = streamUrl ?? await _resolveDirectUrl(target);
     final now = DateTime.now().millisecondsSinceEpoch;
     final cleanTitle = title.trim().isEmpty ? '在线视频' : title.trim();
+    final importedEpisode = _importedRemoteListForPath(target) != null;
     var item = _remoteMediaForUrl(target);
     if (item == null) {
       item = MediaItem(path: target, title: cleanTitle, lastPlayedAt: now);
       _library.insert(0, item);
     } else {
-      if (cleanTitle.isNotEmpty) item.title = cleanTitle;
+      // Imported remote episodes keep their structured `剧名 · 第N集` title so
+      // the grouped library can still recognize them; webpage titles often
+      // carry site suffixes or change between episodes.
+      if (cleanTitle.isNotEmpty && !importedEpisode) item.title = cleanTitle;
       item.lastPlayedAt = now;
     }
     _db.upsertMedia(item);
@@ -1287,6 +1302,14 @@ class LumareelController extends ChangeNotifier with TrayListener {
     await _openMedia(item, autoplay: true, streamUrl: direct);
     unawaited(_loadRemoteEpisodes(target));
     if (error == null) _setNotice('在线播放：${item.title}（已加入媒体库）');
+  }
+
+  VideoList? _importedRemoteListForPath(String path) {
+    for (final list in videoLists) {
+      if (!list.description.startsWith('网页解析导入')) continue;
+      if (list.paths.contains(path)) return list;
+    }
+    return null;
   }
 
   Future<void> _openRemoteItem(
@@ -1526,6 +1549,20 @@ class LumareelController extends ChangeNotifier with TrayListener {
         }
       }
       if (same) {
+        if (list.description.startsWith('网页解析导入')) {
+          var changed = false;
+          for (final episode in episodes) {
+            final existing = mediaAtPath(episode.url);
+            if (existing == null) continue;
+            final structured = '$seriesTitle · ${episode.label}';
+            if (existing.title != structured) {
+              existing.title = structured;
+              _db.upsertMedia(existing);
+              changed = true;
+            }
+          }
+          if (changed) _reloadCollections();
+        }
         _setNotice('已存在相同视频列表：${list.title}');
         return list;
       }
@@ -2253,6 +2290,23 @@ class LumareelController extends ChangeNotifier with TrayListener {
     loopBms = draft.bMs;
     loopEditing = true;
     if (playing) await pause();
+    _notify();
+  }
+
+  Future<void> setDownloadConcurrency(int value) async {
+    final next = value.clamp(1, 4).toInt();
+    if (downloadConcurrency == next) return;
+    downloadConcurrency = next;
+    await _saveSettings();
+    _notify();
+    unawaited(_scheduleDownloads());
+  }
+
+  Future<void> setDownloadFragments(int value) async {
+    final next = value.clamp(1, 8).toInt();
+    if (downloadFragments == next) return;
+    downloadFragments = next;
+    await _saveSettings();
     _notify();
   }
 
@@ -3331,14 +3385,39 @@ final args = <String>[
   }
 
   Future<void> _scheduleDownloads() async {
-    if (_downloadProcess != null) return;
-    DownloadTask? next;
-    for (final task in downloadTasks) {
-      if (task.status == DownloadStatus.queued) {
+    final limit = downloadConcurrency.clamp(1, 4).toInt();
+    while (_downloadProcesses.length + _startingDownloadIds.length < limit) {
+      DownloadTask? next;
+      for (final task in downloadTasks) {
+        if (task.status != DownloadStatus.queued) continue;
+        if (_downloadProcesses.containsKey(task.id) ||
+            _startingDownloadIds.contains(task.id)) {
+          continue;
+        }
         if (next == null || task.createdAt < next.createdAt) next = task;
       }
+      if (next == null) break;
+      final queuedTask = next;
+      _startingDownloadIds.add(queuedTask.id);
+      unawaited(
+        _startDownload(queuedTask).catchError((_) {
+          _startingDownloadIds.remove(queuedTask.id);
+          unawaited(_scheduleDownloads());
+        }),
+      );
     }
-    if (next != null) await _startDownload(next);
+  }
+
+  void _releaseDownloadStart(String id) {
+    _startingDownloadIds.remove(id);
+    unawaited(_scheduleDownloads());
+  }
+
+  bool _downloadStartAborted(DownloadTask task) {
+    if (_quitting) return true;
+    if (!downloadTasks.any((entry) => identical(entry, task))) return true;
+    return task.status == DownloadStatus.paused ||
+        task.status == DownloadStatus.canceled;
   }
 
   String _uniqueDownloadBase(Directory outDir, DownloadTask task) {
@@ -3398,6 +3477,7 @@ final args = <String>[
   }
 
   Future<void> _startDownload(DownloadTask task) async {
+    _startingDownloadIds.add(task.id);
     final executable = await YtDlpService.executable();
     if (executable == null) {
       task.status = DownloadStatus.failed;
@@ -3408,12 +3488,16 @@ final args = <String>[
       _db.upsertDownloadTask(task);
       _notify();
       _setNotice('无法开始下载：未找到 yt-dlp');
-      unawaited(_scheduleDownloads());
+      _releaseDownloadStart(task.id);
       return;
     }
 
     final ffmpeg = await YtDlpService.ffmpegPath();
     final outDir = await YtDlpService.downloadsDirectory();
+    if (_downloadStartAborted(task)) {
+      _releaseDownloadStart(task.id);
+      return;
+    }
     if (task.fileBase == null || task.fileBase!.trim().isEmpty) {
       task.fileBase = _uniqueDownloadBase(outDir, task);
     }
@@ -3447,7 +3531,10 @@ final args = <String>[
       if (resolvedUrl.isEmpty || !resolvedFresh) {
         try {
           final source = await WebPlaybackResolver.resolve(task.url);
-          if (task.status == DownloadStatus.canceled) return;
+          if (_downloadStartAborted(task)) {
+            _releaseDownloadStart(task.id);
+            return;
+          }
           final stream = source?.streamUrl.trim() ?? '';
           if (stream.isEmpty) {
             task.status = DownloadStatus.failed;
@@ -3456,7 +3543,7 @@ final args = <String>[
             _db.upsertDownloadTask(task);
             _notify();
             _setNotice('下载解析失败：${task.title}');
-            unawaited(_scheduleDownloads());
+            _releaseDownloadStart(task.id);
             return;
           }
           resolvedUrl = stream;
@@ -3466,24 +3553,30 @@ final args = <String>[
           _db.upsertDownloadTask(task);
           _notify();
         } on WebPlaybackException catch (exception) {
-          if (task.status == DownloadStatus.canceled) return;
+          if (_downloadStartAborted(task)) {
+            _releaseDownloadStart(task.id);
+            return;
+          }
           task.status = DownloadStatus.failed;
           task.error = '网页解析失败：${exception.message}';
           task.updatedAt = DateTime.now().millisecondsSinceEpoch;
           _db.upsertDownloadTask(task);
           _notify();
           _setNotice('下载解析失败：${task.title}');
-          unawaited(_scheduleDownloads());
+          _releaseDownloadStart(task.id);
           return;
         } catch (exception) {
-          if (task.status == DownloadStatus.canceled) return;
+          if (_downloadStartAborted(task)) {
+            _releaseDownloadStart(task.id);
+            return;
+          }
           task.status = DownloadStatus.failed;
           task.error = '网页解析失败：$exception';
           task.updatedAt = DateTime.now().millisecondsSinceEpoch;
           _db.upsertDownloadTask(task);
           _notify();
           _setNotice('下载解析失败：${task.title}');
-          unawaited(_scheduleDownloads());
+          _releaseDownloadStart(task.id);
           return;
         }
       }
@@ -3493,6 +3586,10 @@ final args = <String>[
         task.url,
         resolvedUrl,
       );
+      if (_downloadStartAborted(task)) {
+        _releaseDownloadStart(task.id);
+        return;
+      }
       task.resolvedUrl = downloadUrl;
       task.resolvedAtMs = DateTime.now().millisecondsSinceEpoch;
       _db.upsertDownloadTask(task);
@@ -3500,24 +3597,19 @@ final args = <String>[
       downloadUrl = resolvedUrl;
     }
 
-    final args = <String>[
-      '--no-playlist',
-      '--no-warnings',
-      '--newline',
-      '--continue',
-      if (task.watchable) '--no-part',
-      '--progress',
-      '--progress-template',
-      'download:%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress._percent_str)s',
-      '--print',
-      'after_move:__LUMAREEL_FILE__:%(filepath)s',
-      '-f',
-      task.formatSelector,
-      '-o',
-      template,
-      if (ffmpeg != null) ...['--ffmpeg-location', ffmpeg],
-      downloadUrl,
-    ];
+    if (_downloadStartAborted(task)) {
+      _releaseDownloadStart(task.id);
+      return;
+    }
+
+    final args = YtDlpService.buildDownloadArgs(
+      formatSelector: task.formatSelector,
+      outputTemplate: template,
+      downloadUrl: downloadUrl,
+      watchable: task.watchable,
+      ffmpegPath: ffmpeg,
+      concurrentFragments: downloadFragments,
+    );
 
     String? outputPath;
     final stderrTail = StringBuffer();
@@ -3543,13 +3635,17 @@ final args = <String>[
       task.updatedAt = DateTime.now().millisecondsSinceEpoch;
       _db.upsertDownloadTask(task);
       _notify();
-      unawaited(_scheduleDownloads());
+      _releaseDownloadStart(task.id);
       return;
     }
 
-    _downloadProcess = process;
-    _activeDownloadId = task.id;
-    bool isCurrent() => identical(_downloadProcess, process);
+    _startingDownloadIds.remove(task.id);
+    _downloadProcesses[task.id] = process;
+    if (task.status == DownloadStatus.paused ||
+        task.status == DownloadStatus.canceled) {
+      process.kill();
+    }
+    bool isCurrent() => identical(_downloadProcesses[task.id], process);
 
     process.stdout
         .transform(utf8.decoder)
@@ -3614,8 +3710,7 @@ final args = <String>[
       await Future.wait([stdoutDone.future, stderrDone.future])
           .timeout(const Duration(seconds: 2), onTimeout: () => const []);
       if (!isCurrent()) return;
-      _downloadProcess = null;
-      _activeDownloadId = null;
+      _downloadProcesses.remove(task.id);
       task.speedBytes = 0;
       task.etaSeconds = null;
       task.updatedAt = DateTime.now().millisecondsSinceEpoch;
@@ -3780,13 +3875,13 @@ final args = <String>[
   Future<void> pauseDownload(String id) async {
     final task = _taskById(id);
     if (task == null) return;
-    if (task.status == DownloadStatus.downloading && _activeDownloadId == id) {
+    if (task.status == DownloadStatus.downloading) {
       task.status = DownloadStatus.paused;
       task.speedBytes = 0;
       task.etaSeconds = null;
       task.updatedAt = DateTime.now().millisecondsSinceEpoch;
       _db.upsertDownloadTask(task);
-      _downloadProcess?.kill();
+      _downloadProcesses[id]?.kill();
       _notify();
       _setNotice('已暂停下载：${task.title}');
     }
@@ -3817,15 +3912,17 @@ final args = <String>[
   Future<void> cancelDownload(String id) async {
     final task = _taskById(id);
     if (task == null) return;
-    if (task.status == DownloadStatus.downloading && _activeDownloadId == id) {
+    final process = _downloadProcesses[id];
+    if (task.status == DownloadStatus.downloading && process != null) {
       task.status = DownloadStatus.canceled;
       task.updatedAt = DateTime.now().millisecondsSinceEpoch;
-      _downloadProcess?.kill();
+      process.kill();
       _notify();
       return;
     }
     downloadTasks.removeWhere((entry) => entry.id == id);
     _db.deleteDownloadTask(id);
+    _startingDownloadIds.remove(id);
     _notify();
     _setNotice('已移除下载任务');
     unawaited(_scheduleDownloads());
@@ -4056,6 +4153,7 @@ final args = <String>[
 
   /// Called before the window closes: pause the active worker and flush state.
   Future<void> shutdown() async {
+    _quitting = true;
     _sleepTimer?.cancel();
     _sleepTimer = null;
     sleepEndsAt = null;
@@ -4067,15 +4165,19 @@ final args = <String>[
         await pendingRecording;
       } catch (_) {}
     }
-    final active = _taskById(_activeDownloadId ?? '');
-    if (active != null && active.status == DownloadStatus.downloading) {
+    for (final entry in _downloadProcesses.entries.toList()) {
+      final active = _taskById(entry.key);
+      if (active == null || active.status != DownloadStatus.downloading) {
+        continue;
+      }
       active.status = DownloadStatus.paused;
       active.speedBytes = 0;
       active.etaSeconds = null;
       active.updatedAt = DateTime.now().millisecondsSinceEpoch;
       _db.upsertDownloadTask(active);
-      _downloadProcess?.kill();
+      entry.value.kill();
     }
+    _startingDownloadIds.clear();
     try {
       if (_trayReady) {
         trayManager.removeListener(this);
@@ -4774,6 +4876,8 @@ final args = <String>[
         'subtitleOutline': subtitleOutline,
         'minimizeToTray': minimizeToTray,
         'closeToTray': closeToTray,
+        'downloadConcurrency': downloadConcurrency,
+        'downloadFragments': downloadFragments,
         'cloudBaseUrl': cloudBaseUrl,
         'cloudModel': cloudModel,
         'libraryFilter': libraryFilter,
@@ -4820,7 +4924,10 @@ final args = <String>[
     _errorSub?.cancel();
     _tracksSub?.cancel();
     _trackSub?.cancel();
-    _downloadProcess?.kill();
+    for (final process in _downloadProcesses.values.toList()) {
+      process.kill();
+    }
+    _downloadProcesses.clear();
     unawaited(player.dispose());
     _db.close();
     super.dispose();

@@ -13,6 +13,7 @@ import 'package:flutter/gestures.dart'
         PointerAddedEvent,
         PointerDeviceKind,
         PointerHoverEvent,
+        PointerScrollEvent,
         PointerRemovedEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -80,6 +81,7 @@ const Set<String> _devInvocationFlags = {
   '--resolve-flow-smoke',
   '--download-current-smoke',
   '--batch-download-smoke',
+  '--download-concurrency-smoke',
   '--auto-refresh-smoke',
   '--remote-smoke',
   '--ui-shot',
@@ -369,6 +371,15 @@ Future<void> main(List<String> args) async {
         ? args[batchDownloadSmokeIndex + 1]
         : '';
     unawaited(_runBatchDownloadSmoke(controller, url));
+  }
+  final downloadConcurrencySmokeIndex = args.indexOf(
+    '--download-concurrency-smoke',
+  );
+  if (downloadConcurrencySmokeIndex >= 0) {
+    final url = downloadConcurrencySmokeIndex + 1 < args.length
+        ? args[downloadConcurrencySmokeIndex + 1]
+        : '';
+    unawaited(_runDownloadConcurrencySmoke(controller, url));
   }
   final autoRefreshSmokeIndex = args.indexOf('--auto-refresh-smoke');
   if (autoRefreshSmokeIndex >= 0) {
@@ -2773,6 +2784,99 @@ Future<void> _runBatchDownloadSmoke(
   await controller.quitFromTray();
 }
 
+/// Verifies simultaneous download tasks (configured concurrency) and that
+/// all queued tasks still complete with resume enabled.
+Future<void> _runDownloadConcurrencySmoke(
+  LumareelController controller,
+  String url,
+) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  try {
+    final base = url.trim();
+    if (base.isEmpty) {
+      result['error'] = 'no url supplied';
+    } else {
+      result['configuredConcurrency'] = controller.downloadConcurrency;
+      result['configuredFragments'] = controller.downloadFragments;
+      final separator = base.contains('?') ? '&' : '?';
+      final baseTime = DateTime.now().millisecondsSinceEpoch;
+      final tasks = <DownloadTask>[];
+      for (var i = 0; i < 3; i++) {
+        final task = await controller.enqueueDownload(
+          url: '$base${separator}smoke_concurrency=$i',
+          title: '并发下载演示 $i',
+          formatSelector: 'best[ext=mp4]/best',
+          formatLabel: '并发下载联调',
+          watchable: false,
+          extension: 'mp4',
+          silent: true,
+          createdAtMs: baseTime + i,
+        );
+        if (task != null) tasks.add(task);
+      }
+      result['enqueuedCount'] = tasks.length;
+      var maxActive = 0;
+      var sawTwoActive = false;
+      var sawQueuedWhileTwoActive = false;
+      final probeDeadline = DateTime.now().add(const Duration(seconds: 25));
+      while (DateTime.now().isBefore(probeDeadline)) {
+        final active = controller.downloadTasks
+            .where((task) => task.status == DownloadStatus.downloading)
+            .length;
+        final queued = controller.downloadTasks
+            .where((task) => task.status == DownloadStatus.queued)
+            .length;
+        if (active > maxActive) maxActive = active;
+        if (active >= 2) sawTwoActive = true;
+        if (active >= 2 && queued >= 1) {
+          sawQueuedWhileTwoActive = true;
+          break;
+        }
+        final finished = tasks.every(
+          (task) =>
+              task.status == DownloadStatus.completed ||
+              task.status == DownloadStatus.failed ||
+              task.status == DownloadStatus.canceled,
+        );
+        if (finished) break;
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      result['maxSimultaneousActive'] = maxActive;
+      result['sawTwoActive'] = sawTwoActive;
+      result['sawQueuedWhileTwoActive'] = sawQueuedWhileTwoActive;
+      final doneDeadline = DateTime.now().add(const Duration(seconds: 120));
+      while (DateTime.now().isBefore(doneDeadline)) {
+        final pending = tasks.where(
+          (task) =>
+              task.status == DownloadStatus.queued ||
+              task.status == DownloadStatus.downloading,
+        );
+        if (pending.isEmpty) break;
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
+      result['statuses'] = tasks.map((task) => task.status.name).toList();
+      result['completedCount'] = tasks
+          .where((task) => task.status == DownloadStatus.completed)
+          .length;
+      var filesExist = 0;
+      for (final task in tasks) {
+        final output = task.outputPath;
+        if (output != null && await File(output).exists()) filesExist++;
+      }
+      result['filesExistCount'] = filesExist;
+      result['downloadErrors'] = tasks
+          .map((task) => task.error)
+          .whereType<String>()
+          .toList();
+    }
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  await _writeSmokeResult('lumareel_download_concurrency_smoke.txt', result);
+  await controller.quitFromTray();
+}
+
 /// Plays a page whose first stream fails, expecting the player to auto-refresh
 /// the webpage resolution and recover without manual interaction.
 Future<void> _runAutoRefreshSmoke(
@@ -3239,6 +3343,35 @@ Future<void> _runUiShot(LumareelController controller, String target) async {
       } else if (target == 'downloads') {
         controller.setSection(AppSection.downloads);
         await Future<void>.delayed(const Duration(milliseconds: 1500));
+      } else if (target == 'download-settings') {
+        controller.setSection(AppSection.settings);
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+        final view = WidgetsBinding.instance.platformDispatcher.views.first;
+        final logicalSize = view.physicalSize / view.devicePixelRatio;
+        const pointer = 991;
+        WidgetsBinding.instance.handlePointerEvent(
+          const PointerAddedEvent(
+            pointer: pointer,
+            kind: PointerDeviceKind.mouse,
+          ),
+        );
+        for (var i = 0; i < 7; i++) {
+          WidgetsBinding.instance.handlePointerEvent(
+            PointerScrollEvent(
+              position: Offset(
+                logicalSize.width * 0.28,
+                logicalSize.height * 0.6,
+              ),
+              kind: PointerDeviceKind.mouse,
+              scrollDelta: const Offset(0, 220),
+            ),
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 90));
+        }
+        WidgetsBinding.instance.handlePointerEvent(
+          const PointerRemovedEvent(pointer: pointer),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 800));
       } else if (target == 'library-series') {
         controller.setSection(AppSection.library);
         await Future<void>.delayed(const Duration(milliseconds: 900));

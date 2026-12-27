@@ -664,6 +664,36 @@ void main() {
   });
 
   group('yt-dlp helpers', () {
+    test('builds download args with resume and fragment concurrency', () {
+      final parallel = YtDlpService.buildDownloadArgs(
+        formatSelector: 'best',
+        outputTemplate: r'D:\downloads\out.%(ext)s',
+        downloadUrl: 'https://example.com/video',
+        watchable: true,
+        ffmpegPath: r'D:\tools\ffmpeg.exe',
+        concurrentFragments: 4,
+      );
+      expect(parallel, contains('--continue'));
+      expect(parallel, containsAllInOrder(['--concurrent-fragments', '4']));
+      expect(parallel, contains('--no-part'));
+      expect(
+        parallel,
+        containsAllInOrder(['--ffmpeg-location', r'D:\tools\ffmpeg.exe']),
+      );
+      expect(parallel.last, 'https://example.com/video');
+
+      final sequential = YtDlpService.buildDownloadArgs(
+        formatSelector: 'best[ext=mp4]/best',
+        outputTemplate: r'D:\downloads\out.%(ext)s',
+        downloadUrl: 'https://example.com/video',
+        watchable: false,
+        concurrentFragments: 1,
+      );
+      expect(sequential, isNot(contains('--concurrent-fragments')));
+      expect(sequential, isNot(contains('--no-part')));
+      expect(sequential, contains('--continue'));
+    });
+
     test(
       'builds best + progressive format choices without video-only formats',
       () {
@@ -1586,9 +1616,21 @@ void main() {
       expect(spaced?.seriesTitle, '示例剧');
       expect(spaced?.episodeNumber, 12);
 
+      final suffixed = parseEpisodeTitle('示例剧 第2集 - 演示站点');
+      expect(suffixed?.seriesTitle, '示例剧');
+      expect(suffixed?.episodeNumber, 2);
+
+      final withSuffix = parseEpisodeTitle('示例剧 · 第2集 高清');
+      expect(withSuffix?.seriesTitle, '示例剧');
+      expect(withSuffix?.episodeNumber, 2);
+
       expect(parseEpisodeTitle('demo'), isNull);
       expect(parseEpisodeTitle('第3集'), isNull);
       expect(parseEpisodeTitle('示例剧 · 第0集'), isNull);
+
+      expect(missingEpisodeNumbers([1, 2, 4, 6, 7]), [3, 5]);
+      expect(missingEpisodeNumbers([3, 4]), isEmpty);
+      expect(missingEpisodeNumbers([0, -1]), isEmpty);
     });
 
     test('normalizes URLs for duplicate detection', () {

@@ -34,6 +34,15 @@ Future<void> showLibrarySeriesDialog(
       return a.lastPlayedAt.compareTo(b.lastPlayedAt);
     });
   }
+  final availableNumbers = <int>{
+    for (final item in ordered)
+      if ((item.episodeNumber ??
+              parseEpisodeTitle(item.title)?.episodeNumber ??
+              0) >
+          0)
+        item.episodeNumber ?? parseEpisodeTitle(item.title)!.episodeNumber,
+  };
+  final missingNumbers = missingEpisodeNumbers(availableNumbers);
   await showDialog<void>(
     context: context,
     builder: (dialogContext) => Dialog(
@@ -52,6 +61,7 @@ Future<void> showLibrarySeriesDialog(
             controller: controller,
             title: title,
             episodes: ordered,
+            missingNumbers: missingNumbers,
             onClose: () => Navigator.of(dialogContext).pop(),
           ),
         ),
@@ -65,12 +75,14 @@ class _LibrarySeriesDialog extends StatelessWidget {
     required this.controller,
     required this.title,
     required this.episodes,
+    required this.missingNumbers,
     required this.onClose,
   });
 
   final LumareelController controller;
   final String title;
   final List<MediaItem> episodes;
+  final List<int> missingNumbers;
   final VoidCallback onClose;
 
   @override
@@ -96,7 +108,7 @@ class _LibrarySeriesDialog extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                   const Text(
-                    '剧集',
+                    '剧集详情',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
@@ -128,9 +140,47 @@ class _LibrarySeriesDialog extends StatelessWidget {
               const SizedBox(height: 5),
               Text(
                 '共 ${episodes.length} 集 · 已看 $watched 集'
-                '${remote > 0 && remote == episodes.length ? ' · 远程剧集' : ''}',
+                '${remote > 0 && remote == episodes.length ? ' · 远程剧集' : ''}'
+                '${missingNumbers.isNotEmpty ? ' · 缺少 ${missingNumbers.length} 集' : ''}',
                 style: const TextStyle(fontSize: 12, color: LColors.muted),
               ),
+              if (missingNumbers.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: LColors.amber.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: LColors.amber.withValues(alpha: 0.28),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.playlist_remove_rounded,
+                        size: 16,
+                        color: LColors.amber,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          '缺少：${_formatEpisodeNumbers(missingNumbers)}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: LColors.amber,
+                            height: 1.45,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 10),
               const Divider(height: 1, color: LColors.line),
               const SizedBox(height: 8),
@@ -141,9 +191,13 @@ class _LibrarySeriesDialog extends StatelessWidget {
                   itemBuilder: (context, index) {
                     final item = episodes[index];
                     final parts = parseEpisodeTitle(item.title);
+                    final number =
+                        item.episodeNumber ?? parts?.episodeNumber;
                     final label =
-                        parts != null && parts.seriesTitle == title
-                        ? '第 ${parts.episodeNumber} 集'
+                        number != null &&
+                            (item.seriesId != null ||
+                                parts?.seriesTitle == title)
+                        ? '第 $number 集'
                         : item.title;
                     final isCurrent = controller.current?.path == item.path;
                     final isRemote = item.isRemote;
@@ -277,4 +331,23 @@ String _clock(int ms) {
   final minutes = total ~/ 60;
   final seconds = total % 60;
   return '${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
+}
+
+String _formatEpisodeNumbers(List<int> numbers) {
+  final parts = <String>[];
+  var index = 0;
+  while (index < numbers.length) {
+    final start = numbers[index];
+    var end = start;
+    while (index + 1 < numbers.length && numbers[index + 1] == end + 1) {
+      index++;
+      end = numbers[index];
+    }
+    parts.add(start == end ? '$start' : '$start–$end');
+    index++;
+  }
+  if (parts.length > 12) {
+    return '第 ${parts.take(12).join('、')} 等共 ${numbers.length} 集';
+  }
+  return '第 ${parts.join('、')} 集';
 }

@@ -484,6 +484,42 @@ class YtDlpService {
     }
   }
 
+  /// Builds the yt-dlp arguments used by the download worker. Resume is always
+  /// enabled (`--continue`); [concurrentFragments] maps to
+  /// `--concurrent-fragments` for HLS / DASH streams (ignored by yt-dlp for
+  /// ordinary progressive files).
+  static List<String> buildDownloadArgs({
+    required String formatSelector,
+    required String outputTemplate,
+    required String downloadUrl,
+    required bool watchable,
+    String? ffmpegPath,
+    int concurrentFragments = 1,
+  }) {
+    return <String>[
+      '--no-playlist',
+      '--no-warnings',
+      '--newline',
+      '--continue',
+      if (watchable) '--no-part',
+      if (concurrentFragments > 1) ...[
+        '--concurrent-fragments',
+        '$concurrentFragments',
+      ],
+      '--progress',
+      '--progress-template',
+      'download:%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress._percent_str)s',
+      '--print',
+      'after_move:__LUMAREEL_FILE__:%(filepath)s',
+      '-f',
+      formatSelector,
+      '-o',
+      outputTemplate,
+      if (ffmpegPath != null) ...['--ffmpeg-location', ffmpegPath],
+      downloadUrl,
+    ];
+  }
+
   /// Builds the format options shown in the UI. Exposed for tests.
   static List<FormatOption> buildFormats(
     Map<String, dynamic> data, {
