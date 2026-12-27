@@ -19,8 +19,12 @@ theme.dart               设计 token 与全局主题
   web_playback_resolver.dart 网页播放解析提供方（MediaResolverProvider）、调度器、JSON 规则包、选集识别与状态
   playback_buffer.dart   进度条已播放 / 已下载 / 已缓冲比例计算
   providers.dart         ASR / 翻译 Provider 接口，whisper.cpp 与 OpenAI 兼容适配器
+  local_translation.dart 本地翻译运行时 / 模型发现、启动与停止 llama-server
+  local_translation_installer.dart 可选一键安装 llama-server 运行时与翻译 GGUF（进度 / 取消 / 解压）
   subtitle_formatter.dart SRT / 双语格式化与语言标签
   subtitle_pipeline.dart  ffmpeg 抽音 → ASR → 翻译 → SRT 导出流水线
+  subtitle_layout.dart   字幕底部锚定 / 画面黑边内缩 / 位置迁移纯函数
+  playback_loop_mode.dart 三态循环枚举（不循环 / 列表循环 / 单视频循环）与文案
   recording.dart         ffmpeg 录制片段参数构建（MP4/GIF、字幕烧录）与安全文件名
   subtitle_timing.dart   字幕延迟换算与延迟标签格式化
   sleep_timer.dart       睡眠定时剩余时间格式化
@@ -30,11 +34,12 @@ theme.dart               设计 token 与全局主题
   tool_manager.dart      yt-dlp / ffmpeg / Whisper 模型下载、SHA-256 校验、状态与删除
 ui/
   app_shell.dart         标题栏、侧边栏、页头、页面路由
-  player_page.dart       播放舞台、字幕叠加、控制条、字幕列表、文件信息、迷你置顶小窗
+  player_page.dart       播放舞台、字幕定位、控制条、字幕列表、文件信息、迷你置顶小窗
+  subtitle_overlay.dart  字幕描边渲染组件（无背景卡片，内容定高）
   library_page.dart      媒体库卡片与空状态
   lists_page.dart        视频列表 / 剧集页
   downloads_page.dart    链接解析、格式选择、下载队列
-  studio_page.dart       字幕任务创建、Provider 状态与任务队列
+  studio_page.dart       字幕任务创建、可搜索视频筛选、Provider 状态与任务队列
   player_tools.dart      截图、片头片尾设置与 A-B 循环面板
   bookmarks_dialog.dart  书签与时间标记面板（添加/编辑/删除/跳转）
   tool_manager_dialog.dart 工具与模型管理面板（状态、下载进度、取消、删除）
@@ -146,6 +151,14 @@ packaging/               便携版说明模板
   - Provider 与控制器：`OpenAiCompatibleTranslationProvider` 增加 `local` 模式：无 API Key 即可用、跳过 Authorization 头、每批最多 20 行 / 1800 字符、逐批调用并合并；新增 `cleanTranslationContent()`（移除 think 块与 markdown 围栏）与 `parseTranslatedBatch()`（严格解析 JSON 数组并校验数量）。控制器新增 `_localLlamaServer`、`localTranslationAssets`、`localTranslationEnabled`（默认 true）、`localTranslationReady`、`translationReady`、`translationEngineLabel`、`_ensureLocalTranslator()`、`testLocalTranslationConnection()`、`setLocalTranslationEnabled()`；`init()` 自动探测资产，`shutdown()` 停止由本应用启动的 llama-server；`startSubtitleJob()` / `_runSubtitleTask()` / `retrySubtitleTask()` 改用 `translationReady` 并在本地模式调用 `_ensureLocalTranslator()`，失败给出明确错误；本地资产缺失且云端未启用时仍回退仅识别原文。
   - 界面：设置页顶部新增本地翻译面板（启用开关、资产状态/路径/来源、测试、重新检测），云端面板标为备用；字幕工坊按 `translationReady` 启用目标语言，本地就绪时默认简体中文；`--ui-shot` 新增 `translation-settings`，`--subtitle-local-translate-smoke` 验证真实离线翻译，`--subtitle-local-smoke` 在关闭本地翻译的库验证原文回退。
   - 测试与版本：`test/core_test.dart` 共 84 项（新增本地 provider 无 Key 可用性、思维块 / markdown 清理与 JSON 数组解析测试）；主程序版本号 0.37.6+44。
+
+- 0.37.7 本地翻译一键安装、三态循环、字幕筛选与字幕定位修复：
+  - 安装器：新增 `services/local_translation_installer.dart`。`installLocalTranslationBundle({onProgress, isCancelled, installRoot})` 下载 llama.cpp b12921 Vulkan x64 运行时 zip 与 TranslateGemma 4B Q4_K_M GGUF（默认 Hugging Face，失败回退 hf-mirror.com），运行时解压到 `<root>/runtime/`，模型写到 `<root>/models/`；使用 `.partial` 临时文件、取消异常 `LocalTranslationInstallCanceled`、最小体积校验，测试覆盖 `LUMAREEL_LOCAL_LLM_INSTALL_ROOT` / `LUMAREEL_LOCAL_LLM_RUNTIME_URL` / `LUMAREEL_LOCAL_LLM_MODEL_URL` / `LUMAREEL_LOCAL_LLM_ALLOW_SMALL`。默认根目录 `<tools>/local-translate`（与 Whisper DLL 隔离）；`local_translation.dart` 的发现顺序加入安装根与 `LUMAREEL_LOCAL_LLM_INSTALL_ROOT`，`LUMAREEL_LOCAL_LLM_IGNORE_EXTERNAL=1` 时跳过外部运行时（模拟干净机器）。控制器新增 `localInstallRunning` / `localInstallStage` / `localInstallPercent` / `localInstallError`、`installLocalTranslation()` 与 `cancelLocalTranslationInstall()`；设置页显示「一键安装本地翻译（约 2.5 GB）」/「暂不安装」、进度条与取消按钮，成功后自动启用并保存。
+  - 三态循环：新增 `services/playback_loop_mode.dart`（`PlaybackLoopMode.off/list/single` 与 `next` / `label` / `shortLabel` / `description` / `cycleTooltip`）。控制器 `loopMode` 默认 `off`；`loopPlaylist` 变为兼容 getter（仅列表循环为 true），保留 `setLoopPlaylist` / `toggleLoopPlaylist`，新增 `setLoopMode` / `cycleLoopMode`；`_handleCompleted()` 按 single 重播当前 → list 自动下一项 / 回绕 → off 停在结尾处理；手动队列 `playlistAdvanceOrder` / `playlistPreviousOrder` 仅列表循环回绕；读取旧库时以 `loopMode` 为准（缺失则为 off），保存 `loopMode` 并继续写兼容 `loopPlaylist` / `autoNext`。播放页底栏与右键菜单、迷你小窗、剧集抽屉、设置页统一三态显示与说明。
+  - 字幕工坊：`StudioPage` 的视频选择改为 `_MediaFilterSelector`（`DropdownMenu<String>`，`enableFilter` / `enableSearch` / `requestFocusOnTap`，条目显示 `片名 · 文件名`），初始化与用户选择同步 `controller.studioSelectedPath`；控制器新增 `openStudioForMedia()`（拒绝远程 / 临时条目，设置预选并切到字幕工坊）。播放页字幕弹窗、非当前视频字幕弹窗与视频设置的字幕摘要新增「生成字幕」入口。
+  - 字幕布局与渲染：新增 `services/subtitle_layout.dart`：`subtitlePositionLayoutVersion = 2`、`defaultSubtitlePosition = 0`、`loadSubtitlePosition()` 将旧默认 20 迁移到 0 并保留其它显式值、`subtitleVideoTopInset()` 按 `BoxFit.contain` 计算画面黑边、`subtitleBottomOffset()` 计算字幕底部偏移（扣除黑边、仅在控制栏 / 编辑条遮住画面时抬升、0–100 线性到顶部保留区）。新增 `ui/subtitle_overlay.dart`：`SubtitleOverlay` 内容定高、白字 + `PaintingStyle.stroke` 圆角黑色描边 + 柔和投影、无背景底板，双语副行约 68% 字号。控制器订阅 `player.stream.width/height` 提供 `videoAspectRatio`，保存 `subtitlePositionVersion`。`_Stage` 与 `MiniPlayerPage` 使用 `subtitleBottomOffset`、`ValueListenableBuilder(chromeVisible)` 和 `AnimatedPadding`；移除了旧 `_SubtitleOverlay` 的 `Center`（它导致滑块实际调“中心”、默认浮在画面中部，并随台词行数变化上下跳动）。
+  - 本地翻译容错：`OpenAiCompatibleTranslationProvider` 本地批次降为 8 行 / 900 字符；`_translateBatch` 在整批解析失败时递归二分成更小批次（depth ≤ 4），仍失败则逐行调用 `_translateSingleLine`；`_requestTranslation` 统一处理 HTTP 错误、超时（本地 240 秒）与 OpenAI Chat Completions 响应解析；`parseTranslatedBatch` 兼容对象包裹数组、`think` 块与 markdown 围栏；新增 `cleanSingleTranslation()` 清理单行译文的前缀与多余引号。
+  - 验证与版本：`flutter analyze` 0；`test/core_test.dart` 共 90 项（新增三态循环 1 项、字幕布局 5 项：迁移 / 黑边内缩 / 线性与底部锚定 / 控件遮挡抬升 / 组件不同行数底边固定，并扩充本地翻译解析断言）；新增 `--local-translation-install-smoke`、`--loop-mode-smoke`、`--ui-shot tools` 与 `--mini-end-smoke` 的 `LUMAREEL_SHOT_PATH_MINI` / `LUMAREEL_SHOT_PATH_MINI_CLEAN` 截图入口；最终构建通过 `--local-translation-install-smoke`、`--loop-mode-smoke`、`--subtitle-local-translate-smoke`、`--subtitle-local-smoke`、`--segments-inline-smoke`、`--queue-nav-smoke`、`--minimal-chrome-smoke`、`--mini-end-smoke` 与 `--ui-shot studio/player/tools`；主程序版本号 0.37.7+45。
 
 ## 2. 能力提供方（Provider）与可选组件包（Pack）
 

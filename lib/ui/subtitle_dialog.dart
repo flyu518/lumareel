@@ -31,6 +31,11 @@ Future<void> showSubtitleDialog(
           builder: (_, _) => _SubtitleCard(
             controller: controller,
             onClose: () => Navigator.of(dialogContext).pop(),
+            onGenerate: () {
+              final media = controller.current;
+              Navigator.of(dialogContext).pop();
+              if (media != null) controller.openStudioForMedia(media);
+            },
             onSettings: () async {
               Navigator.of(dialogContext).pop();
               await Future<void>.delayed(const Duration(milliseconds: 180));
@@ -50,11 +55,13 @@ class _SubtitleCard extends StatefulWidget {
     required this.controller,
     this.onSettings,
     this.onClose,
+    this.onGenerate,
   });
 
   final LumareelController controller;
   final VoidCallback? onSettings;
   final VoidCallback? onClose;
+  final VoidCallback? onGenerate;
 
   @override
   State<_SubtitleCard> createState() => _SubtitleCardState();
@@ -139,6 +146,11 @@ class _SubtitleCardState extends State<_SubtitleCard> {
                   onTap: c.toggleSubtitles,
                 ),
               MiniIconButton(
+                icon: Icons.auto_awesome_rounded,
+                tooltip: '生成字幕（前往字幕工坊）',
+                onTap: widget.onGenerate,
+              ),
+              MiniIconButton(
                 icon: Icons.file_upload_outlined,
                 tooltip: '导入 / 替换 SRT 字幕',
                 onTap: c.hasMedia ? c.importSubtitle : null,
@@ -180,11 +192,30 @@ class _SubtitleCardState extends State<_SubtitleCard> {
                           style: TextStyle(fontSize: 12, color: LColors.muted2),
                         ),
                         const SizedBox(height: 10),
-                        LButton(
-                          label: '导入 SRT 字幕',
-                          icon: Icons.file_upload_outlined,
-                          height: 32,
-                          onTap: c.importSubtitle,
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          alignment: WrapAlignment.center,
+                          children: [
+                            if (widget.onGenerate != null)
+                              LButton(
+                                label: '生成字幕',
+                                icon: Icons.auto_awesome_rounded,
+                                height: 32,
+                                kind: LButtonKind.primary,
+                                tooltip: '前往字幕工坊并选中此视频',
+                                onTap: widget.onGenerate,
+                              ),
+                            LButton(
+                              label: '导入 SRT 字幕',
+                              icon: Icons.file_upload_outlined,
+                              height: 32,
+                              kind: widget.onGenerate != null
+                                  ? LButtonKind.quiet
+                                  : LButtonKind.primary,
+                              onTap: c.importSubtitle,
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -486,10 +517,22 @@ Future<void> showMediaSubtitleDialog(
                           ),
                         const Spacer(),
                         LButton(
+                          label: '生成字幕',
+                          icon: Icons.auto_awesome_rounded,
+                          height: 32,
+                          kind: LButtonKind.primary,
+                          tooltip: '前往字幕工坊并选中此视频',
+                          onTap: () {
+                            Navigator.of(dialogContext).pop();
+                            controller.openStudioForMedia(media);
+                          },
+                        ),
+                        const SizedBox(width: 6),
+                        LButton(
                           label: '导入 / 替换字幕…',
                           icon: Icons.file_upload_outlined,
                           height: 32,
-                          kind: LButtonKind.primary,
+                          kind: LButtonKind.quiet,
                           onTap: () async {
                             final ok = await controller.importSubtitleFor(media);
                             if (ok && context.mounted) setState(() {});

@@ -130,14 +130,14 @@ class _MediaSettingsForm extends StatelessWidget {
         final subtitleMounted = media.subtitlePath != null &&
             File(media.subtitlePath!).existsSync();
         final subtitleSubtitle = isRemote
-            ? '远程视频不支持挂载字幕；下载到本地后可导入'
+            ? '远程视频不支持挂载字幕；下载到本地后可导入或生成'
             : isCurrent
             ? (controller.hasSubtitles
-                  ? '已加载 ${controller.subtitleName ?? 'SRT'} · 轨道 / 导入 / 样式 / 延迟'
-                  : '未加载字幕 · 导入字幕，或调整样式 / 延迟')
+                  ? '已加载 ${controller.subtitleName ?? 'SRT'} · 轨道 / 导入 / 生成 / 样式 / 延迟'
+                  : '未加载字幕 · 可导入 SRT，或前往字幕工坊生成')
             : (subtitleMounted
-                  ? '已挂载 ${p.basename(media.subtitlePath!)} · 导入 / 替换 / 移除'
-                  : '未挂载字幕 · 可导入 SRT；播放时会自动查找同目录字幕');
+                  ? '已挂载 ${p.basename(media.subtitlePath!)} · 导入 / 替换 / 移除 / 生成'
+                  : '未挂载字幕 · 可导入 SRT 或生成；播放时会自动查找同目录字幕');
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [

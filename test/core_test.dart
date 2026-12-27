@@ -11,6 +11,7 @@ import 'package:lumareel/models/bookmark.dart';
 import 'package:lumareel/models/download_task.dart';
 import 'package:lumareel/models/media_item.dart';
 import 'package:lumareel/models/playback_segments.dart';
+import 'package:lumareel/models/subtitle_cue.dart';
 import 'package:lumareel/models/subtitle_task.dart';
 import 'package:lumareel/services/lumareel_database.dart';
 import 'package:lumareel/services/library_filter.dart';
@@ -22,16 +23,19 @@ import 'package:lumareel/services/playlist_queue.dart';
 import 'package:lumareel/services/providers.dart';
 import 'package:lumareel/services/player_gestures.dart';
 import 'package:lumareel/services/playback_buffer.dart';
+import 'package:lumareel/services/playback_loop_mode.dart';
 import 'package:lumareel/services/recording.dart';
 import 'package:lumareel/services/resolver_rule_examples.dart';
 import 'package:lumareel/services/series_parser.dart';
 import 'package:lumareel/services/series_grouping.dart';
 import 'package:lumareel/services/sleep_timer.dart';
 import 'package:lumareel/services/subtitle_formatter.dart';
+import 'package:lumareel/services/subtitle_layout.dart';
 import 'package:lumareel/services/subtitle_mode.dart';
 import 'package:lumareel/services/subtitle_pipeline.dart';
 import 'package:lumareel/services/subtitle_parser.dart';
 import 'package:lumareel/services/subtitle_timing.dart';
+import 'package:lumareel/ui/subtitle_overlay.dart';
 import 'package:lumareel/services/tool_manager.dart';
 import 'package:lumareel/services/web_playback_resolver.dart';
 import 'package:lumareel/services/ytdlp_service.dart';
@@ -2366,7 +2370,206 @@ void main() {
       );
       expect(parseTranslatedBatch('["只有一条"]', 2), isNull);
       expect(parseTranslatedBatch('没有 JSON', 1), isNull);
+      expect(
+        parseTranslatedBatch('{"translations": ["一行"]}', 1),
+        ['一行'],
+      );
       expect(cleanTranslationContent('  译文  '), '译文');
+      expect(cleanSingleTranslation('译文：你好'), '你好');
+      expect(cleanSingleTranslation('"Hello"'), 'Hello');
+      expect(cleanSingleTranslation('["你好"]'), '你好');
+    });
+  });
+
+  group('playback loop mode', () {
+    test('cycles off -> list -> single -> off with distinct labels', () {
+      expect(PlaybackLoopMode.off.next, PlaybackLoopMode.list);
+      expect(PlaybackLoopMode.list.next, PlaybackLoopMode.single);
+      expect(PlaybackLoopMode.single.next, PlaybackLoopMode.off);
+      expect(
+        PlaybackLoopMode.values.map((mode) => mode.label).toList(),
+        ['不循环', '列表循环', '单视频循环'],
+      );
+      expect(
+        PlaybackLoopMode.values.map((mode) => mode.shortLabel).toList(),
+        ['不循环', '列表', '单视频'],
+      );
+      expect(PlaybackLoopMode.single.description, contains('重播'));
+    });
+  });
+
+  group('subtitle layout', () {
+    test('migrates the old default position but keeps explicit choices', () {
+      expect(loadSubtitlePosition(null), 0);
+      expect(loadSubtitlePosition(20), 0);
+      expect(
+        loadSubtitlePosition(20, layoutVersion: subtitlePositionLayoutVersion),
+        20,
+      );
+      expect(loadSubtitlePosition(7), 7);
+      expect(loadSubtitlePosition(100), 100);
+    });
+
+    test('finds the picture inset inside a letterboxed stage', () {
+      final topInset = subtitleVideoTopInset(
+        stageWidth: 980,
+        stageHeight: 802,
+        aspectRatio: 16 / 9,
+      );
+      expect(topInset, closeTo(125.375, 0.01));
+      expect(
+        subtitleVideoTopInset(
+          stageWidth: 980,
+          stageHeight: 802,
+          aspectRatio: null,
+        ),
+        0,
+      );
+    });
+
+    test('anchors near the picture bottom and responds linearly', () {
+      const width = 980.0;
+      const height = 802.0;
+      const ratio = 16 / 9;
+      final low = subtitleBottomOffset(
+        stageWidth: width,
+        stageHeight: height,
+        position: 0,
+        controlsVisible: true,
+        videoAspectRatio: ratio,
+      );
+      final high = subtitleBottomOffset(
+        stageWidth: width,
+        stageHeight: height,
+        position: 100,
+        controlsVisible: true,
+        videoAspectRatio: ratio,
+      );
+      // Windowed controls sit in the letterbox below the 16:9 picture, so the
+      // lowest subtitle stays just inside the picture (about 26px above it),
+      // not 190-300px up in the middle.
+      expect(low, greaterThan(125.375));
+      expect(low, lessThan(160));
+      expect(high, closeTo(height - 125.375 - 72, 0.01));
+      final mid = subtitleBottomOffset(
+        stageWidth: width,
+        stageHeight: height,
+        position: 50,
+        controlsVisible: true,
+        videoAspectRatio: ratio,
+      );
+      expect(mid, closeTo((low + high) / 2, 0.01));
+    });
+
+    test('lifts only when chrome overlaps the picture', () {
+      double offset({
+        required bool controls,
+        double width = 1280,
+        double height = 720,
+        double? aspect = 16 / 9,
+        double editing = 0,
+      }) => subtitleBottomOffset(
+        stageWidth: width,
+        stageHeight: height,
+        position: 0,
+        controlsVisible: controls,
+        videoAspectRatio: aspect,
+        editingExtra: editing,
+      );
+      final fullscreenVisible = offset(controls: true);
+      final fullscreenHidden = offset(controls: false);
+      expect(fullscreenVisible - fullscreenHidden, closeTo(104, 0.01));
+      expect(fullscreenHidden, closeTo(23.04, 0.01));
+
+      final letterboxedHidden = offset(
+        controls: false,
+        width: 980,
+        height: 802,
+      );
+      final letterboxedVisible = offset(
+        controls: true,
+        width: 980,
+        height: 802,
+      );
+      // Windowed controls sit in the letterbox below the 16:9 picture, so
+      // showing them must not move subtitles that are already above the bar.
+      expect(letterboxedVisible, letterboxedHidden);
+      expect(letterboxedHidden, closeTo(125.375 + 802 * 0.032, 0.01));
+      expect(
+        offset(controls: true, editing: 118),
+        greaterThan(fullscreenVisible),
+      );
+    });
+
+    testWidgets('keeps the subtitle bottom edge fixed across cue heights', (
+      tester,
+    ) async {
+      const stageWidth = 800.0;
+      const stageHeight = 450.0;
+      const ratio = 16 / 9;
+      Future<double> pumpCue(String text, {double position = 0}) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: stageWidth,
+                height: stageHeight,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final bottom = subtitleBottomOffset(
+                          stageWidth: constraints.maxWidth,
+                          stageHeight: constraints.maxHeight,
+                          position: position,
+                          controlsVisible: true,
+                          videoAspectRatio: ratio,
+                        );
+                        return Align(
+                          alignment: Alignment.bottomCenter,
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(24, 0, 24, bottom),
+                            child: SubtitleOverlay(
+                              key: const ValueKey('test-subtitle'),
+                              cue: SubtitleCue(
+                                startMs: 0,
+                                endMs: 1000,
+                                text: text,
+                              ),
+                              fontSize: 26,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        final box = tester.renderObject<RenderBox>(
+          find.byKey(const ValueKey('test-subtitle')),
+        );
+        final corner = box.localToGlobal(Offset(0, box.size.height));
+        return corner.dy;
+      }
+
+      final oneLineBottom = await pumpCue('一行字幕');
+      final threeLineBottom = await pumpCue('第一行\n第二行\n第三行');
+      expect(threeLineBottom, closeTo(oneLineBottom, 0.01));
+      final expectedLow =
+          stageHeight -
+          (104.0 + stageHeight * 0.032); // controls + bottom gap, no inset
+      expect(oneLineBottom, closeTo(expectedLow, 0.5));
+      expect(oneLineBottom, greaterThan(stageHeight * 0.65));
+
+      final highBottom = await pumpCue('第一行\n第二行', position: 100);
+      expect(highBottom, closeTo(72.0, 0.5));
+      expect(oneLineBottom - highBottom, greaterThan(200));
     });
   });
 

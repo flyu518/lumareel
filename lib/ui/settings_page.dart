@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
 import '../app_controller.dart';
+import '../services/playback_loop_mode.dart';
 import '../services/providers.dart';
 import '../services/ytdlp_service.dart';
 import '../theme.dart';
@@ -149,6 +150,137 @@ class _SettingsPageState extends State<SettingsPage> {
                             ),
                           ),
                           const SizedBox(height: 9),
+                          if (c.localInstallRunning) ...[
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: LinearProgressIndicator(
+                                    value: c.localInstallPercent,
+                                    minHeight: 6,
+                                    backgroundColor: const Color(0x33FFFFFF),
+                                    color: LColors.accent,
+                                    borderRadius: BorderRadius.circular(99),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  c.localInstallPercent == null
+                                      ? ''
+                                      : '${(c.localInstallPercent! * 100).round()}%',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: LColors.muted,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 5),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    c.localInstallStage ?? '正在安装本地翻译…',
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: LColors.muted,
+                                    ),
+                                  ),
+                                ),
+                                LButton(
+                                  label: '取消安装',
+                                  height: 28,
+                                  kind: LButtonKind.quiet,
+                                  onTap: c.cancelLocalTranslationInstall,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                          ] else if (c.localTranslationEnabled &&
+                              !c.localTranslationReady) ...[
+                            Container(
+                              padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
+                              decoration: BoxDecoration(
+                                color: LColors.panelSoft,
+                                borderRadius: BorderRadius.circular(9),
+                                border: Border.all(color: LColors.line),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    '未找到本地翻译模型。可以选择不安装：继续用本地 Whisper 只识别原文，或关闭本地翻译使用云端；也可以一键安装 llama-server 运行时 + TranslateGemma 4B 翻译模型（约 2.5 GB）。',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: LColors.muted,
+                                      height: 1.45,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    children: [
+                                      LButton(
+                                        key: const ValueKey(
+                                          'local-translate-install',
+                                        ),
+                                        label: '一键安装本地翻译',
+                                        icon: Icons.download_rounded,
+                                        height: 32,
+                                        kind: LButtonKind.primary,
+                                        tooltip:
+                                            '下载 llama-server 运行时（约 50 MB）和 TranslateGemma 4B 模型（约 2.5 GB）到 Lumareel tools/local-translate',
+                                        onTap: () async {
+                                          await c.installLocalTranslation();
+                                          if (mounted) setState(() {});
+                                        },
+                                      ),
+                                      const SizedBox(width: 6),
+                                      LButton(
+                                        key: const ValueKey(
+                                          'local-translate-skip',
+                                        ),
+                                        label: '暂不安装',
+                                        icon: Icons.close_rounded,
+                                        height: 32,
+                                        kind: LButtonKind.quiet,
+                                        tooltip:
+                                            '不下载模型；可继续仅识别原文，或在下方配置云端翻译',
+                                        onTap: () async {
+                                          await c.setLocalTranslationEnabled(
+                                            false,
+                                          );
+                                          if (mounted) setState(() {});
+                                        },
+                                      ),
+                                      const SizedBox(width: 8),
+                                      const Expanded(
+                                        child: Text(
+                                          '安装完全可选，不影响本地识别。',
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            color: LColors.muted2,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (c.localInstallError != null) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                '上次安装失败：${c.localInstallError}',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: LColors.danger,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 9),
+                          ],
                           Row(
                             children: [
                               Switch.adaptive(
@@ -335,13 +467,21 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           const Divider(height: 20, color: LColors.line),
                           _SettingRow(
-                            title: '列表循环播放',
-                            subtitle: '开启：播完自动下一集，最后一集回到第一集；关闭：当前视频播完暂停',
-                            trailing: Switch.adaptive(
-                              value: c.loopPlaylist,
-                              activeTrackColor: LColors.accent,
-                              activeThumbColor: LColors.onAccent,
-                              onChanged: (value) => c.setLoopPlaylist(value),
+                            title: '循环播放',
+                            subtitle: '${c.loopMode.label}：${c.loopMode.description}',
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                for (final mode in PlaybackLoopMode.values) ...[
+                                  _SettingPill(
+                                    label: mode.shortLabel,
+                                    selected: c.loopMode == mode,
+                                    onTap: () => c.setLoopMode(mode),
+                                  ),
+                                  if (mode != PlaybackLoopMode.single)
+                                    const SizedBox(width: 5),
+                                ],
+                              ],
                             ),
                           ),
                           const Divider(height: 20, color: LColors.line),
@@ -970,7 +1110,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const SizedBox(height: 10),
                           const _InfoLine(
                             label: '版本',
-                            value: '0.37.6 · 本地翻译与片头片尾画面选点',
+                            value: '0.37.7 · 本地翻译安装、三态循环与字幕筛选',
                           ),
                           const _InfoLine(
                             label: 'Flutter',

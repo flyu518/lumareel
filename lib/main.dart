@@ -33,6 +33,7 @@ import 'models/media_item.dart';
 import 'models/playback_segments.dart';
 import 'services/download_utils.dart';
 import 'services/lumareel_database.dart';
+import 'services/playback_loop_mode.dart';
 import 'services/series_grouping.dart';
 import 'services/ytdlp_service.dart';
 import 'services/secret_store.dart';
@@ -46,6 +47,7 @@ import 'ui/downloads_page.dart';
 import 'ui/library_series_dialog.dart';
 import 'ui/media_settings_dialog.dart';
 import 'ui/player_page.dart';
+import 'ui/player_tools.dart';
 import 'ui/resolver_guide_dialog.dart';
 import 'ui/segments_dialog.dart';
 import 'ui/subtitle_dialog.dart';
@@ -91,6 +93,8 @@ const Set<String> _devInvocationFlags = {
   '--library-first-play-smoke',
   '--subtitle-local-smoke',
   '--subtitle-local-translate-smoke',
+  '--local-translation-install-smoke',
+  '--loop-mode-smoke',
   '--saved-file-smoke',
   '--segments-skip-smoke',
   '--segments-inline-smoke',
@@ -418,6 +422,15 @@ Future<void> main(List<String> args) async {
         controller,
         args[subtitleLocalTranslateSmokeIndex + 1],
       ),
+    );
+  }
+  if (args.contains('--local-translation-install-smoke')) {
+    unawaited(_runLocalTranslationInstallSmoke(controller));
+  }
+  final loopModeSmokeIndex = args.indexOf('--loop-mode-smoke');
+  if (loopModeSmokeIndex >= 0 && loopModeSmokeIndex + 1 < args.length) {
+    unawaited(
+      _runLoopModeSmoke(controller, args[loopModeSmokeIndex + 1]),
     );
   }
   final savedFileSmokeIndex = args.indexOf('--saved-file-smoke');
@@ -3004,6 +3017,185 @@ Future<void> _runSubtitleLocalSmoke(
   await controller.quitFromTray();
 }
 
+/// Verifies the three-state loop mode: default off, cycle off → list → single →
+/// off, single-video auto replay stays on the same item, list loop advances to
+/// the next item, and off stops at the natural end.
+Future<void> _runLoopModeSmoke(
+  LumareelController controller,
+  String path,
+) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  try {
+    final target = path.trim();
+    if (target.isEmpty || !File(target).existsSync()) {
+      result['error'] = 'no existing video path supplied';
+    } else {
+      if (controller.current?.path != target) {
+        await controller.openPath(target, autoplay: false);
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+      final sibling = p.join(p.dirname(target), 'demo_multi_audio.mp4');
+      if (!await File(sibling).exists()) {
+        result['error'] = 'need two local demo clips';
+      } else {
+        await controller.openPath(sibling, autoplay: false);
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        await controller.openPath(target, autoplay: false);
+        await _waitForMediaReady(controller, timeout: const Duration(seconds: 15));
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        result['defaultMode'] = controller.loopMode.name;
+        result['defaultOff'] = controller.loopMode == PlaybackLoopMode.off;
+        result['compatGetterFalseWhenOff'] = !controller.loopPlaylist;
+        final first = controller.current;
+        final total = controller.duration.inMilliseconds > 0
+            ? controller.duration.inMilliseconds
+            : (first?.durationMs ?? 0);
+        result['totalMs'] = total;
+        if (first == null || total < 5000) {
+          result['error'] = 'not enough duration';
+        } else {
+          final firstPath = first.path;
+          await controller.cycleLoopMode();
+          final afterFirst = controller.loopMode;
+          await controller.cycleLoopMode();
+          final afterSecond = controller.loopMode;
+          final compatGetterDuringSingle = controller.loopPlaylist;
+          await controller.cycleLoopMode();
+          final afterThird = controller.loopMode;
+          result['cycleSequence'] = [
+            afterFirst.name,
+            afterSecond.name,
+            afterThird.name,
+          ];
+          result['cycleCorrect'] =
+              afterFirst == PlaybackLoopMode.list &&
+              afterSecond == PlaybackLoopMode.single &&
+              afterThird == PlaybackLoopMode.off;
+          result['compatGetterFalseInSingle'] = !compatGetterDuringSingle;
+
+          // Single-video repeat: completion must replay the same item.
+          await controller.setLoopMode(PlaybackLoopMode.single);
+          await controller.openPath(firstPath, autoplay: false);
+          await Future<void>.delayed(const Duration(milliseconds: 400));
+          await controller.seekTo(Duration(milliseconds: total - 900));
+          if (!controller.playing) await controller.togglePlay();
+          final singleDeadline = DateTime.now().add(
+            const Duration(seconds: 12),
+          );
+          while (DateTime.now().isBefore(singleDeadline)) {
+            final pos = controller.position.inMilliseconds;
+            if (controller.current?.path == firstPath &&
+                pos >= 200 &&
+                pos <= 4000 &&
+                controller.playing) {
+              break;
+            }
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+          }
+          result['singleStayedCurrent'] = controller.current?.path == firstPath;
+          result['singleReplayPlaying'] = controller.playing;
+          result['singleReplayPositionMs'] =
+              controller.position.inMilliseconds;
+          result['singleReplayOk'] =
+              controller.current?.path == firstPath &&
+              controller.playing &&
+              controller.position.inMilliseconds <= 5000;
+          await controller.pause();
+
+          // List loop: completion must advance to the next queued item.
+          await controller.setLoopMode(PlaybackLoopMode.list);
+          await controller.openPath(firstPath, autoplay: false);
+          await Future<void>.delayed(const Duration(milliseconds: 400));
+          await controller.seekTo(Duration(milliseconds: total - 900));
+          if (!controller.playing) await controller.togglePlay();
+          final listDeadline = DateTime.now().add(const Duration(seconds: 12));
+          while (DateTime.now().isBefore(listDeadline) &&
+              controller.current?.path != sibling) {
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+          }
+          result['listAdvancedToSecond'] = controller.current?.path == sibling;
+          result['listCurrentBasename'] = controller.current == null
+              ? null
+              : p.basename(controller.current!.path);
+          result['listPlaying'] = controller.playing;
+          await controller.pause();
+
+          // Off: completion must stop on the current item.
+          await controller.setLoopMode(PlaybackLoopMode.off);
+          await controller.openPath(firstPath, autoplay: false);
+          await Future<void>.delayed(const Duration(milliseconds: 400));
+          await controller.seekTo(Duration(milliseconds: total - 900));
+          if (!controller.playing) await controller.togglePlay();
+          final offDeadline = DateTime.now().add(const Duration(seconds: 12));
+          while (DateTime.now().isBefore(offDeadline) &&
+              !controller.playbackEnded) {
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+          }
+          result['offStayedOnFirst'] = controller.current?.path == firstPath;
+          result['offStoppedAtEnd'] =
+              controller.playbackEnded && !controller.playing;
+          result['offPositionMs'] = controller.position.inMilliseconds;
+          await controller.pause();
+          result['modeAtEnd'] = controller.loopMode.name;
+          result['error'] = controller.error;
+        }
+      }
+    }
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  await _writeSmokeResult('lumareel_loop_mode_smoke.txt', result);
+  await controller.quitFromTray();
+}
+
+/// Verifies the optional one-click local translation installer against a local
+/// test HTTP server (env URL overrides + allow-small flag). Confirms nothing is
+/// installed at startup, explicit install downloads/extracts both runtime and
+/// model into the test root, discovery switches to that root, and the user can
+/// decline/disable local translation without installing anything.
+Future<void> _runLocalTranslationInstallSmoke(
+  LumareelController controller,
+) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  try {
+    result['initialInstallRunning'] = controller.localInstallRunning;
+    result['initialAssetsFound'] = controller.localTranslationReady;
+    result['initialEngine'] = controller.translationEngineLabel;
+    final installRoot =
+        (Platform.environment['LUMAREEL_LOCAL_LLM_INSTALL_ROOT'] ?? '').trim();
+    result['installRoot'] = installRoot;
+    await controller.installLocalTranslation();
+    result['installRunningAfter'] = controller.localInstallRunning;
+    result['installError'] = controller.localInstallError;
+    result['localTranslationEnabledAfter'] =
+        controller.localTranslationEnabled;
+    result['localAssetsFoundAfter'] = controller.localTranslationReady;
+    result['localServerPath'] = controller.localTranslationServerPath;
+    result['localModelPath'] = controller.localTranslationModelPath;
+    result['localSource'] = controller.localTranslationSourceLabel;
+    final serverPath = controller.localTranslationServerPath;
+    final modelPath = controller.localTranslationModelPath;
+    result['serverExists'] = serverPath != null && File(serverPath).existsSync();
+    result['modelExists'] = modelPath != null && File(modelPath).existsSync();
+    result['installedUnderRoot'] =
+        installRoot.isNotEmpty &&
+        serverPath != null &&
+        serverPath.startsWith(installRoot) &&
+        modelPath != null &&
+        modelPath.startsWith(installRoot);
+    await controller.setLocalTranslationEnabled(false);
+    result['skipDisablesLocal'] = !controller.localTranslationEnabled;
+    await controller.setLocalTranslationEnabled(true);
+    result['reenableLocal'] = controller.localTranslationEnabled;
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  await _writeSmokeResult('lumareel_local_translation_install_smoke.txt', result);
+  await controller.quitFromTray();
+}
+
 /// Verifies fully local subtitle translation: Whisper transcribes locally and
 /// the discovered llama-server + translation GGUF translates into Simplified
 /// Chinese without any cloud API key. Also checks that translated/dual SRTs are
@@ -3629,6 +3821,61 @@ Future<void> _runMiniEndSmoke(
         result['replayClearedEnded'] = !controller.playbackEnded;
         result['replayPlaying'] = controller.playing;
         result['replayPositionMs'] = controller.position.inMilliseconds;
+
+        // Optional subtitle placement captures while the mini window is
+        // playing: one with the controls shown, one after they auto-hide.
+        final miniShot =
+            (Platform.environment['LUMAREEL_SHOT_PATH_MINI'] ?? '').trim();
+        final miniCleanShot =
+            (Platform.environment['LUMAREEL_SHOT_PATH_MINI_CLEAN'] ?? '')
+                .trim();
+        if (miniShot.isNotEmpty || miniCleanShot.isNotEmpty) {
+          final view = WidgetsBinding.instance.platformDispatcher.views.first;
+          final logicalSize = view.physicalSize / view.devicePixelRatio;
+          const pointer = 913;
+          WidgetsBinding.instance.handlePointerEvent(
+            const PointerAddedEvent(
+              pointer: pointer,
+              kind: PointerDeviceKind.mouse,
+            ),
+          );
+          WidgetsBinding.instance.handlePointerEvent(
+            PointerHoverEvent(
+              pointer: pointer,
+              position: Offset(
+                logicalSize.width * 0.5,
+                logicalSize.height * 0.45,
+              ),
+              kind: PointerDeviceKind.mouse,
+            ),
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+          if (miniShot.isNotEmpty) {
+            result['miniShotSaved'] = await _captureAppScreenshot(miniShot);
+            result['miniShotPositionMs'] =
+                controller.position.inMilliseconds;
+          }
+          WidgetsBinding.instance.handlePointerEvent(
+            PointerHoverEvent(
+              pointer: pointer,
+              position: const Offset(-10, -10),
+              kind: PointerDeviceKind.mouse,
+            ),
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 2600));
+          if (miniCleanShot.isNotEmpty) {
+            result['miniCleanShotSaved'] =
+                await _captureAppScreenshot(miniCleanShot);
+            result['miniCleanShotPositionMs'] =
+                controller.position.inMilliseconds;
+          }
+          WidgetsBinding.instance.handlePointerEvent(
+            const PointerRemovedEvent(
+              pointer: pointer,
+              kind: PointerDeviceKind.mouse,
+            ),
+          );
+        }
 
         if (!controller.playing) await controller.togglePlay();
         await Future<void>.delayed(const Duration(milliseconds: 300));
@@ -4396,6 +4643,12 @@ Future<void> _runUiShot(LumareelController controller, String target) async {
         controller.setSection(AppSection.player);
         await Future<void>.delayed(const Duration(milliseconds: 1200));
       } else if (target == 'studio') {
+        final preselect =
+            (Platform.environment['LUMAREEL_STUDIO_PRESELECT'] ?? '').trim();
+        if (preselect.isNotEmpty) {
+          final chosen = controller.mediaAtPath(preselect);
+          if (chosen != null) controller.openStudioForMedia(chosen);
+        }
         controller.setSection(AppSection.studio);
         await Future<void>.delayed(const Duration(milliseconds: 1400));
       } else if (target == 'translation-settings') {
@@ -4430,6 +4683,18 @@ Future<void> _runUiShot(LumareelController controller, String target) async {
           const PointerRemovedEvent(pointer: pointer),
         );
         await Future<void>.delayed(const Duration(milliseconds: 800));
+      } else if (target == 'tools') {
+        await controller.openPath(first.path, autoplay: false);
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+        await controller.seekTo(const Duration(milliseconds: 3500));
+        await controller.pause();
+        controller.setSection(AppSection.player);
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        final navContext = _appNavigatorKey.currentContext;
+        if (navContext != null) {
+          unawaited(showPlayerToolsDialog(navContext, controller));
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 1400));
       } else if (target == 'library-series') {
         controller.setSection(AppSection.library);
         await Future<void>.delayed(const Duration(milliseconds: 900));

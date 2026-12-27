@@ -300,8 +300,9 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
       final endpoint = Uri.parse(
         '${normalizeOpenAiBaseUrl(baseUrl)}/chat/completions',
       );
-      final batchLimit = local ? 20 : 40;
-      final maxChars = local ? 1800 : 3600;
+      // Local 4B translation models are much more reliable with small batches.
+      final batchLimit = local ? 8 : 40;
+      final maxChars = local ? 900 : 3600;
       final results = <String>[];
       var index = 0;
       while (index < texts.length) {
@@ -327,7 +328,85 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
     Uri endpoint,
     List<String> texts,
     String targetLanguage,
+    {
+    int depth = 0,
+  }
   ) async {
+    if (texts.isEmpty) return const [];
+    if (texts.length == 1) {
+      return [await _translateSingleLine(client, endpoint, texts.first, targetLanguage)];
+    }
+    final content = await _requestTranslation(
+      client,
+      endpoint,
+      texts,
+      targetLanguage,
+      single: false,
+    );
+    final parsed = parseTranslatedBatch(content, texts.length);
+    if (parsed != null) return parsed;
+    // The model did not return the requested JSON-array contract. Rather than
+    // failing the whole subtitle job, split the batch (and eventually fall
+    // back to one plain-text request per line). This keeps order intact and
+    // tolerates occasional prose/markdown/miscount responses from small local
+    // translation models.
+    if (depth >= 4) {
+      final fallback = <String>[];
+      for (final line in texts) {
+        fallback.add(
+          await _translateSingleLine(client, endpoint, line, targetLanguage),
+        );
+      }
+      return fallback;
+    }
+    final mid = texts.length ~/ 2;
+    final left = await _translateBatch(
+      client,
+      endpoint,
+      texts.sublist(0, mid),
+      targetLanguage,
+      depth: depth + 1,
+    );
+    final right = await _translateBatch(
+      client,
+      endpoint,
+      texts.sublist(mid),
+      targetLanguage,
+      depth: depth + 1,
+    );
+    return [...left, ...right];
+  }
+
+  Future<String> _translateSingleLine(
+    HttpClient client,
+    Uri endpoint,
+    String text,
+    String targetLanguage,
+  ) async {
+    if (text.trim().isEmpty) return text;
+    final content = await _requestTranslation(
+      client,
+      endpoint,
+      [text],
+      targetLanguage,
+      single: true,
+    );
+    final cleaned = cleanSingleTranslation(content);
+    if (cleaned.isEmpty) {
+      throw FormatException(
+        '${local ? '本地翻译' : '云端翻译'}返回了空内容。',
+      );
+    }
+    return cleaned;
+  }
+
+  Future<String> _requestTranslation(
+    HttpClient client,
+    Uri endpoint,
+    List<String> texts,
+    String targetLanguage, {
+    required bool single,
+  }) async {
     final request = await client
         .postUrl(endpoint)
         .timeout(const Duration(seconds: 20));
@@ -347,10 +426,11 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
       'messages': [
         {
           'role': 'system',
-          'content':
-              'You translate subtitle lines into $targetLanguage. Return ONLY a JSON array of strings, one translated item per input item, preserving order and count. Do not add commentary.',
+          'content': single
+              ? 'You are a professional subtitle translator. Translate the user subtitle line into $targetLanguage. Return ONLY the translated text, with no quotes, numbering, notes or extra lines.'
+              : 'You are a professional subtitle translator. Translate each of the ${texts.length} subtitle lines into $targetLanguage. The user message is a JSON array of ${texts.length} strings. Return ONLY a valid JSON array of exactly ${texts.length} translated strings in the same order. Keep each item as one string, escape quotes and line breaks correctly, and do not add numbering, explanations, notes or markdown fences.',
         },
-        {'role': 'user', 'content': jsonEncode(texts)},
+        {'role': 'user', 'content': single ? texts.first : jsonEncode(texts)},
       ],
     };
     request.add(utf8.encode(jsonEncode(payload)));
@@ -363,15 +443,16 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
         '${local ? '本地翻译' : '云端翻译'}失败（${response.statusCode}）：${body.substring(0, body.length.clamp(0, 260))}',
       );
     }
-    final decoded = jsonDecode(body) as Map<String, dynamic>;
-    final message =
-        ((decoded['choices'] as List?)?.first as Map?)?['message'] as Map?;
-    final content = message?['content']?.toString() ?? '';
-    final parsed = parseTranslatedBatch(content, texts.length);
-    if (parsed != null) return parsed;
-    throw FormatException(
-      '${local ? '本地翻译' : '云端翻译'}返回格式不正确。',
-    );
+    try {
+      final decoded = jsonDecode(body) as Map<String, dynamic>;
+      final message =
+          ((decoded['choices'] as List?)?.first as Map?)?['message'] as Map?;
+      return message?['content']?.toString() ?? '';
+    } catch (_) {
+      throw FormatException(
+        '${local ? '本地翻译' : '云端翻译'}响应无法解析（接口未返回 OpenAI Chat Completions 格式）。',
+      );
+    }
   }
 }
 
@@ -394,14 +475,67 @@ String cleanTranslationContent(String content) {
 /// when the model did not follow the requested JSON-array contract.
 List<String>? parseTranslatedBatch(String content, int expected) {
   final cleaned = cleanTranslationContent(content);
+  List<String>? asResult(dynamic value) {
+    if (value is List && value.length == expected) {
+      return value.map((entry) => entry.toString().trim()).toList();
+    }
+    if (value is Map) {
+      for (final candidate in value.values) {
+        final result = asResult(candidate);
+        if (result != null) return result;
+      }
+    }
+    return null;
+  }
+
   final start = cleaned.indexOf('[');
   final end = cleaned.lastIndexOf(']');
-  if (start < 0 || end <= start) return null;
-  try {
-    final list = jsonDecode(cleaned.substring(start, end + 1));
-    if (list is List && list.length == expected) {
-      return list.map((entry) => entry.toString().trim()).toList();
-    }
-  } catch (_) {}
+  if (start >= 0 && end > start) {
+    try {
+      final result = asResult(
+        jsonDecode(cleaned.substring(start, end + 1)),
+      );
+      if (result != null) return result;
+    } catch (_) {}
+  }
+  // Some models wrap the array in a JSON object: {"translations": [...]}.
+  final objectStart = cleaned.indexOf('{');
+  final objectEnd = cleaned.lastIndexOf('}');
+  if (objectStart >= 0 && objectEnd > objectStart) {
+    try {
+      final result = asResult(
+        jsonDecode(cleaned.substring(objectStart, objectEnd + 1)),
+      );
+      if (result != null) return result;
+    } catch (_) {}
+  }
   return null;
+}
+
+/// Cleans a plain single-line translation response: unwraps a one-item JSON
+/// array/string, strips common prefixes such as "译文：" and removes a single
+/// layer of straight quotes added by the model.
+String cleanSingleTranslation(String content) {
+  var cleaned = cleanTranslationContent(content);
+  final array = parseTranslatedBatch(cleaned, 1);
+  if (array != null && array.isNotEmpty) return array.first;
+  cleaned = cleaned.replaceFirst(
+    RegExp(
+      r'^(?:translation|translated(?:\s+text)?|译文|翻译|简体中文|繁體中文|中文)\s*[:：]\s*',
+      caseSensitive: false,
+    ),
+    '',
+  );
+  cleaned = cleaned.trim();
+  if (cleaned.length >= 2 &&
+      cleaned.startsWith('"') &&
+      cleaned.endsWith('"')) {
+    try {
+      final decoded = jsonDecode(cleaned);
+      if (decoded is String) cleaned = decoded.trim();
+    } catch (_) {
+      cleaned = cleaned.substring(1, cleaned.length - 1).trim();
+    }
+  }
+  return cleaned;
 }

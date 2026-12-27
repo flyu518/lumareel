@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app_controller.dart';
 import '../models/collections.dart';
 import '../models/media_item.dart';
+import '../services/playback_loop_mode.dart';
 import '../theme.dart';
 import 'media_cover.dart';
 import 'widgets.dart';
@@ -386,21 +387,37 @@ Future<void> showSeriesDrawer(BuildContext context, LumareelController controlle
                         ),
                         child: Row(
                           children: [
-                            const Expanded(
+                            Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text('列表循环', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
-                                  SizedBox(height: 2),
-                                  Text('开启：本集播完自动下一集并循环整个剧集；关闭：本集播完暂停', style: TextStyle(fontSize: 11.5, color: LColors.muted2)),
+                                  const Text('循环播放', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '${controller.loopMode.label}：${controller.loopMode.description}',
+                                    style: const TextStyle(fontSize: 11.5, color: LColors.muted2),
+                                  ),
                                 ],
                               ),
                             ),
-                            Switch.adaptive(
-                              value: controller.loopPlaylist,
-                              activeTrackColor: LColors.accent,
-                              activeThumbColor: LColors.onAccent,
-                              onChanged: controller.setLoopPlaylist,
+                            const SizedBox(width: 8),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                for (final mode in PlaybackLoopMode.values) ...[
+                                  LButton(
+                                    label: mode.shortLabel,
+                                    height: 28,
+                                    kind: controller.loopMode == mode
+                                        ? LButtonKind.primary
+                                        : LButtonKind.quiet,
+                                    tooltip: mode.label,
+                                    onTap: () => controller.setLoopMode(mode),
+                                  ),
+                                  if (mode != PlaybackLoopMode.single)
+                                    const SizedBox(width: 4),
+                                ],
+                              ],
                             ),
                           ],
                         ),

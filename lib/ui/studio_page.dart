@@ -34,6 +34,7 @@ class _StudioPageState extends State<StudioPage> {
   @override
   void initState() {
     super.initState();
+    _selectedPath = widget.controller.studioSelectedPath;
     _targetLanguage = defaultSubtitleTargetLanguage(
       cloudReady: widget.controller.translationReady,
     );
@@ -104,22 +105,14 @@ class _StudioPageState extends State<StudioPage> {
                   children: [
                     Expanded(
                       flex: 13,
-                      child: _Selector(
+                      child: _MediaFilterSelector(
                         label: '选择视频',
                         value: selected?.path,
-                        items: [
-                          for (final item in library)
-                            DropdownMenuItem(
-                              value: item.path,
-                              child: Text(
-                                item.title,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 13),
-                              ),
-                            ),
-                        ],
-                        onChanged: (value) =>
-                            setState(() => _selectedPath = value),
+                        items: library,
+                        onChanged: (value) {
+                          setState(() => _selectedPath = value);
+                          widget.controller.studioSelectedPath = value;
+                        },
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -318,6 +311,106 @@ class _StudioPageState extends State<StudioPage> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Searchable/filterable video selector for the Studio. The field itself is
+/// editable (enableFilter) and the menu scrolls, so a large media library can be
+/// narrowed by title, filename or episode marker before selecting a video.
+class _MediaFilterSelector extends StatelessWidget {
+  const _MediaFilterSelector({
+    required this.label,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+  });
+
+  final String label;
+  final String? value;
+  final List<MediaItem> items;
+  final ValueChanged<String?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return DropdownMenu<String>(
+          key: ValueKey('studio-media-filter-${value ?? ''}'),
+          initialSelection: value,
+          enableFilter: true,
+          enableSearch: true,
+          requestFocusOnTap: true,
+          width: constraints.maxWidth,
+          menuHeight: 360,
+          label: Text(
+            label,
+            style: const TextStyle(fontSize: 11.5, color: LColors.muted2),
+          ),
+          hintText: '搜索片名 / 文件名 / 集号',
+          textStyle: const TextStyle(fontSize: 13, color: LColors.text),
+          leadingIcon: const Icon(
+            Icons.search_rounded,
+            size: 16,
+            color: LColors.muted,
+          ),
+          trailingIcon: const Icon(
+            Icons.expand_more_rounded,
+            size: 16,
+            color: LColors.muted,
+          ),
+          selectedTrailingIcon: const Icon(
+            Icons.expand_less_rounded,
+            size: 16,
+            color: LColors.muted,
+          ),
+          inputDecorationTheme: InputDecorationTheme(
+            filled: true,
+            fillColor: const Color(0xFF121417),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 8,
+            ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: LColors.line),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: LColors.line),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: BorderSide(
+                color: LColors.accent.withValues(alpha: 0.5),
+              ),
+            ),
+          ),
+          menuStyle: MenuStyle(
+            backgroundColor: const WidgetStatePropertyAll(LColors.panel),
+            surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+            shape: WidgetStatePropertyAll(
+              RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: const BorderSide(color: LColors.line),
+              ),
+            ),
+          ),
+          dropdownMenuEntries: [
+            for (final item in items)
+              DropdownMenuEntry<String>(
+                value: item.path,
+                label: '${item.title}  ·  ${item.fileName}',
+                style: MenuItemButton.styleFrom(
+                  foregroundColor: LColors.text,
+                ),
+              ),
+          ],
+          onSelected: (selected) {
+            if (selected != null) onChanged(selected);
+          },
+        );
+      },
     );
   }
 }

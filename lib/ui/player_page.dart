@@ -15,10 +15,11 @@ import '../app_controller.dart';
 import '../models/download_task.dart';
 import '../models/media_item.dart';
 import '../models/playback_segments.dart';
-import '../models/subtitle_cue.dart';
 import '../services/download_utils.dart';
 import '../services/playback_buffer.dart';
+import '../services/playback_loop_mode.dart';
 import '../services/series_grouping.dart';
+import '../services/subtitle_layout.dart';
 import '../services/web_playback_resolver.dart';
 import '../services/ytdlp_service.dart';
 import '../theme.dart';
@@ -31,6 +32,7 @@ import 'media_cover.dart';
 import 'media_settings_dialog.dart';
 import 'player_tools.dart';
 import 'segments_dialog.dart';
+import 'subtitle_overlay.dart';
 import 'subtitle_dialog.dart';
 import 'widgets.dart';
 import 'window_drag_region.dart';
@@ -367,31 +369,45 @@ class _Stage extends StatelessWidget {
               child: IgnorePointer(
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    final stageHeight = constraints.maxHeight;
-                    final controlExtra = c.segmentEditing
+                    final editingExtra = c.segmentEditing
                         ? 118.0
                         : c.loopEditing
                         ? 82.0
                         : (c.loopAms != null ? 34.0 : 0.0);
-                    final low = math.min(
-                      190.0 + controlExtra,
-                      math.max(80.0, stageHeight * 0.42) + controlExtra,
+                    final topReserve = math.max(
+                      64.0,
+                      c.subtitleFontSize * 2.5,
                     );
-                    final high = math.max(low + 20.0, stageHeight - 180.0);
-                    final bottom =
-                        low +
-                        (high - low) *
-                            (c.subtitlePosition.clamp(0.0, 100.0) / 100.0);
-                    return Align(
-                      alignment: Alignment.bottomCenter,
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(36, 0, 36, bottom),
-                        child: _SubtitleOverlay(
-                          cue: cue,
-                          fontSize: c.subtitleFontSize,
-                          outline: c.subtitleOutline,
+                    Widget buildLayer(bool controlsVisible) {
+                      final bottom = subtitleBottomOffset(
+                        stageWidth: constraints.maxWidth,
+                        stageHeight: constraints.maxHeight,
+                        position: c.subtitlePosition,
+                        controlsVisible: controlsVisible,
+                        videoAspectRatio: c.videoAspectRatio,
+                        editingExtra: editingExtra,
+                        topReserve: topReserve,
+                      );
+                      return Align(
+                        alignment: Alignment.bottomCenter,
+                        child: AnimatedPadding(
+                          duration: const Duration(milliseconds: 160),
+                          curve: Curves.easeOutCubic,
+                          padding: EdgeInsets.fromLTRB(36, 0, 36, bottom),
+                          child: SubtitleOverlay(
+                            key: const ValueKey('player-subtitle-overlay'),
+                            cue: cue,
+                            fontSize: c.subtitleFontSize,
+                            outline: c.subtitleOutline,
+                          ),
                         ),
-                      ),
+                      );
+                    }
+
+                    if (visibility == null) return buildLayer(true);
+                    return ValueListenableBuilder<bool>(
+                      valueListenable: visibility,
+                      builder: (context, shown, _) => buildLayer(shown),
                     );
                   },
                 ),
@@ -640,95 +656,6 @@ class _FeatureHint extends StatelessWidget {
         const SizedBox(width: 5),
         Text(label, style: const TextStyle(fontSize: 12, color: LColors.muted)),
       ],
-    );
-  }
-}
-
-class _SubtitleOverlay extends StatelessWidget {
-  const _SubtitleOverlay({
-    required this.cue,
-    this.fontSize = 26,
-    this.outline = true,
-  });
-
-  final SubtitleCue cue;
-  final double fontSize;
-  final bool outline;
-
-  @override
-  Widget build(BuildContext context) {
-    final lines = cue.lines;
-    if (lines.isEmpty) return const SizedBox.shrink();
-    return Center(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.20),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var i = 0; i < lines.length; i++)
-              Padding(
-                padding: EdgeInsets.only(top: i == 0 ? 0 : 3),
-                child: Text(
-                  lines[i],
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: i == 0
-                        ? fontSize
-                        : (fontSize * 0.62).clamp(12.0, 34.0),
-                    fontWeight: i == 0 ? FontWeight.w700 : FontWeight.w500,
-                    height: 1.35,
-                    letterSpacing: 0.2,
-                    shadows: outline
-                        ? const [
-                            Shadow(
-                              color: Colors.black,
-                              offset: Offset(1.6, 1.6),
-                              blurRadius: 2,
-                            ),
-                            Shadow(
-                              color: Colors.black,
-                              offset: Offset(-1.6, 1.6),
-                              blurRadius: 2,
-                            ),
-                            Shadow(
-                              color: Colors.black,
-                              offset: Offset(1.6, -1.6),
-                              blurRadius: 2,
-                            ),
-                            Shadow(
-                              color: Colors.black,
-                              offset: Offset(-1.6, -1.6),
-                              blurRadius: 2,
-                            ),
-                            Shadow(
-                              blurRadius: 14,
-                              color: Colors.black,
-                              offset: Offset(0, 2),
-                            ),
-                          ]
-                        : const [
-                            Shadow(
-                              blurRadius: 14,
-                              color: Colors.black,
-                              offset: Offset(0, 2),
-                            ),
-                            Shadow(
-                              blurRadius: 4,
-                              color: Colors.black,
-                              offset: Offset(0, 1),
-                            ),
-                          ],
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -1191,14 +1118,14 @@ class _PlayerControlsState extends State<_PlayerControls> {
               if (c.current?.isRemote == true) const SizedBox(width: 2),
               MiniIconButton(
                 key: const ValueKey('playlist-loop-toggle'),
-                icon: Icons.repeat_rounded,
-                tooltip: c.loopPlaylist
-                    ? '列表循环：已开启（播完自动下一集，最后一集回到第一集；点击关闭，播完暂停）'
-                    : '列表循环：已关闭（当前视频播完暂停；点击开启，自动下一集并循环当前列表）',
-                color: c.loopPlaylist
-                    ? LColors.accent
-                    : const Color(0xCCFFFFFF),
-                onTap: () => unawaited(c.toggleLoopPlaylist()),
+                icon: c.loopMode == PlaybackLoopMode.single
+                    ? Icons.repeat_one_rounded
+                    : Icons.repeat_rounded,
+                tooltip: c.loopMode.cycleTooltip,
+                color: c.loopMode == PlaybackLoopMode.off
+                    ? const Color(0xCCFFFFFF)
+                    : LColors.accent,
+                onTap: () => unawaited(c.cycleLoopMode()),
               ),
               const SizedBox(width: 2),
               if (widget.onToggleSidePanel != null) ...[
@@ -1723,11 +1650,11 @@ Future<void> _showStageContextMenu(
       ),
       item(
         'playlist_loop',
-        Icons.repeat_rounded,
-        c.loopPlaylist
-            ? '列表循环：已开启（点击关闭，播完暂停）'
-            : '列表循环：已关闭（点击开启，自动下一集并循环）',
-        color: c.loopPlaylist ? LColors.accent : null,
+        c.loopMode == PlaybackLoopMode.single
+            ? Icons.repeat_one_rounded
+            : Icons.repeat_rounded,
+        '${c.loopMode.label}：${c.loopMode.description}（点击切换）',
+        color: c.loopMode == PlaybackLoopMode.off ? null : LColors.accent,
       ),
       item('reload', Icons.refresh_rounded, '重新加载当前视频', hint: 'F5'),
       item('screenshot', Icons.photo_camera_outlined, '截图当前帧', hint: 'S'),
@@ -1825,7 +1752,7 @@ Future<void> _showStageContextMenu(
     case 'next':
       await c.playNextInQueue();
     case 'playlist_loop':
-      await c.toggleLoopPlaylist();
+      await c.cycleLoopMode();
     case 'reload':
       await c.reloadCurrentMedia();
     case 'screenshot':
@@ -3465,14 +3392,16 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
               ),
               const SizedBox(width: 2),
               MiniIconButton(
-                icon: Icons.repeat_rounded,
-                tooltip: c.loopPlaylist
-                    ? '列表循环：已开启（点击关闭，播完暂停）'
-                    : '列表循环：已关闭（点击开启）',
-                onTap: c.toggleLoopPlaylist,
+                icon: c.loopMode == PlaybackLoopMode.single
+                    ? Icons.repeat_one_rounded
+                    : Icons.repeat_rounded,
+                tooltip: c.loopMode.cycleTooltip,
+                onTap: c.cycleLoopMode,
                 size: 28,
                 iconSize: 16,
-                color: c.loopPlaylist ? LColors.accent : const Color(0x99FFFFFF),
+                color: c.loopMode == PlaybackLoopMode.off
+                    ? const Color(0x99FFFFFF)
+                    : LColors.accent,
               ),
             ],
           ),
@@ -3545,23 +3474,37 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
               if (media != null && cue != null)
                 Positioned.fill(
                   child: IgnorePointer(
-                    child: Align(
-                      alignment: Alignment.bottomCenter,
-                      child: AnimatedPadding(
-                        duration: const Duration(milliseconds: 180),
-                        curve: Curves.easeOutCubic,
-                        padding: EdgeInsets.fromLTRB(
-                          14,
-                          0,
-                          14,
-                          _controlsVisible ? 108 : 16,
-                        ),
-                        child: _SubtitleOverlay(
-                          cue: cue,
-                          fontSize: c.subtitleFontSize.clamp(12.0, 20.0),
-                          outline: c.subtitleOutline,
-                        ),
-                      ),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final miniFont = c.subtitleFontSize
+                            .clamp(12.0, 20.0)
+                            .toDouble();
+                        final bottom = subtitleBottomOffset(
+                          stageWidth: constraints.maxWidth,
+                          stageHeight: constraints.maxHeight,
+                          position: c.subtitlePosition,
+                          controlsVisible: _controlsVisible,
+                          videoAspectRatio: c.videoAspectRatio,
+                          controlsClearance: 108,
+                          topReserve: math.max(40.0, miniFont * 2.5),
+                          bottomGapFraction: 0.03,
+                          minBottomGap: 10,
+                        );
+                        return Align(
+                          alignment: Alignment.bottomCenter,
+                          child: AnimatedPadding(
+                            duration: const Duration(milliseconds: 180),
+                            curve: Curves.easeOutCubic,
+                            padding: EdgeInsets.fromLTRB(14, 0, 14, bottom),
+                            child: SubtitleOverlay(
+                              key: const ValueKey('mini-subtitle-overlay'),
+                              cue: cue,
+                              fontSize: miniFont,
+                              outline: c.subtitleOutline,
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ),

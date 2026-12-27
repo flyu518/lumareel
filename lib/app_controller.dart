@@ -30,15 +30,18 @@ import 'services/download_utils.dart';
 import 'services/lumareel_database.dart';
 import 'services/library_filter.dart';
 import 'services/local_translation.dart';
+import 'services/local_translation_installer.dart';
 import 'services/loop_range.dart';
 import 'services/media_cover.dart';
 import 'services/playlist_queue.dart';
+import 'services/playback_loop_mode.dart';
 import 'services/providers.dart';
 import 'services/recording.dart';
 import 'services/player_gestures.dart';
 import 'services/secret_store.dart';
 import 'services/series_parser.dart';
 import 'services/subtitle_pipeline.dart';
+import 'services/subtitle_layout.dart';
 import 'services/subtitle_mode.dart';
 import 'services/subtitle_parser.dart';
 import 'services/subtitle_timing.dart';
@@ -107,10 +110,10 @@ class LumareelController extends ChangeNotifier with TrayListener {
   bool playing = false;
   bool loading = false;
   bool subtitlesEnabled = true;
-  /// Current list/series loop mode: when true, finishing a video advances to
-  /// the next item and wraps from the last item back to the first; when false,
-  /// finishing pauses on the current video.
-  bool loopPlaylist = true;
+  /// Three-state loop: off (default) → list loop → single-video repeat → off.
+  PlaybackLoopMode loopMode = PlaybackLoopMode.off;
+  /// Compatibility getter for older call sites: true only in list-loop mode.
+  bool get loopPlaylist => loopMode == PlaybackLoopMode.list;
   bool autoLoadSubtitles = true;
   bool resumePlayback = true;
   bool screenshotWithSubtitles = false;
@@ -128,14 +131,29 @@ class LumareelController extends ChangeNotifier with TrayListener {
   /// action label shown next to it. Cleared together with the notice.
   String? noticeFilePath;
   String? noticeFileActionLabel;
+  /// Video preselected when entering the Studio from another screen (for
+  /// example the subtitle dialog's "生成字幕" button).
+  String? studioSelectedPath;
   int _urlResolveDepth = 0;
   /// Label of the persistent top-of-window URL resolving indicator.
   String? resolvingUrlLabel;
   bool get resolvingUrl => _urlResolveDepth > 0;
   double subtitleDelayMs = 0;
   double subtitleFontSize = 26;
-  double subtitlePosition = 20;
+  double subtitlePosition = defaultSubtitlePosition;
   bool subtitleOutline = true;
+  /// Video picture dimensions reported by the player (used to keep subtitles
+  /// inside the real picture instead of the letterbox bars).
+  int? videoWidth;
+  int? videoHeight;
+  double? get videoAspectRatio {
+    final width = videoWidth ?? player.state.width;
+    final height = videoHeight ?? player.state.height;
+    if (width == null || height == null || width <= 0 || height <= 0) {
+      return null;
+    }
+    return width / height;
+  }
   List<Bookmark> bookmarks = [];
   List<AudioTrackOption> audioTracks = [];
   String? selectedAudioTrackId;
@@ -149,6 +167,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
   StreamSubscription<String>? _errorSub;
   StreamSubscription<Tracks>? _tracksSub;
   StreamSubscription<Track>? _trackSub;
+  StreamSubscription<int?>? _widthSub;
+  StreamSubscription<int?>? _heightSub;
 
   bool _disposed = false;
   bool _resumed = false;
@@ -229,6 +249,11 @@ class LumareelController extends ChangeNotifier with TrayListener {
   bool localTesting = false;
   bool? localTestOk;
   String? localTestMessage;
+  bool localInstallRunning = false;
+  String? localInstallStage;
+  double? localInstallPercent;
+  String? localInstallError;
+  bool _localInstallCancelRequested = false;
   bool toolJobRunning = false;
   String? toolJobId;
   double? toolJobProgress;
@@ -433,7 +458,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     for (final i in playlistAdvanceOrder(
       queue.length,
       _queueIndex,
-      wrap: loopPlaylist,
+      wrap: loopMode == PlaybackLoopMode.list,
     )) {
       if (i == _queueIndex) continue;
       final item = _queueItemForPath(queue[i]);
@@ -453,7 +478,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     for (final i in playlistPreviousOrder(
       queue.length,
       _queueIndex,
-      wrap: loopPlaylist,
+      wrap: loopMode == PlaybackLoopMode.list,
     )) {
       if (i == _queueIndex) continue;
       final item = _queueItemForPath(queue[i]);
@@ -632,8 +657,10 @@ class LumareelController extends ChangeNotifier with TrayListener {
     if (volume > 0.001) _volumeBeforeMute = volume;
     speed = ((settings['speed'] as num?)?.toDouble() ?? 1.0).clamp(0.25, 3.0);
     subtitlesEnabled = settings['subtitles'] as bool? ?? true;
-    loopPlaylist =
-        settings['loopPlaylist'] as bool? ?? settings['autoNext'] as bool? ?? true;
+    loopMode = PlaybackLoopMode.values.firstWhere(
+      (mode) => mode.name == settings['loopMode'],
+      orElse: () => PlaybackLoopMode.off,
+    );
     clipboardMonitoring = settings['clipboard'] as bool? ?? true;
     autoLoadSubtitles = settings['autoLoadSubtitles'] as bool? ?? true;
     resumePlayback = settings['resume'] as bool? ?? true;
@@ -659,10 +686,10 @@ class LumareelController extends ChangeNotifier with TrayListener {
         ((settings['subtitleFontSize'] as num?)?.toDouble() ?? 26)
             .clamp(16, 44)
             .toDouble();
-    subtitlePosition =
-        ((settings['subtitlePosition'] as num?)?.toDouble() ?? 20)
-            .clamp(0, 100)
-            .toDouble();
+    subtitlePosition = loadSubtitlePosition(
+      settings['subtitlePosition'],
+      layoutVersion: settings['subtitlePositionVersion'],
+    );
     subtitleOutline = settings['subtitleOutline'] as bool? ?? true;
     final savedLibraryFilter = settings['libraryFilter'] as String?;
     libraryFilter = libraryFilterKeys.contains(savedLibraryFilter)
@@ -1030,6 +1057,16 @@ class LumareelController extends ChangeNotifier with TrayListener {
       selectedAudioTrackId = track.audio.id;
       _notify();
     });
+    _widthSub = player.stream.width.listen((value) {
+      if (videoWidth == value) return;
+      videoWidth = value;
+      _notify();
+    });
+    _heightSub = player.stream.height.listen((value) {
+      if (videoHeight == value) return;
+      videoHeight = value;
+      _notify();
+    });
   }
 
   String _audioLanguageLabel(String? code) {
@@ -1102,7 +1139,11 @@ class LumareelController extends ChangeNotifier with TrayListener {
       _setNotice('当前视频已播放完毕，睡眠定时已暂停');
       return;
     }
-    if (loopPlaylist) {
+    if (loopMode == PlaybackLoopMode.single) {
+      await _replayCurrent();
+      return;
+    }
+    if (loopMode == PlaybackLoopMode.list) {
       if (await _advanceQueue(wrap: true)) return;
       if (media != null) {
         if (!media.transient) {
@@ -2196,10 +2237,10 @@ class LumareelController extends ChangeNotifier with TrayListener {
     _notify();
   }
 
-  Future<void> setLoopPlaylist(bool value) async {
-    if (loopPlaylist == value) return;
-    loopPlaylist = value;
-    if (value) {
+  Future<void> setLoopMode(PlaybackLoopMode mode) async {
+    if (loopMode == mode) return;
+    loopMode = mode;
+    if (mode == PlaybackLoopMode.list) {
       final queue = _playQueue;
       if (queue == null || queue.isEmpty || !queue.contains(current?.path)) {
         _reseedQueueForCurrent();
@@ -2208,11 +2249,25 @@ class LumareelController extends ChangeNotifier with TrayListener {
     await _saveSettings();
     _notify();
     _setNotice(
-      value ? '列表循环已开启：播完自动下一集，最后一集回到第一集' : '列表循环已关闭：当前视频播完暂停',
+      switch (mode) {
+        PlaybackLoopMode.off => '不循环：当前视频播完暂停',
+        PlaybackLoopMode.list => '列表循环已开启：播完自动下一集，最后一集回到第一集',
+        PlaybackLoopMode.single => '单视频循环已开启：当前视频播完自动重播',
+      },
     );
   }
 
-  Future<void> toggleLoopPlaylist() => setLoopPlaylist(!loopPlaylist);
+  Future<void> cycleLoopMode() => setLoopMode(loopMode.next);
+
+  /// Backwards-compatible two-state helper (true → list loop, false → off).
+  Future<void> setLoopPlaylist(bool value) =>
+      setLoopMode(value ? PlaybackLoopMode.list : PlaybackLoopMode.off);
+
+  Future<void> toggleLoopPlaylist() => setLoopMode(
+    loopMode == PlaybackLoopMode.off
+        ? PlaybackLoopMode.list
+        : PlaybackLoopMode.off,
+  );
 
   Future<void> setAutoLoadSubtitles(bool value) async {
     if (autoLoadSubtitles == value) return;
@@ -3306,8 +3361,16 @@ final args = <String>[
     final queue = _playQueue;
     if (queue == null || queue.isEmpty) return false;
     final order = direction < 0
-        ? playlistPreviousOrder(queue.length, _queueIndex, wrap: loopPlaylist)
-        : playlistAdvanceOrder(queue.length, _queueIndex, wrap: loopPlaylist);
+        ? playlistPreviousOrder(
+            queue.length,
+            _queueIndex,
+            wrap: loopMode == PlaybackLoopMode.list,
+          )
+        : playlistAdvanceOrder(
+            queue.length,
+            _queueIndex,
+            wrap: loopMode == PlaybackLoopMode.list,
+          );
     for (final i in order) {
       if (i == _queueIndex) continue;
       final path = queue[i];
@@ -3419,6 +3482,21 @@ final args = <String>[
     }
     section = value;
     _notify();
+  }
+
+  /// Opens the Studio with [media] preselected. Used by the "生成字幕" action
+  /// in the video settings subtitle dialog.
+  void openStudioForMedia(MediaItem media) {
+    if (media.isRemote || media.transient) {
+      _setNotice('在线播放的临时视频请先下载，再生成字幕');
+      return;
+    }
+    studioSelectedPath = media.path;
+    if (section == AppSection.studio) {
+      _notify();
+    } else {
+      setSection(AppSection.studio);
+    }
   }
 
   Future<void> removeFromLibrary(MediaItem item) async {
@@ -4912,6 +4990,53 @@ final args = <String>[
     }
   }
 
+  /// Optional one-click install of the local translation runtime + model.
+  /// Nothing is downloaded until this method is explicitly called from the
+  /// Settings page; users may decline and keep using local-only transcription
+  /// or the cloud fallback instead.
+  Future<void> installLocalTranslation() async {
+    if (localInstallRunning) return;
+    localInstallRunning = true;
+    localInstallError = null;
+    localInstallStage = '准备安装本地翻译…';
+    localInstallPercent = 0;
+    _localInstallCancelRequested = false;
+    _notify();
+    try {
+      final assets = await installLocalTranslationBundle(
+        onProgress: (stage, progress) {
+          localInstallStage = stage;
+          if (progress != null) localInstallPercent = progress;
+          _notify();
+        },
+        isCancelled: () => _localInstallCancelRequested,
+      );
+      localTranslationAssets = assets;
+      localTranslationEnabled = true;
+      localTestOk = null;
+      localTestMessage = null;
+      await _saveSettings();
+      _setNotice('本地翻译已安装：${assets.modelLabel}');
+    } on LocalTranslationInstallCanceled {
+      localInstallError = null;
+      _setNotice('已取消本地翻译安装');
+    } catch (exception) {
+      localInstallError = exception.toString();
+      _setNotice('本地翻译安装失败：$exception');
+    } finally {
+      localInstallRunning = false;
+      localInstallStage = null;
+      localInstallPercent = null;
+      _notify();
+    }
+  }
+
+  void cancelLocalTranslationInstall() {
+    if (!localInstallRunning) return;
+    _localInstallCancelRequested = true;
+    _setNotice('正在取消本地翻译安装…');
+  }
+
   // ---------------------------------------------------------------------------
   // Subtitle studio (async pipeline)
   // ---------------------------------------------------------------------------
@@ -5469,9 +5594,10 @@ final args = <String>[
         'volume': volume,
         'speed': speed,
         'subtitles': subtitlesEnabled,
-        'loopPlaylist': loopPlaylist,
+        'loopMode': loopMode.name,
         // Kept for backwards compatibility with older builds.
-        'autoNext': loopPlaylist,
+        'loopPlaylist': loopMode == PlaybackLoopMode.list,
+        'autoNext': loopMode == PlaybackLoopMode.list,
         'clipboard': clipboardMonitoring,
         'autoLoadSubtitles': autoLoadSubtitles,
         'resume': resumePlayback,
@@ -5481,6 +5607,7 @@ final args = <String>[
         'subtitleDelayMs': subtitleDelayMs,
         'subtitleFontSize': subtitleFontSize,
         'subtitlePosition': subtitlePosition,
+        'subtitlePositionVersion': subtitlePositionLayoutVersion,
         'subtitleOutline': subtitleOutline,
         'minimizeToTray': minimizeToTray,
         'closeToTray': closeToTray,
@@ -5533,6 +5660,8 @@ final args = <String>[
     _errorSub?.cancel();
     _tracksSub?.cancel();
     _trackSub?.cancel();
+    _widthSub?.cancel();
+    _heightSub?.cancel();
     for (final process in _downloadProcesses.values.toList()) {
       process.kill();
     }

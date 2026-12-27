@@ -35,12 +35,41 @@ Future<LocalTranslationAssets?> discoverLocalTranslationAssets() async {
   if (envExe.isNotEmpty && await File(envExe).exists()) exe = envExe;
   if (envModel.isNotEmpty && await File(envModel).exists()) model = envModel;
 
+  final installRootEnv =
+      (Platform.environment['LUMAREEL_LOCAL_LLM_INSTALL_ROOT'] ?? '').trim();
+  if (installRootEnv.isNotEmpty) {
+    exe ??= await _firstExisting([
+      p.join(installRootEnv, 'runtime', 'llama-server.exe'),
+      p.join(installRootEnv, 'runtime', 'llama-server'),
+    ]);
+    model ??= await _pickTranslationModel([
+      Directory(p.join(installRootEnv, 'models')),
+    ]);
+    if (exe != null && model != null) {
+      return LocalTranslationAssets(
+        serverExe: exe,
+        modelPath: model,
+        sourceLabel: 'Lumareel 本地翻译安装',
+      );
+    }
+  }
+
+  // Test-only switch used by installer/UI smokes to simulate a clean machine
+  // without an existing Transub Player or Lumareel tools installation.
+  if ((Platform.environment['LUMAREEL_LOCAL_LLM_IGNORE_EXTERNAL'] ?? '') ==
+      '1') {
+    return null;
+  }
+
   final tools = await YtDlpService.appToolsDirectory();
   exe ??= await _firstExisting([
     p.join(tools.path, 'llama-server.exe'),
     p.join(tools.path, 'llama-server'),
+    p.join(tools.path, 'local-translate', 'runtime', 'llama-server.exe'),
+    p.join(tools.path, 'local-translate', 'runtime', 'llama-server'),
   ]);
   model ??= await _pickTranslationModel([
+    Directory(p.join(tools.path, 'local-translate', 'models')),
     Directory(p.join(tools.path, 'models')),
     tools,
   ]);
@@ -92,6 +121,9 @@ Future<String?> _firstExisting(List<String> candidates) async {
 
 Future<String?> _pickTranslationModel(List<Directory> dirs) async {
   final candidates = <File>[];
+  final allowSmall =
+      (Platform.environment['LUMAREEL_LOCAL_LLM_ALLOW_SMALL'] ?? '') == '1';
+  final minBytes = allowSmall ? 1024 : 64 * 1024 * 1024;
   for (final dir in dirs) {
     if (!await dir.exists()) continue;
     try {
@@ -99,7 +131,7 @@ Future<String?> _pickTranslationModel(List<Directory> dirs) async {
         if (entity is! File) continue;
         if (!entity.path.toLowerCase().endsWith('.gguf')) continue;
         try {
-          if (await entity.length() < 64 * 1024 * 1024) continue;
+          if (await entity.length() < minBytes) continue;
         } catch (_) {
           continue;
         }
