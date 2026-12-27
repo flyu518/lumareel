@@ -150,12 +150,33 @@ class LumareelController extends ChangeNotifier with TrayListener {
     subtitleDefaultProfile,
   ];
   List<String> subtitleProfileIssues = const [];
-  String subtitleProfileId = subtitleDefaultProfileId;
-  SubtitleOptimizationProfile get activeSubtitleProfile {
+  String subtitleProfileId = subtitleProfileAutoId;
+  SubtitleOptimizationProfile _subtitleProfileById(String id) {
     for (final profile in subtitleProfiles) {
-      if (profile.id == subtitleProfileId) return profile;
+      if (profile.id == id) return profile;
     }
     return subtitleDefaultProfile;
+  }
+
+  /// Resolves the optimization profile for [mediaPath] under the current
+  /// selection. `auto` picks the highest-priority filename keyword match;
+  /// otherwise the manually selected profile is used.
+  SubtitleOptimizationProfile subtitleProfileForPath(String mediaPath) {
+    if (subtitleProfileId == subtitleProfileAutoId) {
+      return matchSubtitleProfileByFilename(subtitleProfiles, mediaPath) ??
+          subtitleDefaultProfile;
+    }
+    return _subtitleProfileById(subtitleProfileId);
+  }
+
+  SubtitleOptimizationProfile get activeSubtitleProfile {
+    if (subtitleProfileId == subtitleProfileAutoId) {
+      final media = current;
+      return media == null
+          ? subtitleDefaultProfile
+          : subtitleProfileForPath(media.path);
+    }
+    return _subtitleProfileById(subtitleProfileId);
   }
   /// Video picture dimensions reported by the player (used to keep subtitles
   /// inside the real picture instead of the letterbox bars).
@@ -716,7 +737,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     final savedSubtitleProfile = (settings['subtitleProfile'] as String? ?? '')
         .trim();
     subtitleProfileId = savedSubtitleProfile.isEmpty
-        ? subtitleDefaultProfileId
+        ? subtitleProfileAutoId
         : savedSubtitleProfile;
     final savedLibraryFilter = settings['libraryFilter'] as String?;
     libraryFilter = libraryFilterKeys.contains(savedLibraryFilter)
@@ -747,8 +768,9 @@ class LumareelController extends ChangeNotifier with TrayListener {
     final profileCatalog = await loadSubtitleProfileCatalog();
     subtitleProfiles = profileCatalog.profiles;
     subtitleProfileIssues = profileCatalog.issues;
-    if (!subtitleProfiles.any((profile) => profile.id == subtitleProfileId)) {
-      subtitleProfileId = subtitleDefaultProfileId;
+    if (subtitleProfileId != subtitleProfileAutoId &&
+        !subtitleProfiles.any((profile) => profile.id == subtitleProfileId)) {
+      subtitleProfileId = subtitleProfileAutoId;
     }
 
     _bindStreams();
@@ -1957,13 +1979,13 @@ class LumareelController extends ChangeNotifier with TrayListener {
     if (item.subtitlePath != null && await File(item.subtitlePath!).exists()) {
       track = await loadSubtitleFile(
         item.subtitlePath!,
-        profile: activeSubtitleProfile,
+        profile: subtitleProfileForPath(item.path),
       );
     }
     if (track == null && autoLoadSubtitles) {
       track = await findSidecarSubtitle(
         item.path,
-        profile: activeSubtitleProfile,
+        profile: subtitleProfileForPath(item.path),
       );
     }
     if (track != null) {
@@ -2006,7 +2028,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     if (file == null) return false;
     final track = await loadSubtitleFile(
       file.path,
-      profile: activeSubtitleProfile,
+      profile: subtitleProfileForPath(media.path),
     );
     if (track == null) {
       final message = '字幕无法解析：${p.basename(file.path)}。目前支持 SRT。';
@@ -5087,7 +5109,10 @@ final args = <String>[
   /// translation and re-applies it to the current subtitle track.
   Future<void> setSubtitleProfile(String id) async {
     if (subtitleProfileId == id) return;
-    if (!subtitleProfiles.any((profile) => profile.id == id)) return;
+    if (id != subtitleProfileAutoId &&
+        !subtitleProfiles.any((profile) => profile.id == id)) {
+      return;
+    }
     subtitleProfileId = id;
     await _saveSettings();
     final media = current;
@@ -5101,8 +5126,9 @@ final args = <String>[
     final catalog = await loadSubtitleProfileCatalog();
     subtitleProfiles = catalog.profiles;
     subtitleProfileIssues = catalog.issues;
-    if (!subtitleProfiles.any((profile) => profile.id == subtitleProfileId)) {
-      subtitleProfileId = subtitleDefaultProfileId;
+    if (subtitleProfileId != subtitleProfileAutoId &&
+        !subtitleProfiles.any((profile) => profile.id == subtitleProfileId)) {
+      subtitleProfileId = subtitleProfileAutoId;
       await _saveSettings();
     }
     final media = current;
@@ -5255,7 +5281,7 @@ final args = <String>[
         if (previousOriginal.isNotEmpty) {
           recognized = await loadRecognizedSubtitle(
             previousOriginal,
-            profile: activeSubtitleProfile,
+            profile: subtitleProfileForPath(task.mediaPath),
           );
           if (recognized != null) _recognizedSubtasks[task.id] = recognized;
         }
@@ -5290,7 +5316,7 @@ final args = <String>[
         final pipeline = SubtitlePipeline(
           ffmpegPath: ffmpeg,
           asr: whisper,
-          profile: activeSubtitleProfile,
+          profile: subtitleProfileForPath(task.mediaPath),
         );
         recognized = await pipeline.recognize(
           task.mediaPath,
@@ -5349,7 +5375,7 @@ final args = <String>[
         if (original.isNotEmpty) {
           recognized = await loadRecognizedSubtitle(
             original,
-            profile: activeSubtitleProfile,
+            profile: subtitleProfileForPath(task.mediaPath),
           );
           if (recognized != null) _recognizedSubtasks[task.id] = recognized;
         }
@@ -5394,7 +5420,7 @@ final args = <String>[
         translator: translator,
         targetLanguage: task.targetLanguage,
         useTranslation: task.useTranslation,
-        profile: activeSubtitleProfile,
+        profile: subtitleProfileForPath(task.mediaPath),
       );
       final result = await pipeline.translateAndExport(
         recognized,

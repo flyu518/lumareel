@@ -2544,6 +2544,44 @@ void main() {
                 'aliases': ['耳语'],
               },
             ],
+            'filenameKeywords': ['scene-match'],
+          }),
+        );
+        await File(p.join(temp.path, 'scene-v2.json')).writeAsString(
+          jsonEncode({
+            'version': 2,
+            'id': 'private.v2',
+            'name': '分阶段场景',
+            'description': 'v2 分阶段示例',
+            'match': {
+              'filenameKeywords': ['SPECIAL-Show', 'keyword-b'],
+              'priority': 20,
+            },
+            'stages': {
+              'recognize': {
+                'stripPatterns': ['^★\\s*'],
+                'dropPatterns': ['^赞助'],
+                'noisePhrases': ['片尾曲'],
+                'sourceReplacements': [
+                  {'pattern': '错误名', 'replacement': '正确名'},
+                ],
+              },
+              'translate': {
+                'promptSuffix': '保持自然的字幕语气。',
+                'glossary': [
+                  {
+                    'source': ['正确名'],
+                    'target': '标准译名',
+                    'aliases': ['错误译名'],
+                  },
+                ],
+              },
+              'postTranslate': {
+                'translationReplacements': [
+                  {'pattern': '旧译', 'replacement': '新译'},
+                ],
+              },
+            },
           }),
         );
         await File(p.join(temp.path, 'broken.json')).writeAsString('{bad json');
@@ -2618,6 +2656,35 @@ void main() {
             profile.termRemaps,
           ),
           '耳语可以转写字幕',
+        );
+        final v2 = catalog.profiles.firstWhere(
+          (candidate) => candidate.id == 'private.v2',
+        );
+        expect(v2.filenameKeywords, contains('special-show'));
+        expect(v2.priority, 20);
+        expect(cleanSubtitleText('★ [音乐] 错误名来了', profile: v2), '正确名来了');
+        expect(cleanSubtitleText('赞助 [音乐]', profile: v2), '');
+        expect(cleanSubtitleText('片尾曲', profile: v2), '');
+        expect(v2.translationPromptSuffix, '保持自然的字幕语气。');
+        expect(v2.termRemaps, hasLength(1));
+        expect(cleanSubtitleText('旧译', profile: v2, translated: true), '新译');
+        expect(
+          matchSubtitleProfileByFilename(
+            catalog.profiles,
+            'SPECIAL-show_ep01.mp4',
+          )?.id,
+          'private.v2',
+        );
+        expect(
+          matchSubtitleProfileByFilename(
+            catalog.profiles,
+            'scene-match_ep02.mp4',
+          )?.id,
+          'private.scene',
+        );
+        expect(
+          matchSubtitleProfileByFilename(catalog.profiles, 'unrelated.mp4'),
+          isNull,
         );
       } finally {
         await temp.delete(recursive: true);

@@ -3340,6 +3340,7 @@ Future<void> _runSubtitlePipelineSmoke(
       result['localAssetsFound'] = controller.localTranslationReady;
       result['translationReady'] = controller.translationReady;
       result['translationEngine'] = controller.translationEngineLabel;
+      result['subtitleProfileSelection'] = controller.subtitleProfileId;
       result['subtitleProfile'] = controller.activeSubtitleProfile.id;
       result['subtitleProfileName'] = controller.activeSubtitleProfile.name;
       if (controller.localTranslationEnabled &&

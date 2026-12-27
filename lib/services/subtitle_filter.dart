@@ -44,6 +44,8 @@ class SubtitleOptimizationProfile {
     required this.id,
     required this.name,
     this.description = '',
+    this.filenameKeywords = const [],
+    this.priority = 0,
     this.stripPatterns = const [],
     this.dropPatterns = const [],
     this.noisePhrases = const {},
@@ -57,6 +59,13 @@ class SubtitleOptimizationProfile {
   final String id;
   final String name;
   final String description;
+
+  /// Lower-cased filename keywords used when the user selects automatic
+  /// scene matching. Empty means the profile is only selectable manually.
+  final List<String> filenameKeywords;
+
+  /// Higher priority wins when multiple profiles match the same filename.
+  final int priority;
 
   /// Extra patterns removed from every line (after the built-in cleanup).
   final List<RegExp> stripPatterns;
@@ -86,6 +95,10 @@ class SubtitleOptimizationProfile {
 
 const String subtitleDefaultProfileId = 'builtin.default';
 
+/// Special selection value: automatically choose a profile whose
+/// [SubtitleOptimizationProfile.filenameKeywords] match the media filename.
+const String subtitleProfileAutoId = 'auto';
+
 /// The always-on base cleanup. It is also listed as the default selectable
 /// profile; user profiles add their rules on top of this pass.
 const SubtitleOptimizationProfile subtitleDefaultProfile =
@@ -93,7 +106,7 @@ const SubtitleOptimizationProfile subtitleDefaultProfile =
       id: subtitleDefaultProfileId,
       name: '默认清理',
       description:
-          '移除 [音乐]、[无音频] 等环境音标签、♪ 音符与 >> 说话人标记；可在「打开优化配置目录」放置私人 JSON 配置，为不同场景叠加清理与专有名词规则。',
+          '移除 [音乐]、[无音频] 等环境音标签、♪ 音符与 >> 说话人标记；可在「打开优化配置目录」放入私人 JSON 场景配置，按文件名自动匹配或手动切换，为不同场景叠加清理与专有名词规则。',
       builtin: true,
     );
 

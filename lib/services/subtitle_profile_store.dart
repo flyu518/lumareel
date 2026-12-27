@@ -37,66 +37,89 @@ const String _profileReadme = r'''Lumareel 字幕优化配置（私人 / 场景�
 ====================================
 
 把本文件同级的 *.json 文件放进此目录，然后在「字幕工坊 → 优化配置」点刷新即可加载。
-配置只包含正则和文本规则，不执行代码。默认清理（环境音标签、>> 标记、♪ 音符）始终生效，所选配置在默认清理之后叠加。
+一个场景一个 JSON；文件内按 stages 分为 recognize / translate / postTranslate 三个阶段。
+配置只包含正则和文本规则，不执行代码。默认清理（环境音标签、>> 标记、♪ 音符）始终生效，再叠加匹配或选中的配置。
 
-JSON 字段（version 固定为 1）：
+推荐结构（version 2）：
 {
-  "version": 1,
-  "id": "my-scene",               // 必填：字母 / 数字 / . _ -，不要用 builtin. 前缀
-  "name": "我的场景配置",          // 可选：显示在下拉框
-  "description": "场景说明",       // 可选
-  "stripPatterns": ["^◆\\s*"],     // 可选：匹配到的文本从每行中删除（正则）
-  "dropPatterns": ["^广告", "订阅"],// 可选：匹配到的整行删除（正则）
-  "noisePhrases": ["广告时间"],     // 可选：整行完全等于这些短语时删除（不区分大小写）
-  "sourceReplacements": [           // 可选：应用于识别出的原文字幕
-    {"pattern": "错误人名", "replacement": "正确人名", "caseSensitive": false}
-  ],
-  "translationReplacements": [      // 可选：应用于译文
-    {"pattern": "错误译名", "replacement": "正确译名"}
-  ],
-  "promptSuffix": "使用自然、口语化的语气；涉及专有名词时优先使用约定译名。", // 可选：追加到翻译提示词的场景风格说明
-  "glossary": [                    // 可选：仅在原文提到 source 时纠正译文中的术语
-    {
-      "source": ["原文人名", "原文别名"],
-      "target": "标准译名",
-      "aliases": ["错误译名", "残留原文"]
+  "version": 2,
+  "id": "my-scene",                 // 必填：字母 / 数字 / . _ -，不要用 builtin. 前缀
+  "name": "我的场景配置",            // 可选：显示在下拉框
+  "description": "场景说明",         // 可选
+  "match": {                        // 可选：优化配置选「自动匹配场景」时按文件名关键词命中
+    "filenameKeywords": ["关键词A", "keyword-b"],
+    "priority": 10                  // 可选，越大越优先；同优先级按文件名排序先到先得
+  },
+  "stages": {
+    "recognize": {                  // 识别后 / 写原文前
+      "stripPatterns": ["^◆\\s*"],
+      "dropPatterns": ["^广告", "订阅"],
+      "noisePhrases": ["广告时间", "感谢收看"],
+      "sourceReplacements": [
+        {"pattern": "旧人名", "replacement": "标准人名", "caseSensitive": false}
+      ]
+    },
+    "translate": {                  // 翻译提示词；glossary 同时用于译后校正
+      "promptSuffix": "使用自然、口语化的字幕语气。",
+      "glossary": [
+        {"source": ["原文术语", "原文别名"], "target": "标准译名", "aliases": ["错误译名", "残留原文"]}
+      ]
+    },
+    "postTranslate": {              // 译文清洗后
+      "translationReplacements": [
+        {"pattern": "旧译名", "replacement": "标准译名"}
+      ]
     }
-  ]
+  }
 }
 
 说明：
+- 一个场景放一个 JSON；阶段在一个文件内用 stages 分组，不需要拆成多个 JSON。多个不同场景各建一个 JSON，通过自动匹配或下拉切换。
+- 旧版扁平字段（version 1，直接把 stripPatterns / promptSuffix / glossary 等放顶层）仍然兼容；同一字段同时在顶层和阶段里出现时以阶段内为准。新配置建议用 version 2。
+- 文件名自动匹配：在「优化配置」选择「自动匹配场景（按文件名）」，系统用文件名（不含目录）小写包含匹配 filenameKeywords；多个命中时取 priority 最大者，未命中用「默认清理」。手动选择某个具体配置时始终使用手选配置。
 - stripPatterns / dropPatterns / replacements 使用 Dart 正则；replacement 支持 $1 反向引用。
 - dropPatterns 在基础清理（去掉 []、()、（）、【】、>>、♪）之后匹配。
 - promptSuffix 会附加到翻译系统提示词里，用于场景语气、术语偏好等；不会改变「只返回译文 / JSON 数组」的输出格式要求。
-- glossary 是「原文触发」的术语表：只有当该句原文包含 source 中任意一项时，才把译文里的 aliases / source 替换成 target；比全局替换更安全，适合人名、专有名词、场景术语。若模型已正确使用 target，不会被破坏。
-- 场景示例：成人内容标记清理、专业领域术语、固定译名 / 人名纠正等；不同场景可各建一个 JSON，在字幕工坊下拉切换。
+- glossary 是「原文触发」的术语表：只有当该句原文包含 source 中任意一项时，才把译文里的 aliases / source 替换成 target；同时自动生成的提示词会带上紧凑术语说明。
 - 修改配置后点「优化配置」旁的刷新按钮；当前字幕会重新加载应用新规则。
-- 无效配置（JSON 语法、重复 id、非法正则等）会被跳过，并在优化配置行显示问题提示，不影响其他配置。
+- 无效配置（JSON 语法、重复 id、非法正则、错误字段类型等）会被跳过，并在优化配置行显示问题提示，不影响其他配置。
 - 新生成的字幕文件直接使用过滤后的文本；已有旧字幕在加载显示时也应用基础清理与 strip / drop / noise 规则（替换规则用于新生成或重试的任务）。
 ''';
 
 const String _profileExample = r'''{
-  "version": 1,
+  "version": 2,
   "id": "my-scene",
   "name": "我的场景配置",
-  "description": "示例：额外清理场景标记，并统一专有名词与译名。",
-  "stripPatterns": ["^◆\\s*"],
-  "dropPatterns": ["^广告"],
-  "noisePhrases": ["广告时间", "感谢收看"],
-  "sourceReplacements": [
-    {"pattern": "旧人名", "replacement": "标准人名", "caseSensitive": false}
-  ],
-  "translationReplacements": [
-    {"pattern": "旧译名", "replacement": "标准译名"}
-  ],
-  "promptSuffix": "Use a natural, conversational subtitle tone. Keep terminology consistent with the glossary.",
-  "glossary": [
-    {
-      "source": ["原文术语", "原文别名"],
-      "target": "标准译名",
-      "aliases": ["错误译名", "残留原文"]
+  "description": "示例：按文件名自动匹配场景，并在三个优化阶段分别配置规则。",
+  "match": {
+    "filenameKeywords": ["关键词A", "keyword-b"],
+    "priority": 10
+  },
+  "stages": {
+    "recognize": {
+      "stripPatterns": ["^◆\\s*"],
+      "dropPatterns": ["^广告"],
+      "noisePhrases": ["广告时间", "感谢收看"],
+      "sourceReplacements": [
+        {"pattern": "旧人名", "replacement": "标准人名", "caseSensitive": false}
+      ]
+    },
+    "translate": {
+      "promptSuffix": "使用自然、口语化的字幕语气。",
+      "glossary": [
+        {
+          "source": ["原文术语", "原文别名"],
+          "target": "标准译名",
+          "aliases": ["错误译名", "残留原文"]
+        }
+      ]
+    },
+    "postTranslate": {
+      "translationReplacements": [
+        {"pattern": "旧译名", "replacement": "标准译名"}
+      ]
     }
-  ]
+  }
 }
 ''';
 
@@ -170,8 +193,8 @@ SubtitleOptimizationProfile? _parseProfile(
   List<String> issues,
 ) {
   final version = raw['version'];
-  if (version != null && version != 1) {
-    issues.add('$fileName：不支持的 version（当前只支持 1）');
+  if (version != null && version != 1 && version != 2) {
+    issues.add('$fileName：不支持的 version（当前支持 1 / 2）');
     return null;
   }
   final id = (raw['id']?.toString() ?? '').trim();
@@ -183,54 +206,146 @@ SubtitleOptimizationProfile? _parseProfile(
   }
   final name = (raw['name']?.toString() ?? '').trim();
   final description = (raw['description']?.toString() ?? '').trim();
+
+  // v2 groups rules into stages; v1 flat fields remain accepted. A field inside
+  // a stage wins over the same top-level field.
+  Map<String, dynamic> readStage(String stageName) {
+    final stagesRaw = raw['stages'];
+    if (stagesRaw == null) return const {};
+    if (stagesRaw is! Map<String, dynamic>) {
+      throw const FormatException('stages 必须是对象');
+    }
+    final value = stagesRaw[stageName];
+    if (value == null) return const {};
+    if (value is! Map<String, dynamic>) {
+      throw FormatException('stages.$stageName 必须是对象');
+    }
+    return value;
+  }
+
+  Map<String, dynamic> recognizeStage;
+  Map<String, dynamic> translateStage;
+  Map<String, dynamic> postTranslateStage;
+  try {
+    recognizeStage = readStage('recognize');
+    translateStage = readStage('translate');
+    postTranslateStage = readStage('postTranslate');
+  } on FormatException catch (exception) {
+    issues.add('$fileName：${exception.message}');
+    return null;
+  }
+  Object? pick(String field, Map<String, dynamic> stageMap) =>
+      stageMap.containsKey(field) ? stageMap[field] : raw[field];
+
   final stripPatterns = _compilePatterns(
-    raw['stripPatterns'],
+    pick('stripPatterns', recognizeStage),
     'stripPatterns',
     fileName,
     issues,
   );
   if (stripPatterns == null) return null;
   final dropPatterns = _compilePatterns(
-    raw['dropPatterns'],
+    pick('dropPatterns', recognizeStage),
     'dropPatterns',
     fileName,
     issues,
   );
   if (dropPatterns == null) return null;
   final noisePhrases = _parseNoisePhrases(
-    raw['noisePhrases'],
+    pick('noisePhrases', recognizeStage),
     fileName,
     issues,
   );
   if (noisePhrases == null) return null;
   final sourceReplacements = _parseReplacements(
-    raw['sourceReplacements'],
+    pick('sourceReplacements', recognizeStage),
     'sourceReplacements',
     fileName,
     issues,
   );
   if (sourceReplacements == null) return null;
   final translationReplacements = _parseReplacements(
-    raw['translationReplacements'],
+    pick('translationReplacements', postTranslateStage),
     'translationReplacements',
     fileName,
     issues,
   );
   if (translationReplacements == null) return null;
-  final termRemaps = _parseGlossary(raw['glossary'], fileName, issues);
+  final termRemaps = _parseGlossary(
+    pick('glossary', translateStage),
+    fileName,
+    issues,
+  );
   if (termRemaps == null) return null;
+  final promptSuffix =
+      (pick('promptSuffix', translateStage)?.toString() ?? '').trim();
+
+  final rawMatch = raw['match'];
+  Map<String, dynamic> matchMap = const {};
+  if (rawMatch != null) {
+    if (rawMatch is! Map<String, dynamic>) {
+      issues.add('$fileName：match 必须是对象');
+      return null;
+    }
+    matchMap = rawMatch;
+  }
+  final filenameKeywords = _parseStringList(
+    matchMap['filenameKeywords'] ?? raw['filenameKeywords'],
+    'match.filenameKeywords',
+    fileName,
+    issues,
+  );
+  if (filenameKeywords == null) return null;
+  final rawPriority = matchMap['priority'] ?? raw['priority'];
+  if (rawPriority != null && rawPriority is! num) {
+    issues.add('$fileName：match.priority 必须是数字');
+    return null;
+  }
+  final priority = (rawPriority as num?)?.toInt() ?? 0;
+
   return SubtitleOptimizationProfile(
     id: id,
     name: name.isEmpty ? id : name,
     description: description,
+    filenameKeywords: [
+      for (final keyword in filenameKeywords) keyword.toLowerCase(),
+    ],
+    priority: priority,
     stripPatterns: stripPatterns,
     dropPatterns: dropPatterns,
     noisePhrases: noisePhrases,
     sourceReplacements: sourceReplacements,
     translationReplacements: translationReplacements,
-    translationPromptSuffix: (raw['promptSuffix']?.toString() ?? '').trim(),
+    translationPromptSuffix: promptSuffix,
     termRemaps: termRemaps,
   );
+}
+
+/// Picks the highest-priority user profile whose filename keywords occur in
+/// the media filename (case-insensitive). Returns null when no profile matches
+/// (the caller then uses the built-in cleanup profile). Ties keep the first
+/// profile in catalog order, which is sorted by JSON file name.
+SubtitleOptimizationProfile? matchSubtitleProfileByFilename(
+  Iterable<SubtitleOptimizationProfile> profiles,
+  String mediaPath,
+) {
+  final name = p.basename(mediaPath).toLowerCase();
+  if (name.isEmpty) return null;
+  SubtitleOptimizationProfile? best;
+  for (final profile in profiles) {
+    if (profile.builtin || profile.filenameKeywords.isEmpty) continue;
+    var matched = false;
+    for (final keyword in profile.filenameKeywords) {
+      final needle = keyword.trim().toLowerCase();
+      if (needle.isNotEmpty && name.contains(needle)) {
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) continue;
+    if (best == null || profile.priority > best.priority) best = profile;
+  }
+  return best;
 }
 
 List<RegExp>? _compilePatterns(
@@ -280,6 +395,29 @@ Set<String>? _parseNoisePhrases(
     if (trimmed.isNotEmpty) phrases.add(trimmed.toLowerCase());
   }
   return phrases;
+}
+
+List<String>? _parseStringList(
+  Object? value,
+  String field,
+  String fileName,
+  List<String> issues,
+) {
+  if (value == null) return const [];
+  if (value is! List) {
+    issues.add('$fileName：$field 必须是字符串数组');
+    return null;
+  }
+  final strings = <String>[];
+  for (final entry in value) {
+    if (entry is! String) {
+      issues.add('$fileName：$field 只能包含字符串');
+      return null;
+    }
+    final trimmed = entry.trim();
+    if (trimmed.isNotEmpty) strings.add(trimmed);
+  }
+  return strings;
 }
 
 List<SubtitleReplacement>? _parseReplacements(

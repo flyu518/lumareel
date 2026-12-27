@@ -6,6 +6,7 @@ import '../app_controller.dart';
 import '../models/media_item.dart';
 import '../models/subtitle_task.dart';
 import '../services/providers.dart';
+import '../services/subtitle_filter.dart';
 import '../services/subtitle_mode.dart';
 import '../theme.dart';
 import 'widgets.dart';
@@ -58,10 +59,16 @@ class _StudioPageState extends State<StudioPage> {
                   library.any((item) => item.path == c.current!.path)
               ? library.firstWhere((item) => item.path == c.current!.path)
               : library.first);
-    final activeProfile = c.activeSubtitleProfile;
-    final profileNote = activeProfile.description.trim().isNotEmpty
-        ? activeProfile.description.trim()
-        : (activeProfile.builtin ? '' : '私人配置 · ${activeProfile.id}');
+    final isAutoProfile = c.subtitleProfileId == subtitleProfileAutoId;
+    final resolvedProfile = c.subtitleProfileForPath(selected?.path ?? '');
+    final resolvedNote = resolvedProfile.description.trim().isNotEmpty
+        ? resolvedProfile.description.trim()
+        : (resolvedProfile.builtin ? '' : '私人配置 · ${resolvedProfile.id}');
+    final profileNote = isAutoProfile
+        ? (resolvedProfile.builtin
+              ? '自动匹配：未命中文件名关键词，使用「${resolvedProfile.name}」${resolvedNote.isEmpty ? '' : ' · $resolvedNote'}'
+              : '自动匹配为「${resolvedProfile.name}」${resolvedNote.isEmpty ? '' : '：$resolvedNote'}')
+        : resolvedNote;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -235,8 +242,16 @@ class _StudioPageState extends State<StudioPage> {
                     width: 310,
                     child: _Selector(
                       label: '优化配置',
-                      value: activeProfile.id,
+                      value: c.subtitleProfileId,
                       items: [
+                        const DropdownMenuItem(
+                          value: subtitleProfileAutoId,
+                          child: Text(
+                            '自动匹配场景（按文件名）',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12.5),
+                          ),
+                        ),
                         for (final profile in c.subtitleProfiles)
                           DropdownMenuItem(
                             value: profile.id,
