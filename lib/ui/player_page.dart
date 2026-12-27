@@ -1992,6 +1992,7 @@ class _PlayerSidePanel extends StatelessWidget {
       episodes: episodes,
       seriesTitle: title,
       currentEpisode: currentEpisode,
+      concurrency: c.downloadConcurrency,
     );
     if (selected == null || selected.isEmpty || !context.mounted) return;
     await c.enqueueRemoteEpisodes(selected, seriesTitle: title);

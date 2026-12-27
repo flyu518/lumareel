@@ -13,6 +13,7 @@ theme.dart               设计 token 与全局主题
   subtitle_parser.dart   SRT 解析、同目录字幕发现
   series_parser.dart     S01E01 / 第3集 / EP03 剧集文件名识别
   series_grouping.dart   剧集标题解析（剧名 + 集号），供媒体库 / 下载页按剧集合并
+  resolver_rule_examples.dart 应用内规则示例模板（htmlRegex / player_aaaa 风格 / ninePlayData 风格，均通过规则包校验）
   lumareel_database.dart SQLite 持久化（媒体、设置、视频列表、剧集）
   ytdlp_service.dart     yt-dlp 定位、解析、格式构建、进度行解析、工具/下载目录
   web_playback_resolver.dart 网页播放解析提供方（MediaResolverProvider）、调度器、JSON 规则包、选集识别与状态
@@ -42,6 +43,7 @@ ui/
   quick_open.dart        快速打开链接弹窗（剪贴板粘贴 / 解析）
   batch_download_dialog.dart 批量下载集数范围选择弹窗（默认当前集起 10 集 / 全部 / 当前集）
   library_series_dialog.dart 媒体库剧集卡的按集分集弹窗
+  resolver_guide_dialog.dart 网页解析规则说明与示例弹窗（复制 JSON / 保存为规则文件）
   dialogs.dart           新建列表、加入列表、剧集抽屉、列表详情
   settings_page.dart     本地优先开关、截图/录制默认行为、工具就绪状态、快捷键与关于
   widgets.dart           按钮、标签、海报绘制等基础组件
@@ -113,6 +115,8 @@ packaging/               便携版说明模板
 - 0.35.0 远程点击保护、刷新恢复、批量下载与剧集合并：`LumareelController._isCurrentRemoteSource()` 在 `error == null && currentRemoteStreamUrl` 存在且 URL 一致时判定“当前正常播放的远程源”；`_openPathInternal` 的远程分支、`playRemoteUrl()` 与 `playRemoteEpisode()` 先检查该条件，命中则只 `setSection(player)` 后返回，避免重复解析 / 重开导致缓冲丢失；`_openRemoteItem` 仍保留用于明确重开（F5、刷新、视频表面重挂、完成下载切换）。新增 `refreshCurrentRemote({automatic, resumeAtMs})`：保存位置 / 播放状态 / A-B 区间，调用 `WebPlaybackResolver.invalidate()` 后再经 `_openRemoteItem(..., resolveLabel:)` 重新解析；成功后等待 `_resumed && position > 0` 再恢复 A-B 并提示。`_errorSub` 对远程播放错误（跳过 `force-seekable`；若 500ms 后画面位置仍前进则视为非致命）与 `_handleCompleted()` 中远程流早于 `duration - 5s` 结束的情况触发自动刷新；每地址每分钟最多 2 次（`_remoteAutoRefreshTimes`），手动刷新失败后 2 秒内抑制自动重试。`reloadCurrentMedia()` 的远程分支改为走 `refreshCurrentRemote()`。下载侧：`showDownloadForCurrentRemote()` → `showDownloadForUrlFlow(resolvedStreamUrl:)` → `YtDlpService.resolveKnownStream()` 直接用当前流构造单选项格式（不再请求页面）；`showDownloadForUrlFlow` 的失败改为 `showUrlFlowErrorDialog` 持续错误框 + 重试，已有任务只提示、不切页；`DownloadTask` 新增 `resolvePage`（持久化，`download_tasks.resolve_page`，`user_version = 9`）与内存态 `resolvedAtMs`；`_startDownload()` 对 50 秒内新解析的 `resolvedUrl` 直接复用，过期 / 重启后 / 失败重试（`resumeDownload()` 将 failed 的 `resolvedAtMs` 置 0）才刷新；`resolvePage` 任务在 worker 开始时调用 `WebPlaybackResolver.resolve(task.url)` 懒解析，当前集可带当前流地址。批量下载：`enqueueRemoteEpisodes()` 按集号升序创建 `resolvePage = true` 任务（可选 `createdAtMs` 保证顺序，`silent` 抑制逐条提示），`ui/batch_download_dialog.dart` 提供范围选择与快捷按钮；`ui/player_page.dart` 远程选集标题行新增「批量下载」按钮与远程刷新按钮。剧集合并：`services/series_grouping.dart` 的 `parseEpisodeTitle()` 解析「剧名 + 第N集」；媒体库用 `libraryGroupSeries`（持久化设置）把本地 `seriesId` 或同标题前缀的 2+ 条折叠为 `_LibrarySeriesCard`，点击打开 `ui/library_series_dialog.dart` 按集号排序分集；下载页用 `_DownloadSeriesCard` 把同剧多集任务折叠为汇总卡并可展开原始 `_DownloadTaskCard`；两者都只改变呈现，不改动数据归属。
 
 - 0.36.0 未下载远程合并、剧集详情与并发下载：媒体库 `_groupKey()` 在 `seriesId` 之后、标题解析之前增加「网页解析导入」视频列表成员判断（`list.description.startsWith('网页解析导入') && list.paths.contains(item.path)` → `import:<listId>`），`_groupTitle()` 优先使用列表标题；`parseEpisodeTitle()` 改为匹配标题中任意「第N集 / 第N话」（允许站点后缀）并清理标题前缀末尾分隔符；`playRemoteUrl()` 对导入列表中的远程条目不覆盖其结构化标题，`importRemoteSeries()` 复用已有列表时把被改写的标题恢复为 `剧集名 · 第N集`。`library_series_dialog.dart` 新增 `missingEpisodeNumbers()` 缺集摘要（最小–最大集号之间的空号按区间显示），标题改为「剧集详情」并按 `episodeNumber` / 标题集号排序；`lists_page.dart` 的 `_SeriesCard` 点击改为打开该详情弹窗，右侧播放按钮保留直接播放。并发下载：控制器用 `_downloadProcesses`（任务 id → Process）与 `_startingDownloadIds` 取代单进程字段，`_scheduleDownloads()` 按 `downloadConcurrency`（1–4）补充领取最早的 queued 任务；`_releaseDownloadStart()` / `_downloadStartAborted()` 处理解析阶段暂停、取消与退出，`pauseDownload` 只 kill 对应进程、`cancelDownload` 按任务移除或标取消，`shutdown` 遍历所有运行中进程置暂停并 kill；`YtDlpService.buildDownloadArgs()` 始终加 `--continue`，按 `watchable` 加 `--no-part`，`downloadFragments`（1–8）>1 时加 `--concurrent-fragments N`；设置页新增「下载并发」面板（`setDownloadConcurrency` / `setDownloadFragments`，持久化为 `downloadConcurrency` / `downloadFragments`）。普通 MP4 仍是单连接；HLS / DASH 仅并发分片。
+
+- 0.37.0 规则说明、示例与导出：新增 `services/resolver_rule_examples.dart`，定义 3 个可复制的 `ResolverRuleExample` 模板（`example.html-regex`：htmlRegex + htmlLinks；`example.player-config`：player_aaaa 风格 jsonScript + 选集；`example.nine-play`：ninePlayData 风格 postJson），全部仅匹配演示域名并由单元测试校验可被 `WebPlaybackRulePack.fromJson` 解析。新增 `ui/resolver_guide_dialog.dart`，由 `web_resolver_dialog.dart` 的「说明与示例」按钮打开：展示四步流程、字段速查、内置与示例对应关系；每个模板支持 `Clipboard.setData` 复制与 `getSaveLocation` 保存为 `.json`。`WebPlaybackResolver.exportRulePack(id, targetPath)` 复制自定义规则文件（内置提供方抛出 `WebPlaybackException`，提示查看示例）；管理弹窗的自定义规则行新增导出按钮，内置行不显示。`batch_download_dialog.dart` 的 `showBatchDownloadDialog(concurrency:)` 与并发提示改为读取当前 `controller.downloadConcurrency`，修复设置为 2–4 时弹窗仍显示“同一时间只下载 1 个任务”的文案错误（worker 调度逻辑未变）。`--resolver-rules-smoke` 增加导出成功与内置导出拒绝断言，`--ui-shot resolver-guide` 用于说明弹窗截图。
 
 ## 2. 能力提供方（Provider）与可选组件包（Pack）
 

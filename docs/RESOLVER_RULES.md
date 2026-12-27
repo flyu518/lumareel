@@ -19,6 +19,16 @@ Lumareel 0.34.0 起，网页兜底解析由「提供方（Provider）+ 声明式
 
 启用状态与优先级覆写保存在规则目录的 `.state.json`；规则文件本身不修改。`LUMAREEL_RESOLVERS_DIR` 可覆盖规则目录（用于便携 / 自动化测试）。
 
+### 应用内示例与导出
+
+- 在管理弹窗点「说明与示例」可打开应用内指南：包含四步操作流程、字段速查，以及 3 个可直接复制的完整 JSON 模板：
+  - `example.html-regex`：`htmlRegex` 提取直链 + `htmlLinks` 选集；
+  - `example.player-config`：`player_aaaa` 风格的 `jsonScript` + 选集（对应内置 `builtin.player-config`）；
+  - `example.nine-play`：`ninePlayData` 风格的 `postJson`（对应内置 `builtin.nine-play`）。
+- 每个模板都有「复制 JSON」和「保存为规则文件…」按钮；保存后可直接修改并导入。模板只匹配 `example.com` 等演示域名，不会自动适配真实站点。
+- 自定义规则包列表每行有导出按钮，可另存为 `.json`；内置提供方由代码实现，不能导出为规则文件，请参考上面的对应模板。
+- 安装目录中的 `RESOLVER_RULES.md`（仓库 `docs/RESOLVER_RULES.md`）包含完整字段说明、安全边界与排查。
+
 ## 2. 规则文件结构
 
 ```json

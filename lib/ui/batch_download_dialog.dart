@@ -18,6 +18,7 @@ Future<List<WebPlaybackEpisode>?> showBatchDownloadDialog(
   required List<WebPlaybackEpisode> episodes,
   required String seriesTitle,
   WebPlaybackEpisode? currentEpisode,
+  int concurrency = 1,
 }) async {
   if (episodes.isEmpty) return null;
   return showDialog<List<WebPlaybackEpisode>>(
@@ -26,6 +27,7 @@ Future<List<WebPlaybackEpisode>?> showBatchDownloadDialog(
       episodes: episodes,
       seriesTitle: seriesTitle,
       currentEpisode: currentEpisode,
+      concurrency: concurrency,
       onClose: () => Navigator.of(dialogContext).pop(),
     ),
   );
@@ -36,12 +38,14 @@ class _BatchDownloadDialog extends StatefulWidget {
     required this.episodes,
     required this.seriesTitle,
     required this.currentEpisode,
+    required this.concurrency,
     required this.onClose,
   });
 
   final List<WebPlaybackEpisode> episodes;
   final String seriesTitle;
   final WebPlaybackEpisode? currentEpisode;
+  final int concurrency;
   final VoidCallback onClose;
 
   @override
@@ -136,6 +140,7 @@ class _BatchDownloadDialogState extends State<_BatchDownloadDialog> {
   @override
   Widget build(BuildContext context) {
     final total = widget.episodes.length;
+    final concurrency = widget.concurrency.clamp(1, 4);
     final current = widget.currentEpisode;
     final currentIndex = _currentIndex;
     final selected = _selected;
@@ -312,9 +317,12 @@ class _BatchDownloadDialogState extends State<_BatchDownloadDialog> {
                   borderRadius: BorderRadius.circular(9),
                   border: Border.all(color: LColors.line),
                 ),
-                child: const Text(
-                  '下载格式：最佳可用（必要时自动合并音视频）。同一时间只下载 1 个任务，其余按集数顺序排队；每集开始下载前解析直链，已在队列中的集会自动跳过。批量任务只加入下载队列，不会打断当前播放。',
-                  style: TextStyle(
+                child: Text(
+                  '下载格式：最佳可用（必要时自动合并音视频）。当前同时下载任务数：$concurrency。'
+                  '${concurrency > 1 ? '同时最多下载 $concurrency 个任务，其余按集数顺序排队' : '同一时间只下载 1 个任务，其余按集数顺序排队'}；'
+                  '每集开始下载前解析直链，已在队列中的集会自动跳过。批量任务只加入下载队列，不会打断当前播放。'
+                  '${concurrency > 1 ? '可在 设置 → 下载并发 中调整。' : ''}',
+                  style: const TextStyle(
                     fontSize: 11.5,
                     color: LColors.muted2,
                     height: 1.55,

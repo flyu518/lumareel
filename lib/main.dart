@@ -41,6 +41,7 @@ import 'ui/cover_picker_dialog.dart';
 import 'ui/downloads_page.dart';
 import 'ui/library_series_dialog.dart';
 import 'ui/media_settings_dialog.dart';
+import 'ui/resolver_guide_dialog.dart';
 import 'ui/segments_dialog.dart';
 import 'ui/subtitle_dialog.dart';
 import 'ui/url_resolve_flow.dart';
@@ -2063,6 +2064,32 @@ Future<void> _runResolverRulesSmoke(
     final importedFilePath = importedEntry?.filePath;
     result['importedFileExists'] =
         importedFilePath != null && await File(importedFilePath).exists();
+    final exportPath = p.join(
+      Directory.systemTemp.path,
+      'lumareel_resolver_export_${DateTime.now().microsecondsSinceEpoch}.json',
+    );
+    try {
+      final exported = await WebPlaybackResolver.exportRulePack(
+        'smoke.temp-rule',
+        exportPath,
+      );
+      result['exported'] = await File(exported).exists();
+      result['exportedBytes'] = result['exported'] == true
+          ? await File(exported).length()
+          : 0;
+      if (await File(exportPath).exists()) await File(exportPath).delete();
+    } catch (exception) {
+      result['exportError'] = exception.toString();
+    }
+    try {
+      await WebPlaybackResolver.exportRulePack(
+        'builtin.nine-play',
+        exportPath,
+      );
+      result['builtinExportRejected'] = false;
+    } on WebPlaybackException {
+      result['builtinExportRejected'] = true;
+    }
     afterImport = await WebPlaybackResolver.setProviderEnabled(
       'smoke.temp-rule',
       false,
@@ -2619,6 +2646,7 @@ Future<void> _runBatchDownloadSmoke(
       }
       final episodes = controller.remoteEpisodes;
       result['episodeCount'] = episodes.length;
+      result['configuredConcurrency'] = controller.downloadConcurrency;
       if (episodes.isEmpty) {
         result['error'] = 'no episodes parsed';
       } else {
@@ -2647,6 +2675,7 @@ Future<void> _runBatchDownloadSmoke(
           episodes: episodes,
           seriesTitle: title,
           currentEpisode: currentEpisode,
+          concurrency: controller.downloadConcurrency,
         );
         final dialogDeadline = DateTime.now().add(const Duration(seconds: 20));
         while (DateTime.now().isBefore(dialogDeadline)) {
@@ -3422,6 +3451,14 @@ Future<void> _runUiShot(LumareelController controller, String target) async {
             result['error'] = 'no grouped series';
           }
         }
+      } else if (target == 'resolver-guide') {
+        controller.setSection(AppSection.settings);
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+        final navContext = _appNavigatorKey.currentContext;
+        if (navContext != null) {
+          unawaited(showResolverGuideDialog(navContext));
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 1700));
       } else if (target == 'web-resolvers') {
         controller.setSection(AppSection.settings);
         await Future<void>.delayed(const Duration(milliseconds: 1200));

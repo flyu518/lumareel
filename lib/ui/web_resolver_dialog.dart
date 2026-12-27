@@ -11,6 +11,7 @@ import '../app_controller.dart';
 import '../services/web_playback_resolver.dart';
 import '../theme.dart';
 import 'dialogs.dart';
+import 'resolver_guide_dialog.dart';
 import 'widgets.dart';
 
 /// Settings → 网页播放解析: list built-in providers and JSON rule packs, toggle
@@ -201,6 +202,31 @@ class _WebResolverDialogState extends State<_WebResolverDialog> {
     );
   }
 
+  Future<void> _exportRulePack(WebPlaybackProviderInfo entry) async {
+    final location = await getSaveLocation(
+      suggestedName: '${entry.id}.json',
+      acceptedTypeGroups: const [
+        XTypeGroup(label: '网页解析规则包', extensions: ['json']),
+      ],
+      confirmButtonText: '导出规则包',
+    );
+    if (location == null) return;
+    var target = location.path;
+    if (!target.toLowerCase().endsWith('.json')) target = '$target.json';
+    try {
+      final saved = await WebPlaybackResolver.exportRulePack(
+        entry.id,
+        target,
+      );
+      _showMessage('已导出规则包：$saved');
+    } catch (exception) {
+      _showMessage(
+        '导出失败：${exception.toString().replaceFirst('WebPlaybackException: ', '')}',
+        error: true,
+      );
+    }
+  }
+
   Future<void> _openDirectory() async {
     final catalog = _catalog;
     if (catalog == null) return;
@@ -326,6 +352,14 @@ class _WebResolverDialogState extends State<_WebResolverDialog> {
               ),
               const SizedBox(width: 8),
               LButton(
+                label: '说明与示例',
+                icon: Icons.menu_book_outlined,
+                height: 28,
+                kind: LButtonKind.quiet,
+                onTap: () => showResolverGuideDialog(context),
+              ),
+              const SizedBox(width: 6),
+              LButton(
                 label: '导入规则包',
                 icon: Icons.file_upload_outlined,
                 height: 28,
@@ -438,7 +472,7 @@ class _WebResolverDialogState extends State<_WebResolverDialog> {
                             border: Border.all(color: LColors.line),
                           ),
                           child: const Text(
-                            '还没有自定义规则包。把 JSON 规则文件放进规则目录，或点上方「导入规则包」。规则包格式见 README 的「网页播放解析规则」。',
+                '还没有自定义规则包。点上方「说明与示例」查看写法与可复制模板；也可以把 JSON 规则文件放进规则目录，或点「导入规则包」。',
                             style: TextStyle(
                               fontSize: 12,
                               color: LColors.muted,
@@ -627,6 +661,14 @@ class _WebResolverDialogState extends State<_WebResolverDialog> {
                 onChanged: _busy ? null : (value) => _toggle(entry, value),
               ),
             ),
+            if (!entry.builtIn)
+              MiniIconButton(
+                icon: Icons.file_download_outlined,
+                tooltip: '导出规则包…',
+                size: 28,
+                iconSize: 16,
+                onTap: _busy ? null : () => _exportRulePack(entry),
+              ),
             if (!entry.builtIn)
               MiniIconButton(
                 icon: Icons.delete_outline_rounded,

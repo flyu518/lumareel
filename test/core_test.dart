@@ -1,5 +1,6 @@
 // ignore_for_file: deprecated_member_use
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -22,6 +23,7 @@ import 'package:lumareel/services/providers.dart';
 import 'package:lumareel/services/player_gestures.dart';
 import 'package:lumareel/services/playback_buffer.dart';
 import 'package:lumareel/services/recording.dart';
+import 'package:lumareel/services/resolver_rule_examples.dart';
 import 'package:lumareel/services/series_parser.dart';
 import 'package:lumareel/services/series_grouping.dart';
 import 'package:lumareel/services/sleep_timer.dart';
@@ -2036,6 +2038,21 @@ void main() {
       expect(source!.episodes.map((episode) => episode.number).toList(), [1, 2]);
       expect(source.episodes.first.url, 'https://example.com/watch/1');
       expect(source.seriesTitle, '示例剧');
+    });
+
+    test('all in-app rule examples are valid rule packs', () {
+      expect(resolverRuleExamples, isNotEmpty);
+      final ids = <String>{};
+      for (final example in resolverRuleExamples) {
+        final decoded = jsonDecode(example.json);
+        expect(decoded, isA<Map>());
+        final rule = WebPlaybackRulePack.fromJson(
+          Map<String, dynamic>.from(decoded as Map),
+        );
+        expect(rule.id, example.id);
+        expect(rule.name, isNotEmpty);
+        expect(ids.add(rule.id), isTrue);
+      }
     });
   });
 

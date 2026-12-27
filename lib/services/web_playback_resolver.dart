@@ -1098,6 +1098,32 @@ class WebPlaybackResolver {
     return reloadCatalog();
   }
 
+  /// Copies a custom rule-pack file to [targetPath] so it can be shared or
+  /// edited as an example. Built-in providers are code, not rule files.
+  static Future<String> exportRulePack(String id, String targetPath) async {
+    final catalog = await loadCatalog();
+    final entry = _findEntry(catalog, id);
+    if (entry == null) throw WebPlaybackException('未找到解析提供方：$id');
+    if (entry.builtIn) {
+      throw const WebPlaybackException('内置提供方由代码实现，没有可导出的 JSON 规则文件；可在「说明与示例」查看对应示例。');
+    }
+    final sourcePath = entry.filePath;
+    if (sourcePath == null) {
+      throw const WebPlaybackException('规则包文件不存在或已被移动。');
+    }
+    final source = File(sourcePath);
+    if (!await source.exists()) {
+      throw const WebPlaybackException('规则包文件不存在或已被移动。');
+    }
+    final target = File(targetPath);
+    if (p.equals(p.canonicalize(source.path), p.canonicalize(target.path))) {
+      return target.path;
+    }
+    await target.parent.create(recursive: true);
+    await source.copy(target.path);
+    return target.path;
+  }
+
   static WebPlaybackProviderInfo? _findEntry(
     WebPlaybackProviderCatalog catalog,
     String id,
