@@ -135,6 +135,21 @@ class YtDlpService {
         return candidate;
       }
     }
+    // Last resort: rely on PATH (common on macOS/Linux with Homebrew or a
+    // system package manager). Mirrors executable() above.
+    try {
+      final result = await Process.run(
+        Platform.isWindows ? 'ffmpeg.exe' : 'ffmpeg',
+        ['-version'],
+        runInShell: true,
+        stdoutEncoding: utf8,
+        stderrEncoding: utf8,
+      ).timeout(const Duration(seconds: 8));
+      if (result.exitCode == 0) {
+        _cachedFfmpeg = Platform.isWindows ? 'ffmpeg.exe' : 'ffmpeg';
+        return _cachedFfmpeg;
+      }
+    } catch (_) {}
     return null;
   }
 

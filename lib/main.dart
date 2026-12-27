@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:path/path.dart' as p;
 import 'package:window_manager/legacy.dart' as wm;
@@ -170,6 +171,37 @@ Future<void> main(List<String> args) async {
     unawaited(_runToolsSmoke(controller));
   }
 
+  // macOS Finder / `open -a Lumareel <file>` integration. The native
+  // AppDelegate queues files until Dart asks for them, then forwards later
+  // open events over this channel.
+  if (Platform.isMacOS) {
+    const openFilesChannel = MethodChannel('lumareel/open_files');
+    Future<void> openIncomingFiles(List<dynamic>? files) async {
+      for (final raw in files ?? const <dynamic>[]) {
+        final path = raw.toString();
+        if (File(path).existsSync()) {
+          await controller.openPath(path, autoplay: true);
+          break;
+        }
+      }
+    }
+
+    openFilesChannel.setMethodCallHandler((call) async {
+      if (call.method == 'openFiles') {
+        await openIncomingFiles(call.arguments as List<dynamic>?);
+      }
+      return null;
+    });
+    try {
+      final pending = await openFilesChannel.invokeMethod<List<dynamic>>(
+        'getPendingFiles',
+      );
+      if (pending != null && pending.isNotEmpty) {
+        await openIncomingFiles(pending);
+      }
+    } catch (_) {}
+  }
+
   const options = wm.WindowOptions(
     size: Size(1440, 900),
     minimumSize: Size(1180, 720),
@@ -182,7 +214,9 @@ Future<void> main(List<String> args) async {
 
   unawaited(
     wm.windowManager.waitUntilReadyToShow(options, () async {
-      await wm.windowManager.setAsFrameless();
+      if (Platform.isWindows) {
+        await wm.windowManager.setAsFrameless();
+      }
       await wm.windowManager.setBackgroundColor(LColors.window);
       await wm.windowManager.show();
       await wm.windowManager.focus();

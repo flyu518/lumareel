@@ -682,7 +682,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const SizedBox(height: 10),
                           const _InfoLine(
                             label: '版本',
-                            value: '0.19.0 · 工具与模型管理',
+                            value: '0.20.0 · macOS 兼容收口',
                           ),
                           const _InfoLine(
                             label: 'Flutter',
@@ -698,7 +698,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           const _InfoLine(
                             label: '平台',
-                            value: 'Windows 优先 · macOS 已预留',
+                            value: 'Windows 已实测 · macOS 配置就绪（未实机）',
                           ),
                           const _InfoLine(
                             label: '许可证',

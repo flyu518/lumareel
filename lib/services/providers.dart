@@ -54,7 +54,14 @@ class WhisperCppAsrProvider implements AsrProvider {
       return WhisperCppAsrProvider(executable: envExe, modelPath: envModel);
     }
     final tools = await YtDlpService.appToolsDirectory();
-    const exeNames = ['whisper-cli.exe', 'whisper.exe', 'main.exe'];
+    const exeNames = [
+      'whisper-cli.exe',
+      'whisper.exe',
+      'main.exe',
+      'whisper-cli',
+      'whisper',
+      'main',
+    ];
     for (final name in exeNames) {
       final candidate = p.join(tools.path, name);
       if (await File(candidate).exists()) {

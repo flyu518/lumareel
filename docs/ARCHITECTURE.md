@@ -81,6 +81,7 @@ packaging/               便携版说明模板
 - 鼠标交互：`_Stage` 用 `Listener(onPointerSignal)` 捕获 `PointerScrollEvent`，调用 `adjustVolumeByScroll()`（离散滚轮事件一格 ±0.05，触控板小增量累积到 40 后按 `volumeAfterNotch()` 步进并夹在 0–1）调节音量；`GestureDetector` 在视频层处理单击 `togglePlay`、双击 `setMinimalMode(!minimal)` 与 `onSecondaryTapDown` 打开 `_showStageContextMenu()`（`showMenu`，深色圆角菜单，包含播放/截图/录制/书签/书签面板/A-B/工具/剧集/极简/迷你/设置入口，操作复用控制器与现有弹窗）。
 - 工具与模型管理：`ToolManager` 在应用数据目录 `tools/` 中检查/安装/删除组件；`install` 使用 `HttpClient` 流式下载并通过回调汇报进度，`isCancelled` 支持取消；yt-dlp 校验 GitHub `SHA2-256SUMS`，ffmpeg 校验 gyan.dev `.sha256` 后以 `tar.exe` 解压并运行 `ffmpeg -version` 验证，Whisper tiny 模型按固定 SHA-256 校验；`crypto` 计算哈希。控制器维护 `toolJobRunning/toolJobId/toolJobProgress/toolJobMessage/toolJobError`（进度通知约 120ms 节流），安装/删除后调用 `YtDlpService.resetCache()` 清理路径缓存；`tool_manager_dialog.dart` 用 `ListenableBuilder` 显示进度与结果，设置页关闭面板后重新检测状态；`--tools-smoke` 自动验证模型重下与校验。
 - 解析/下载依赖的 `yt-dlp.exe`、`ffmpeg.exe`、`ffprobe.exe` 放在应用数据目录 `tools/`（Windows 为 `%APPDATA%\com.lumareel\lumareel\tools\`），不进入仓库；可用 `tool/fetch_tools.ps1` 重新获取。
+- macOS 适配：`macos/Podfile` 补齐（platform 12.0）；`DebugProfile/Release.entitlements` 关闭 App Sandbox 并保留网络权限；`Info.plist` 声明视频文档类型；`AppDelegate.swift` / `MainFlutterWindow.swift` 通过 `MethodChannel("lumareel/open_files")` 把 Finder 打开文件事件转发到 Dart（启动前事件排队，Dart 端调用 `getPendingFiles` 后交给 `controller.openPath()`）；`main.dart` 仅 Windows 调 `setAsFrameless()`；`YtDlpService.ffmpegPath()` 支持 PATH 回退；Whisper 发现同时识别无 `.exe` 名称。完整构建、签名与验收步骤见 [MACOS.md](MACOS.md)。
 
 ## 2. 能力提供方（Provider）与可选组件包（Pack）
 

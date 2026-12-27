@@ -154,6 +154,13 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
   - 下载源：yt-dlp（GitHub）、ffmpeg essentials（gyan.dev）、Whisper tiny（hf-mirror）；whisper-cli.exe + DLL 需从源码构建或手动放置，面板提供「打开工具目录」
   - 纯函数与测试：`parseSha256FromSums()`、`sha256File()`、`formatToolBytes()`
   - `--tools-smoke` 真实应用验证：备份并删除本地模型 → 应用内从 hf-mirror 重新下载（74 MB）→ SHA-256 校验通过 → 状态恢复
+- [x] **第二十三阶段（macOS 兼容性收口）**
+  - 补齐 `macos/Podfile`（platform 12.0，与 Xcode 工程部署目标一致）
+  - Debug/Release entitlements 关闭 App Sandbox（保留网络客户端与 Debug JIT/VM 服务权限），以支持外部 ffmpeg / yt-dlp / whisper-cli 子进程、任意媒体路径与 Keychain CLI
+  - `Info.plist` 增加显示名、视频分类、高分屏与 9 种视频扩展名的文档类型（Viewer / Alternate，不抢占默认播放器）
+  - `AppDelegate.swift` + `MainFlutterWindow.swift` + Dart `MethodChannel("lumareel/open_files")`：Finder / `open -a Lumareel <file>` 打开文件转发到 `controller.openPath()`，启动前事件排队
+  - `main.dart` 仅在 Windows 调用 `setAsFrameless()`；`ffmpegPath()` 增加 PATH 回退；Whisper 本地运行时发现同时支持 `whisper-cli` / `whisper` / `main`（无 `.exe`）与 Windows 名称
+  - 新增 [docs/MACOS.md](docs/MACOS.md)：构建步骤、外部工具、Keychain、签名/公证参考与 Mac 实机验收清单
 - [ ] 能力提供方 / 可选组件包、云端 ASR 与模型管理器
 - [ ] 代码签名、最终许可证确认与 macOS 实机验证/打包
 
@@ -193,9 +200,9 @@ pwsh -File tool\package_windows.ps1 -SkipBuild -NoInstaller
 
 输出：
 
-- 暂存目录：`build\package\Lumareel-0.19.0-windows-x64\`
-- 安装程序：`dist\Lumareel-0.19.0-windows-x64-setup.exe`
-- 便携压缩包：`dist\Lumareel-0.19.0-windows-x64-portable.zip`
+- 暂存目录：`build\package\Lumareel-0.20.0-windows-x64\`
+- 安装程序：`dist\Lumareel-0.20.0-windows-x64-setup.exe`
+- 便携压缩包：`dist\Lumareel-0.20.0-windows-x64-portable.zip`
 
 生成安装程序需要本机有 Inno Setup 6（`ISCC.exe` 在 PATH 中，或默认位于 `%LOCALAPPDATA%\Programs\Inno Setup 6` / `Program Files (x86)\Inno Setup 6`）；找不到时只跳过安装程序并给出警告，仍会生成便携 ZIP。安装程序默认按当前用户安装、卸载保留用户数据；安装向导目前为英文界面。便携包默认不包含 ffmpeg / yt-dlp / whisper.cpp / 模型（见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）；压缩包内提供 `tool\fetch_tools.ps1` 与 `Install-Lumareel.ps1`。个人便携备份可用 `-IncludeTools` 把本机 `tools\` 一起打进包。
 
@@ -239,7 +246,7 @@ flutter test
 - 右键画面菜单、滚轮音量、单击播放/暂停与双击极简全屏已通过编译、单元逻辑与代码走查；尚未做人工/CUA 鼠标事件验收。长按倍速、A-B 步骤条与睡眠定时在菜单中的直接入口尚未加入。
 - 工具与模型管理已验证：真实应用内模型重新下载、SHA-256 校验与状态刷新通过；管理面板已通过真实左键点击打开并截图检查。yt-dlp 与 ffmpeg 的自动下载/校验未在本机完整重下（本机已安装），仅验证了状态快照、官方校验地址可达与代码路径；ffmpeg 解压与删除流程未做真实下载回归。macOS 上仅 Whisper 模型支持自动下载，yt-dlp/ffmpeg 需手动安装。
 - 无边框窗口的边缘缩放、系统托盘、全局快捷键与桌面录屏尚未实现；拖动窗口的通知抑制依赖 window_manager 的移动事件与 1.4 秒兜底定时器。
-- macOS 运行器已生成，但尚未在 Mac 上构建验证。
+- macOS 兼容配置已补齐（Podfile、entitlements、Info.plist 文档类型、Finder 打开文件转发、ffmpeg PATH 回退、Whisper 非 .exe 查找，详见 [docs/MACOS.md](docs/MACOS.md)），但尚未在 Mac 实机上执行 `pod install`、构建、运行、签名与公证；Swift 文件打开通道、nativeapi 窗口/托盘行为与 Keychain CLI 均需实机验证。
 - 便携包未做代码签名，首次运行可能触发 SmartScreen；应用自身许可证待定，第三方组件与再分发注意点见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 目录
@@ -266,6 +273,7 @@ docs/                       产品方案、架构与自查
 
 - [产品方案与功能清单](docs/PRODUCT_PLAN.md)
 - [架构说明（含 Provider / 组件包方向）](docs/ARCHITECTURE.md)
+- [macOS 兼容性与构建/签名说明](docs/MACOS.md)
 - [原型使用说明](design/prototype/README.md)
 
 ## License
