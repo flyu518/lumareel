@@ -497,8 +497,16 @@ class _LibraryCardState extends State<_LibraryCard> {
                             left: 11,
                             top: 11,
                             child: _PosterBadge(
-                              label: isCurrent ? '正在播放' : '本地',
-                              accent: isCurrent ? LColors.accent : null,
+                              label: isCurrent
+                                  ? '正在播放'
+                                  : item.isRemote
+                                  ? '远程'
+                                  : '本地',
+                              accent: isCurrent
+                                  ? LColors.accent
+                                  : item.isRemote
+                                  ? LColors.blue
+                                  : null,
                             ),
                           ),
                           Positioned(
@@ -579,7 +587,9 @@ class _LibraryCardState extends State<_LibraryCard> {
                             ),
                             const SizedBox(height: 3),
                             Text(
-                              item.fileName,
+                              item.isRemote
+                                  ? (Uri.tryParse(item.path)?.host ?? item.path)
+                                  : item.fileName,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -593,6 +603,8 @@ class _LibraryCardState extends State<_LibraryCard> {
                                 Icon(
                                   isCurrent
                                       ? Icons.graphic_eq_rounded
+                                      : item.isRemote
+                                      ? Icons.cloud_outlined
                                       : Icons.play_circle_outline_rounded,
                                   size: 14,
                                   color: isCurrent

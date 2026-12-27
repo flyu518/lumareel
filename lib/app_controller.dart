@@ -52,7 +52,13 @@ class LumareelController extends ChangeNotifier with TrayListener {
   final LumareelDatabase _db;
 
   final Player player = Player();
-  late final VideoController videoController = VideoController(player);
+  late final VideoController videoController = VideoController(
+    player,
+    configuration: const VideoControllerConfiguration(hwdec: 'auto-safe'),
+  );
+  /// Bumped when the video surface should be reattached (new media or manual
+  /// reload) so a stale/black texture is replaced even for the same file.
+  int videoSurfaceRevision = 0;
 
   final List<MediaItem> _library = [];
   final List<SubtitleCue> _cues = [];
@@ -137,7 +143,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
   /// Original webpage URL for the current transient online playback, used by
   /// the player's "download current video" action.
   String? currentRemoteSourceUrl;
-  String? _pendingRemoteSourceUrl;
+  /// Resolved stream URL for the currently playing remote item (may expire).
+  String? currentRemoteStreamUrl;
   bool _applyingSkip = false;
   bool _partialResumeInFlight = false;
   bool clipboardMonitoring = true;
@@ -333,12 +340,18 @@ class LumareelController extends ChangeNotifier with TrayListener {
       if (i == _queueIndex) continue;
       final item = mediaAtPath(queue[i]);
       if (item != null &&
-          File(item.path).existsSync() &&
+          _isPathPlayable(item.path) &&
           item.path != current?.path) {
         return item;
       }
     }
     return null;
+  }
+
+  bool _isPathPlayable(String path) {
+    final item = mediaAtPath(path);
+    if (item?.isRemote == true) return true;
+    return File(path).existsSync();
   }
 
   List<MediaItem> get currentSeriesEpisodes =>
@@ -464,6 +477,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
   /// Tries to detect a local series from the filename and attach [item].
   /// Returns true when the item changed.
   bool _tryAssignSeries(MediaItem item) {
+    if (item.isRemote) return false;
     if (item.seriesId != null) return false;
     final guess = parseSeriesFromFilename(item.path);
     if (guess == null) return false;
@@ -501,6 +515,10 @@ class LumareelController extends ChangeNotifier with TrayListener {
     String? seriesTitle,
     int? episodeNumber,
   }) async {
+    if (media.isRemote) {
+      _setNotice('远程视频需下载到本地后再加入剧集');
+      return;
+    }
     if (seriesId == null) {
       media.seriesId = null;
       media.seasonNumber = null;
@@ -641,8 +659,13 @@ class LumareelController extends ChangeNotifier with TrayListener {
     });
 
     _errorSub = player.stream.error.listen((message) {
-      if (message.trim().isEmpty) return;
-      error = '播放出错：$message';
+      final text = message.trim();
+      if (text.isEmpty) return;
+      // mpv reports this hint for non-seekable HTTP/HLS streams even while
+      // playback works; it is not a playback failure and should not cover the
+      // video with an error banner.
+      if (text.contains('force-seekable')) return;
+      error = '播放出错：$text';
       loading = false;
       _notify();
     });
@@ -824,6 +847,26 @@ class LumareelController extends ChangeNotifier with TrayListener {
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     var item = mediaAtPath(path);
+    if (item == null &&
+        (path.startsWith('http://') || path.startsWith('https://'))) {
+      await playRemoteUrl(
+        title: MediaItem.titleFromPath(path),
+        webpageUrl: path,
+      );
+      return;
+    }
+    final remoteItem = item;
+    if (remoteItem != null && remoteItem.isRemote) {
+      remoteItem.lastPlayedAt = now;
+      _db.upsertMedia(remoteItem);
+      if (setQueueFromSeries) _setQueueForSeries(remoteItem);
+      await _openRemoteItem(
+        remoteItem,
+        autoplay: autoplay,
+        startAtMs: startAtMs,
+      );
+      return;
+    }
     if (item == null) {
       item = MediaItem(
         path: path,
@@ -874,6 +917,25 @@ class LumareelController extends ChangeNotifier with TrayListener {
     await openPath(media.path, autoplay: true, startAtMs: timeMs);
   }
 
+  /// Reopens the current media at the same position and rebuilds the video
+  /// surface. Used as a recovery action for a stale/black video picture.
+  Future<void> reloadCurrentMedia() async {
+    final media = current;
+    if (media == null) return;
+    final resumeMs = position.inMilliseconds;
+    final wasPlaying = playing;
+    if (media.isRemote) {
+      await _openRemoteItem(media, autoplay: wasPlaying, startAtMs: resumeMs);
+    } else {
+      await _openPathInternal(
+        media.path,
+        autoplay: wasPlaying,
+        setQueueFromSeries: false,
+        startAtMs: resumeMs,
+      );
+    }
+  }
+
   Future<void> openFilePicker() async {
     final file = await openFile(
       acceptedTypeGroups: const [
@@ -898,25 +960,72 @@ class LumareelController extends ChangeNotifier with TrayListener {
     await openPath(file.path, autoplay: true);
   }
 
-  /// Resolves [webpageUrl] to a single stream URL and starts playing it as a
-  /// transient remote item. Remote items are not added to the media library.
+  MediaItem? _remoteMediaForUrl(String url) {
+    final key = normalizeDownloadUrl(url);
+    if (key.isEmpty) return null;
+    for (final item in _library) {
+      if (item.isRemote && normalizeDownloadUrl(item.path) == key) {
+        return item;
+      }
+    }
+    return null;
+  }
+
+  /// Resolves [webpageUrl] to a single stream URL, records/reuses a persistent
+  /// remote media item in the library and starts playing it.
   Future<void> playRemoteUrl({
     required String title,
     required String webpageUrl,
   }) async {
     setSection(AppSection.player);
     _setNotice('正在解析在线播放地址…');
-    final direct = await YtDlpService.directUrl(webpageUrl);
+    final target = webpageUrl.trim();
+    final direct = await YtDlpService.directUrl(target);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final cleanTitle = title.trim().isEmpty ? '在线视频' : title.trim();
+    var item = _remoteMediaForUrl(target);
+    if (item == null) {
+      item = MediaItem(path: target, title: cleanTitle, lastPlayedAt: now);
+      _library.insert(0, item);
+    } else {
+      if (cleanTitle.isNotEmpty) item.title = cleanTitle;
+      item.lastPlayedAt = now;
+    }
+    _db.upsertMedia(item);
+    _reloadCollections();
     _playQueue = null;
     _queueIndex = 0;
-    final item = MediaItem(
-      path: direct,
-      title: title.trim().isEmpty ? '在线视频' : title.trim(),
-      lastPlayedAt: DateTime.now().millisecondsSinceEpoch,
-    );
-    _pendingRemoteSourceUrl = webpageUrl;
-    await _openMedia(item, autoplay: true);
-    if (error == null) _setNotice('在线播放：${item.title}');
+    await _openMedia(item, autoplay: true, streamUrl: direct);
+    if (error == null) _setNotice('在线播放：${item.title}（已加入媒体库）');
+  }
+
+  Future<void> _openRemoteItem(
+    MediaItem item, {
+    required bool autoplay,
+    bool switchSection = true,
+    int? startAtMs,
+  }) async {
+    item.lastPlayedAt = DateTime.now().millisecondsSinceEpoch;
+    _db.upsertMedia(item);
+    _setNotice('正在解析在线播放地址…');
+    try {
+      final direct = await YtDlpService.directUrl(item.path);
+      await _openMedia(
+        item,
+        autoplay: autoplay,
+        switchSection: switchSection,
+        startAtMs: startAtMs,
+        streamUrl: direct,
+      );
+      if (error == null) _setNotice('在线播放：${item.title}');
+    } catch (exception) {
+      final message =
+          '在线播放解析失败：${exception.toString().replaceFirst('YtDlpException: ', '')}';
+      error = message;
+      loading = false;
+      _notify();
+      _setNotice(message);
+    }
   }
 
   Future<void> _openMedia(
@@ -924,6 +1033,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     required bool autoplay,
     bool switchSection = true,
     int? startAtMs,
+    String? streamUrl,
   }) async {
     if (_speedBeforeHold != null) {
       speed = _speedBeforeHold!;
@@ -936,10 +1046,9 @@ class LumareelController extends ChangeNotifier with TrayListener {
     }
 
     current = item;
-    currentRemoteSourceUrl = item.isRemote
-        ? (_pendingRemoteSourceUrl ?? item.path)
-        : null;
-    _pendingRemoteSourceUrl = null;
+    currentRemoteSourceUrl = item.isRemote ? item.path : null;
+    currentRemoteStreamUrl = item.isRemote ? (streamUrl ?? item.path) : null;
+    videoSurfaceRevision++;
     if (item.isRemote || item.transient) {
       segments = PlaybackSegments();
       segmentsInherited = false;
@@ -998,7 +1107,10 @@ class LumareelController extends ChangeNotifier with TrayListener {
     }
 
     try {
-      await player.open(Media(item.path), play: autoplay);
+      await player.open(
+        Media(item.isRemote ? (streamUrl ?? item.path) : item.path),
+        play: autoplay,
+      );
       // Subtitles are parsed and rendered by the Flutter overlay; disable
       // mpv's automatic sidecar rendering so the same SRT is not drawn twice.
       await player.setSubtitleTrack(mk.SubtitleTrack.no());
@@ -1847,7 +1959,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
         final basename = p.basename(sub).replaceAll("'", r"\'");
         subtitleFilter = "subtitles=filename='$basename'";
       }
-      final args = <String>[
+final args = <String>[
         '-hide_banner',
         '-loglevel',
         'error',
@@ -1856,8 +1968,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
           '-ss',
           (position.inMilliseconds / 1000).toStringAsFixed(3),
         ],
-        '-i',
-        media.path,
+      '-i',
+      media.isRemote ? (currentRemoteStreamUrl ?? media.path) : media.path,
         if (subtitleFilter != null) ...['-vf', subtitleFilter],
         '-frames:v',
         '1',
@@ -1992,8 +2104,15 @@ class LumareelController extends ChangeNotifier with TrayListener {
         recordingOutputName(media.title, DateTime.now(), fmt),
       );
       _recordingTargetPath = target;
+      var inputPath = media.path;
+      if (media.isRemote) {
+        final resolved = current?.path == media.path
+            ? currentRemoteStreamUrl
+            : null;
+        inputPath = resolved ?? await YtDlpService.directUrl(media.path);
+      }
       final plan = RecordingPlan.build(
-        input: media.path,
+        input: inputPath,
         target: target,
         startMs: startMs,
         endMs: endMs,
@@ -2107,6 +2226,9 @@ class LumareelController extends ChangeNotifier with TrayListener {
     if (_previewInFlight.contains(key)) return null;
     _previewInFlight.add(key);
     try {
+      final inputPath = media.isRemote
+          ? (currentRemoteStreamUrl ?? media.path)
+          : media.path;
       final result = await Process.run(ffmpeg, [
         '-hide_banner',
         '-loglevel',
@@ -2115,7 +2237,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
         '-ss',
         '$sec',
         '-i',
-        media.path,
+        inputPath,
         '-frames:v',
         '1',
         '-vf',
@@ -2188,7 +2310,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
       wrap: wrap,
     )) {
       final path = queue[i];
-      if (!File(path).existsSync()) continue;
+      if (!_isPathPlayable(path)) continue;
       if (path == current?.path) {
         if (i == _queueIndex) {
           await _replayCurrent();
@@ -2307,7 +2429,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
   }
 
   Future<void> playVideoList(VideoList list, {int startIndex = 0}) async {
-    final paths = list.paths.where((path) => File(path).existsSync()).toList();
+    final paths = list.paths.where(_isPathPlayable).toList();
     if (paths.isEmpty) {
       _setNotice('这个列表里的文件都不存在了');
       return;
@@ -3800,7 +3922,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
   }
 
   void _persistMedia(MediaItem media) {
-    if (media.isRemote || media.transient) return;
+    if (media.transient) return;
     try {
       _db.upsertMedia(media);
     } catch (_) {

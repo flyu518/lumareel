@@ -401,6 +401,7 @@ class _ViewModeButton extends StatelessWidget {
 
 String _mediaMeta(MediaItem item) {
   final parts = <String>[];
+  if (item.isRemote) parts.add('远程');
   if (item.durationMs > 0) parts.add(formatClock(Duration(milliseconds: item.durationMs)));
   if (item.lastPositionMs > 1000 && item.durationMs > 0) {
     parts.add('已看 ${(item.progress * 100).round()}%');

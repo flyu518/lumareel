@@ -53,6 +53,7 @@ const Set<String> _devInvocationFlags = {
   '--cover-smoke',
   '--series-smoke',
   '--playlist-loop-smoke',
+  '--remote-smoke',
   '--ui-shot',
   '--record-clip',
   '--transcribe',
@@ -283,6 +284,13 @@ Future<void> main(List<String> args) async {
   if (args.contains('--playlist-loop-smoke')) {
     unawaited(_runPlaylistLoopSmoke(controller));
   }
+  final remoteSmokeIndex = args.indexOf('--remote-smoke');
+  if (remoteSmokeIndex >= 0) {
+    final url = remoteSmokeIndex + 1 < args.length
+        ? args[remoteSmokeIndex + 1]
+        : '';
+    unawaited(_runRemoteSmoke(controller, url));
+  }
   final uiShotIndex = args.indexOf('--ui-shot');
   if (uiShotIndex >= 0) {
     final target = uiShotIndex + 1 < args.length
@@ -375,12 +383,12 @@ Future<void> _listenForSingleInstance(
             if (data is! Map) continue;
             final type = data['type'];
             final path = data['path'];
-            if (type == 'open' && path is String && await File(path).exists()) {
-              await controller.openPath(path, autoplay: true);
-            }
             if (controller.miniMode) await controller.setMiniMode(false);
             if (controller.minimalMode) await controller.setMinimalMode(false);
             await controller.showMainWindow();
+            if (type == 'open' && path is String && await File(path).exists()) {
+              await controller.openPath(path, autoplay: true);
+            }
           } catch (_) {}
         }
       } catch (_) {
@@ -1257,6 +1265,67 @@ Future<void> _runPlaylistLoopSmoke(LumareelController controller) async {
   await controller.quitFromTray();
 }
 
+Future<void> _runRemoteSmoke(
+  LumareelController controller,
+  String url,
+) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  try {
+    if (url.trim().isEmpty) {
+      result['error'] = 'no url supplied';
+    } else {
+      await controller.playRemoteUrl(title: '远程演示视频', webpageUrl: url);
+      await _waitForMediaReady(controller, timeout: const Duration(seconds: 15));
+      final remote = controller.current;
+      result['currentIsRemote'] = remote?.isRemote == true;
+      result['currentPathIsSource'] = remote?.path == url.trim();
+      result['remoteSourceUrlMatches'] =
+          controller.currentRemoteSourceUrl == url.trim();
+      result['streamResolved'] = controller.currentRemoteStreamUrl != null;
+      result['durationMs'] = controller.duration.inMilliseconds;
+      result['playing'] = controller.playing;
+      result['error'] = controller.error;
+      result['inLibrary'] = controller.libraryItems.any(
+        (item) => item.isRemote && item.path == url.trim(),
+      );
+      final countBefore = controller.libraryItems
+          .where((item) => item.isRemote)
+          .length;
+      await controller.playRemoteUrl(title: '远程演示视频', webpageUrl: url);
+      await Future<void>.delayed(const Duration(milliseconds: 1600));
+      result['noDuplicateAfterReplay'] =
+          controller.libraryItems.where((item) => item.isRemote).length ==
+          countBefore;
+
+      final list = await controller.createVideoList(
+        '远程列表',
+        description: '远程视频列表',
+      );
+      await controller.setMediaLists(url.trim(), {list.id});
+      VideoList? created;
+      for (final candidate in controller.videoLists) {
+        if (candidate.id == list.id) created = candidate;
+      }
+      if (created != null) {
+        await controller.playVideoList(created);
+        await _waitForMediaReady(controller, timeout: const Duration(seconds: 15));
+        result['remoteListCurrentIsRemote'] =
+            controller.current?.isRemote == true &&
+            controller.current?.path == url.trim();
+        result['remoteListError'] = controller.error;
+        result['remoteListDurationMs'] = controller.duration.inMilliseconds;
+      } else {
+        result['remoteListCurrentIsRemote'] = false;
+      }
+    }
+  } catch (exception) {
+    result['error'] = exception.toString();
+  }
+  await _writeSmokeResult('lumareel_remote_smoke.txt', result);
+  await controller.quitFromTray();
+}
+
 Future<void> _runUiShot(LumareelController controller, String target) async {
   await Future<void>.delayed(const Duration(seconds: 3));
   final result = <String, Object?>{};
@@ -1276,7 +1345,30 @@ Future<void> _runUiShot(LumareelController controller, String target) async {
       }
       await controller.pause();
       final current = controller.current ?? first;
-      if (target == 'library') {
+      if (target == 'remote-player' || target == 'remote-settings') {
+        final url = (Platform.environment['LUMAREEL_REMOTE_URL'] ?? '').trim();
+        if (url.isEmpty) {
+          result['error'] = 'LUMAREEL_REMOTE_URL missing';
+        } else {
+          await controller.playRemoteUrl(title: '远程演示视频', webpageUrl: url);
+          await Future<void>.delayed(const Duration(milliseconds: 2400));
+          if (target == 'remote-player') {
+            controller.setSection(AppSection.player);
+            await Future<void>.delayed(const Duration(milliseconds: 900));
+          } else {
+            controller.setSection(AppSection.library);
+            await Future<void>.delayed(const Duration(milliseconds: 1800));
+            final navContext = _appNavigatorKey.currentContext;
+            final remote = controller.current;
+            if (navContext != null && remote != null) {
+              unawaited(
+                showMediaSettingsDialog(navContext, controller, remote),
+              );
+            }
+            await Future<void>.delayed(const Duration(milliseconds: 1400));
+          }
+        }
+      } else if (target == 'library') {
         controller.setSection(AppSection.library);
         await Future<void>.delayed(const Duration(milliseconds: 2800));
       } else if (target == 'media-settings') {

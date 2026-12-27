@@ -148,6 +148,8 @@ class AppShell extends StatelessWidget {
                   controller.setMiniMode(true),
               const SingleActivator(LogicalKeyboardKey.keyL): () =>
                   showSeriesForCurrent(context, controller),
+              const SingleActivator(LogicalKeyboardKey.f5): () =>
+                  controller.reloadCurrentMedia(),
               const SingleActivator(LogicalKeyboardKey.keyO, control: true):
                   () => controller.openFilePicker(),
               const SingleActivator(LogicalKeyboardKey.keyO, meta: true): () =>
@@ -265,6 +267,8 @@ class AppShell extends StatelessWidget {
                   controller.setMinimalMode(true),
               const SingleActivator(LogicalKeyboardKey.keyL): () =>
                   showSeriesForCurrent(context, controller),
+              const SingleActivator(LogicalKeyboardKey.f5): () =>
+                  controller.reloadCurrentMedia(),
             },
           },
           child: Focus(

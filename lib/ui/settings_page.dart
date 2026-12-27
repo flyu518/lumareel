@@ -682,7 +682,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const SizedBox(height: 10),
                           const _InfoLine(
                             label: '版本',
-                            value: '0.29.0 · 片头片尾继承、字幕设置与列表卡片',
+                            value: '0.30.0 · 远程媒体库、列表循环与播放修复',
                           ),
                           const _InfoLine(
                             label: 'Flutter',

@@ -13,6 +13,7 @@ import '../theme.dart';
 import 'bookmarks_dialog.dart';
 import 'cover_picker_dialog.dart';
 import 'dialogs.dart';
+import 'downloads_page.dart';
 import 'media_cover.dart';
 import 'segments_dialog.dart';
 import 'subtitle_dialog.dart';
@@ -25,10 +26,6 @@ Future<void> showMediaSettingsDialog(
   LumareelController controller,
   MediaItem media,
 ) async {
-  if (media.isRemote) {
-    controller.showNotice('在线播放的临时视频请先下载，再进行视频设置');
-    return;
-  }
   await showDialog<void>(
     context: context,
     builder: (dialogContext) => Dialog(
@@ -78,7 +75,9 @@ class _MediaSettingsForm extends StatelessWidget {
         ),
         title: const Text('从媒体库移除？', style: TextStyle(fontSize: 17)),
         content: Text(
-          '只会从媒体库移除「${media.title}」，不会删除本地文件。',
+          media.isRemote
+              ? '只会从媒体库移除「${media.title}」的远程记录，不会取消已开始的下载。'
+              : '只会从媒体库移除「${media.title}」，不会删除本地文件。',
           style: const TextStyle(fontSize: 13, color: LColors.muted),
         ),
         actions: [
@@ -118,6 +117,7 @@ class _MediaSettingsForm extends StatelessWidget {
         }
         final bookmarks = controller.bookmarksFor(media);
         final isCurrent = controller.current?.path == media.path;
+        final isRemote = media.isRemote;
         final segments = controller.segmentsFor(media);
         final inheritedFrom = controller.inheritedSegmentsSourceFor(media);
         final segmentsText = _segmentsSummary(segments);
@@ -128,7 +128,9 @@ class _MediaSettingsForm extends StatelessWidget {
             : '$segmentsText · 按视频单独保存';
         final subtitleMounted = media.subtitlePath != null &&
             File(media.subtitlePath!).existsSync();
-        final subtitleSubtitle = isCurrent
+        final subtitleSubtitle = isRemote
+            ? '远程视频不支持挂载字幕；下载到本地后可导入'
+            : isCurrent
             ? (controller.hasSubtitles
                   ? '已加载 ${controller.subtitleName ?? 'SRT'} · 轨道 / 导入 / 样式 / 延迟'
                   : '未加载字幕 · 导入字幕，或调整样式 / 延迟')
@@ -205,23 +207,52 @@ class _MediaSettingsForm extends StatelessWidget {
                                   fallbackVariant: 0,
                                   useProgressFrame: false,
                                 ),
-                                Positioned(
-                                  right: 8,
-                                  bottom: 8,
-                                  child: LButton(
-                                    key: const ValueKey('media-settings-cover'),
-                                    label: '更换封面帧',
-                                    icon: Icons.image_outlined,
-                                    height: 28,
-                                    kind: LButtonKind.ghost,
-                                    tooltip: '选择视频中的某一帧作为封面',
-                                    onTap: () => showCoverPickerDialog(
-                                      context,
-                                      controller,
-                                      media,
+                                if (!isRemote)
+                                  Positioned(
+                                    right: 8,
+                                    bottom: 8,
+                                    child: LButton(
+                                      key: const ValueKey('media-settings-cover'),
+                                      label: '更换封面帧',
+                                      icon: Icons.image_outlined,
+                                      height: 28,
+                                      kind: LButtonKind.ghost,
+                                      tooltip: '选择视频中的某一帧作为封面',
+                                      onTap: () => showCoverPickerDialog(
+                                        context,
+                                        controller,
+                                        media,
+                                      ),
+                                    ),
+                                  )
+                                else
+                                  Positioned(
+                                    right: 8,
+                                    bottom: 8,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xB30A0C10),
+                                        borderRadius: BorderRadius.circular(7),
+                                        border: Border.all(
+                                          color: LColors.blue.withValues(
+                                            alpha: 0.35,
+                                          ),
+                                        ),
+                                      ),
+                                      child: const Text(
+                                        '在线视频',
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: LColors.blue,
+                                        ),
+                                      ),
                                     ),
                                   ),
-                                ),
                               ],
                             ),
                           ),
@@ -233,7 +264,10 @@ class _MediaSettingsForm extends StatelessWidget {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
-                                media.fileName,
+                                isRemote
+                                    ? (Uri.tryParse(media.path)?.host ??
+                                          media.path)
+                                    : media.fileName,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -246,13 +280,20 @@ class _MediaSettingsForm extends StatelessWidget {
                                 spacing: 6,
                                 runSpacing: 5,
                                 children: [
-                                  LTag(
-                                    label: media.coverMs == null
-                                        ? '默认封面 · 中间帧'
-                                        : '封面帧 ${formatClockTenths(media.coverMs!)}',
-                                    color: LColors.accent,
-                                    dot: true,
-                                  ),
+                                  if (isRemote)
+                                    const LTag(
+                                      label: '远程播放',
+                                      color: LColors.blue,
+                                      dot: true,
+                                    )
+                                  else
+                                    LTag(
+                                      label: media.coverMs == null
+                                          ? '默认封面 · 中间帧'
+                                          : '封面帧 ${formatClockTenths(media.coverMs!)}',
+                                      color: LColors.accent,
+                                      dot: true,
+                                    ),
                                   LTag(
                                     label: media.durationMs > 0
                                         ? formatClock(
@@ -262,14 +303,16 @@ class _MediaSettingsForm extends StatelessWidget {
                                           )
                                         : '时长待读取',
                                   ),
-                                  if (media.subtitlePath != null)
+                                  if (!isRemote && media.subtitlePath != null)
                                     const LTag(label: '已挂载字幕', color: LColors.mint),
                                 ],
                               ),
                               const SizedBox(height: 8),
-                              const Text(
-                                '封面默认从视频中间抽一帧；书签、列表与剧集分组都只和这个视频关联。',
-                                style: TextStyle(
+                              Text(
+                                isRemote
+                                    ? '在线播放的视频会保存在媒体库中；可加入视频列表或下载到本地。封面帧、字幕、片头片尾、书签与剧集分组需下载到本地后设置。'
+                                    : '封面默认从视频中间抽一帧；书签、列表与剧集分组都只和这个视频关联。',
+                                style: const TextStyle(
                                   fontSize: 11,
                                   color: LColors.muted2,
                                   height: 1.45,
@@ -287,16 +330,32 @@ class _MediaSettingsForm extends StatelessWidget {
                                     kind: LButtonKind.primary,
                                     onTap: () => _play(context),
                                   ),
-                                  LButton(
-                                    label: '书签',
-                                    icon: Icons.bookmarks_outlined,
-                                    height: 30,
-                                    onTap: () => showBookmarksDialog(
-                                      context,
-                                      controller,
-                                      media: media,
+                                  if (isRemote)
+                                    LButton(
+                                      key: const ValueKey(
+                                        'media-settings-download-hero',
+                                      ),
+                                      label: '下载到本地…',
+                                      icon: Icons.download_rounded,
+                                      height: 30,
+                                      onTap: () => showDownloadForUrlFlow(
+                                        context,
+                                        controller,
+                                        url: media.path,
+                                        title: media.title,
+                                      ),
+                                    )
+                                  else
+                                    LButton(
+                                      label: '书签',
+                                      icon: Icons.bookmarks_outlined,
+                                      height: 30,
+                                      onTap: () => showBookmarksDialog(
+                                        context,
+                                        controller,
+                                        media: media,
+                                      ),
                                     ),
-                                  ),
                                 ],
                               ),
                             ],
@@ -318,36 +377,43 @@ class _MediaSettingsForm extends StatelessWidget {
                       key: const ValueKey('media-settings-segments'),
                       icon: Icons.content_cut_rounded,
                       title: '片头与片尾',
-                      subtitle: segmentsSubtitle,
-                      onTap: () => showSegmentsDialog(
-                        context,
-                        controller,
-                        media,
-                      ),
+                      subtitle: isRemote
+                          ? '远程视频不支持片头片尾；下载到本地后可设置'
+                          : segmentsSubtitle,
+                      enabled: !isRemote,
+                      onTap: () => isRemote
+                          ? controller.showNotice('远程视频不支持片头片尾，需下载到本地后设置')
+                          : showSegmentsDialog(context, controller, media),
                     ),
                     _SettingsTile(
                       key: const ValueKey('media-settings-subtitle'),
                       icon: Icons.closed_caption_rounded,
                       title: '字幕',
-                      subtitle: subtitleSubtitle,
-                      onTap: () => showMediaSubtitleDialog(
-                        context,
-                        controller,
-                        media,
-                      ),
+                      subtitle: isRemote
+                          ? '远程视频不支持挂载字幕；下载到本地后可导入'
+                          : subtitleSubtitle,
+                      enabled: !isRemote,
+                      onTap: () => isRemote
+                          ? controller.showNotice('远程视频不支持挂载字幕，需下载到本地后设置')
+                          : showMediaSubtitleDialog(context, controller, media),
                     ),
                     _SettingsTile(
                       key: const ValueKey('media-settings-bookmarks'),
                       icon: Icons.bookmarks_outlined,
                       title: '书签与时间标记',
-                      subtitle: bookmarks.isEmpty
+                      subtitle: isRemote
+                          ? '远程视频不支持保存书签；下载到本地后可添加'
+                          : bookmarks.isEmpty
                           ? '还没有书签；可为这个视频添加时间标记与备注'
                           : '已有 ${bookmarks.length} 个书签；跳转、编辑备注或删除',
-                      onTap: () => showBookmarksDialog(
-                        context,
-                        controller,
-                        media: media,
-                      ),
+                      enabled: !isRemote,
+                      onTap: () => isRemote
+                          ? controller.showNotice('远程视频不支持保存书签，需下载到本地后设置')
+                          : showBookmarksDialog(
+                              context,
+                              controller,
+                              media: media,
+                            ),
                     ),
                     _SettingsTile(
                       key: const ValueKey('media-settings-lists'),
@@ -358,31 +424,46 @@ class _MediaSettingsForm extends StatelessWidget {
                           : '已加入 ${lists.length} 个列表：${lists.map((list) => list.title).join('、')}',
                       onTap: () => showAddToListDialog(context, controller, media),
                     ),
+                    if (isRemote)
+                      _SettingsTile(
+                        key: const ValueKey('media-settings-download'),
+                        icon: Icons.download_rounded,
+                        title: '下载到本地',
+                        subtitle: '下载完成后可设置封面帧、字幕、片头片尾与剧集分组',
+                        onTap: () => showDownloadForUrlFlow(
+                          context,
+                          controller,
+                          url: media.path,
+                          title: media.title,
+                        ),
+                      ),
                     _SettingsTile(
                       key: const ValueKey('media-settings-series'),
                       icon: Icons.video_library_outlined,
                       title: '加入剧集 / 剧集分组',
-                      subtitle: series == null
+                      subtitle: isRemote
+                          ? '远程视频不能加入剧集；下载到本地后可分组'
+                          : series == null
                           ? '把文件名不同的视频手动归到同一剧集'
                           : '「${series.title}」· 第 ${media.episodeNumber ?? '?'} 集；可调整或移出',
-                      onTap: () => showSeriesMembershipDialog(
-                        context,
-                        controller,
-                        media,
-                      ),
+                      enabled: !isRemote,
+                      onTap: () => isRemote
+                          ? controller.showNotice('远程视频不能加入剧集，需下载到本地后设置')
+                          : showSeriesMembershipDialog(context, controller, media),
                     ),
                     _SettingsTile(
                       key: const ValueKey('media-settings-cover-tile'),
                       icon: Icons.image_outlined,
                       title: '封面帧',
-                      subtitle: media.coverMs == null
+                      subtitle: isRemote
+                          ? '远程视频不支持设置封面帧；下载到本地后可选择'
+                          : media.coverMs == null
                           ? '当前为默认中间帧；可选任意一帧或当前播放画面'
                           : '当前封面帧 ${formatClockTenths(media.coverMs!)}；可重新选择或恢复默认',
-                      onTap: () => showCoverPickerDialog(
-                        context,
-                        controller,
-                        media,
-                      ),
+                      enabled: !isRemote,
+                      onTap: () => isRemote
+                          ? controller.showNotice('远程视频不支持设置封面帧，需下载到本地后设置')
+                          : showCoverPickerDialog(context, controller, media),
                     ),
                   ],
                 ),
@@ -399,7 +480,9 @@ class _MediaSettingsForm extends StatelessWidget {
                     icon: Icons.delete_outline_rounded,
                     height: 32,
                     kind: LButtonKind.quiet,
-                    tooltip: '不删除本地文件',
+                    tooltip: media.isRemote
+                        ? '仅从媒体库移除远程记录，不取消已开始的下载'
+                        : '不删除本地文件',
                     onTap: () => _remove(context),
                   ),
                   const Spacer(),
@@ -425,18 +508,22 @@ class _SettingsTile extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.onTap,
+    this.enabled = true,
   });
 
   final IconData icon;
   final String title;
   final String subtitle;
   final VoidCallback onTap;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
-      child: Material(
+      child: Opacity(
+        opacity: enabled ? 1 : 0.48,
+        child: Material(
         color: LColors.panelSoft,
         borderRadius: BorderRadius.circular(11),
         clipBehavior: Clip.antiAlias,
@@ -459,7 +546,11 @@ class _SettingsTile extends StatelessWidget {
                     color: LColors.accent.withValues(alpha: 0.09),
                     borderRadius: BorderRadius.circular(9),
                   ),
-                  child: Icon(icon, size: 17, color: LColors.accent),
+                  child: Icon(
+                    icon,
+                    size: 17,
+                    color: enabled ? LColors.accent : LColors.muted2,
+                  ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -488,14 +579,15 @@ class _SettingsTile extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                const Icon(
-                  Icons.chevron_right_rounded,
+                Icon(
+                  enabled ? Icons.chevron_right_rounded : Icons.lock_outline_rounded,
                   size: 18,
                   color: LColors.muted2,
                 ),
               ],
             ),
           ),
+        ),
         ),
       ),
     );

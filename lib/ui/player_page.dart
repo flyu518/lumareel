@@ -223,7 +223,12 @@ class _Stage extends StatelessWidget {
                   ),
                   child: MouseRegion(
                     cursor: SystemMouseCursors.click,
-                    child: _VideoHost(controller: c),
+                    child: _VideoHost(
+                      key: ValueKey(
+                        '${c.current?.path}|${c.videoSurfaceRevision}',
+                      ),
+                      controller: c,
+                    ),
                   ),
                 ),
               ),
@@ -258,7 +263,15 @@ class _Stage extends StatelessWidget {
               right: 18,
               child: Row(
                 children: [
-                  _GlassChip(label: media == null ? '本地优先' : '本地文件', dot: true),
+                  _GlassChip(
+                    label: media == null
+                        ? '本地优先'
+                        : media.isRemote
+                        ? '远程'
+                        : '本地',
+                    dot: true,
+                    accent: media?.isRemote == true ? LColors.blue : null,
+                  ),
                   const SizedBox(width: 7),
                   if (media == null)
                     const _GlassChip(label: 'Windows 预览版')
@@ -394,7 +407,7 @@ class _Stage extends StatelessWidget {
 /// Caches the Video widget instance so playhead ticks and local control state
 /// changes do not rebuild the video surface.
 class _VideoHost extends StatefulWidget {
-  const _VideoHost({required this.controller});
+  const _VideoHost({super.key, required this.controller});
 
   final LumareelController controller;
 
@@ -1138,11 +1151,29 @@ class _FileCard extends StatelessWidget {
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
               ),
               const Spacer(),
-              if (media != null && !media.isRemote)
+              if (media != null)
                 MiniIconButton(
                   icon: Icons.tune_rounded,
-                  tooltip: '视频设置（封面 / 书签 / 列表 / 剧集）',
+                  tooltip: media.isRemote
+                      ? '视频设置（远程视频 / 下载 / 列表）'
+                      : '视频设置（片头片尾 / 字幕 / 封面 / 书签 / 列表 / 剧集）',
                   onTap: () => showMediaSettingsDialog(context, c, media),
+                ),
+              if (media != null && media.isRemote)
+                Builder(
+                  builder: (context) {
+                    final task = c.downloadTaskForUrl(
+                      c.currentRemoteSourceUrl ?? media.path,
+                    );
+                    return MiniIconButton(
+                      icon: _remoteDownloadIcon(task),
+                      tooltip: _remoteDownloadTooltip(task),
+                      color: task?.status == DownloadStatus.completed
+                          ? LColors.mint
+                          : const Color(0xCCFFFFFF),
+                      onTap: () => unawaited(_handleRemoteDownload(context, c)),
+                    );
+                  },
                 ),
               if (!dialogMode)
                 LButton(
@@ -1337,6 +1368,7 @@ Future<void> _showStageContextMenu(
             : '列表循环：已关闭（点击开启，自动下一集并循环）',
         color: c.loopPlaylist ? LColors.accent : null,
       ),
+      item('reload', Icons.refresh_rounded, '重新加载当前视频', hint: 'F5'),
       item('screenshot', Icons.photo_camera_outlined, '截图当前帧', hint: 'S'),
       item(
         'record',
@@ -1351,18 +1383,40 @@ Future<void> _showStageContextMenu(
       item(
         'bookmark',
         Icons.bookmark_add_outlined,
-        '在 ${formatClock(c.position)} 添加书签',
+        c.current?.isRemote == true
+            ? '添加书签（需下载到本地）'
+            : '在 ${formatClock(c.position)} 添加书签',
         hint: 'M',
+        color: c.current?.isRemote == true ? LColors.muted2 : null,
       ),
       item('bookmarks', Icons.bookmarks_outlined, '书签面板', hint: 'K'),
       item('subtitle', Icons.closed_caption_rounded, '字幕轨道与样式'),
-      if (c.current != null && !c.current!.isRemote)
-        item('segments', Icons.content_cut_rounded, '片头片尾…'),
-      if (c.current != null && !c.current!.isRemote)
-        item('media_settings', Icons.tune_rounded, '视频设置（封面 / 书签 / 列表 / 剧集）'),
-      if (c.current != null && !c.current!.isRemote) ...[
+      if (c.current != null)
+        item(
+          'segments',
+          Icons.content_cut_rounded,
+          c.current!.isRemote ? '片头片尾（需下载到本地）' : '片头片尾…',
+          color: c.current!.isRemote ? LColors.muted2 : null,
+        ),
+      if (c.current != null)
+        item(
+          'media_settings',
+          Icons.tune_rounded,
+          c.current!.isRemote
+              ? '视频设置（远程视频 / 下载 / 列表）'
+              : '视频设置（片头片尾 / 字幕 / 封面 / 书签 / 列表 / 剧集）',
+        ),
+      if (c.current != null) ...[
         item('playlist_add', Icons.playlist_add_rounded, '加入视频列表…'),
-        item('series_group', Icons.video_library_outlined, '加入剧集 / 剧集分组…'),
+        if (!c.current!.isRemote)
+          item('series_group', Icons.video_library_outlined, '加入剧集 / 剧集分组…')
+        else
+          item(
+            'series_group',
+            Icons.video_library_outlined,
+            '加入剧集（需下载到本地）',
+            color: LColors.muted2,
+          ),
       ],
       if (c.loopEditing)
         item('loop_done', Icons.check_rounded, '完成 A-B 调整')
@@ -1407,6 +1461,8 @@ Future<void> _showStageContextMenu(
       await c.togglePlay();
     case 'playlist_loop':
       await c.toggleLoopPlaylist();
+    case 'reload':
+      await c.reloadCurrentMedia();
     case 'screenshot':
       await c.takeScreenshot();
     case 'record':
@@ -1819,15 +1875,16 @@ class _PlayerSidePanel extends StatelessWidget {
                   color: const Color(0xCCFFFFFF),
                   onTap: () => showVideoInfoDialog(context, c),
                 ),
-                if (!media.isRemote)
-                  MiniIconButton(
-                    icon: Icons.tune_rounded,
-                    tooltip: '视频设置（封面 / 书签 / 列表 / 剧集）',
-                    size: 30,
-                    iconSize: 17,
-                    color: const Color(0xCCFFFFFF),
-                    onTap: () => showMediaSettingsDialog(context, c, media),
-                  ),
+                MiniIconButton(
+                  icon: Icons.tune_rounded,
+                  tooltip: media.isRemote
+                      ? '视频设置（远程视频可下载 / 加入列表）'
+                      : '视频设置（片头片尾 / 字幕 / 封面 / 书签 / 列表 / 剧集）',
+                  size: 30,
+                  iconSize: 17,
+                  color: const Color(0xCCFFFFFF),
+                  onTap: () => showMediaSettingsDialog(context, c, media),
+                ),
                 if (media.isRemote)
                   MiniIconButton(
                     icon: _remoteDownloadIcon(remoteTask),
@@ -2027,8 +2084,8 @@ class _SidePanelItem extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         item.durationMs > 0
-                            ? '${watched || item.lastPositionMs > 1000 ? '已看 ${(item.progress * 100).round()}% · ' : ''}${_clockLabel(item.durationMs)}'
-                            : '时长读取中',
+                            ? '${item.isRemote ? '远程 · ' : ''}${watched || item.lastPositionMs > 1000 ? '已看 ${(item.progress * 100).round()}% · ' : ''}${_clockLabel(item.durationMs)}'
+                            : '${item.isRemote ? '远程 · ' : ''}时长读取中',
                         style: const TextStyle(fontSize: 10.5, color: LColors.muted2),
                       ),
                     ],
@@ -2398,8 +2455,13 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
                 onLongPressCancel: () => unawaited(c.endSpeedHold()),
                 child: MouseRegion(
                   cursor: SystemMouseCursors.click,
-                  child: media != null
-                      ? _VideoHost(controller: c)
+                child: media != null
+                    ? _VideoHost(
+                        key: ValueKey(
+                          '${c.current?.path}|${c.videoSurfaceRevision}',
+                        ),
+                        controller: c,
+                      )
                       : const ColoredBox(
                           color: Color(0xFF0D0E11),
                           child: Center(
