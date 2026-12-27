@@ -16,7 +16,7 @@ import '../theme.dart';
 import 'bookmarks_dialog.dart';
 import 'dialogs.dart';
 import 'downloads_page.dart';
-import 'loop_range_dialog.dart';
+import 'loop_timeline.dart';
 import 'player_tools.dart';
 import 'widgets.dart';
 import 'window_drag_region.dart';
@@ -283,7 +283,9 @@ class _Stage extends StatelessWidget {
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final stageHeight = constraints.maxHeight;
-                    final loopExtra = c.loopAms != null ? 34.0 : 0.0;
+                    final loopExtra = c.loopEditing
+                        ? 82.0
+                        : (c.loopAms != null ? 34.0 : 0.0);
                     final low = math.min(
                       190.0 + loopExtra,
                       math.max(80.0, stageHeight * 0.42) + loopExtra,
@@ -770,7 +772,10 @@ class _PlayerControlsState extends State<_PlayerControls> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (c.loopAms != null) ...[
+          if (c.loopEditing) ...[
+            _LoopInlineEditorBar(controller: c),
+            const SizedBox(height: 2),
+          ] else if (c.loopAms != null) ...[
             _LoopStepBar(controller: c),
             const SizedBox(height: 7),
           ],
@@ -1584,8 +1589,15 @@ Future<void> _showStageContextMenu(
         item('playlist_add', Icons.playlist_add_rounded, '加入视频列表…'),
         item('series_group', Icons.video_library_outlined, '加入剧集 / 剧集分组…'),
       ],
-      item('loop_set', Icons.repeat_rounded, '设置 A-B 点…'),
-      if (c.loopAms != null)
+      if (c.loopEditing)
+        item('loop_done', Icons.check_rounded, '完成 A-B 调整')
+      else
+        item(
+          'loop_set',
+          Icons.repeat_rounded,
+          c.loopAms != null ? '调整 A-B 点…' : '设置 A-B 点…',
+        ),
+      if (c.loopAms != null && !c.loopEditing)
         item('loop_clear', Icons.loop_rounded, '清除 A-B 循环'),
       item('tools', Icons.tune_rounded, '播放工具（片头片尾 / 字幕 / 睡眠）', hint: 'T'),
       item('info', Icons.info_outline_rounded, '视频信息'),
@@ -1623,7 +1635,9 @@ Future<void> _showStageContextMenu(
     case 'bookmarks':
       if (context.mounted) await showBookmarksDialog(context, c);
     case 'loop_set':
-      if (context.mounted) await showLoopRangeDialog(context, c);
+      unawaited(c.beginLoopEditing());
+    case 'loop_done':
+      unawaited(c.commitLoopEditing());
     case 'loop_clear':
       c.clearLoop();
     case 'tools':
@@ -1671,6 +1685,140 @@ String _clockLabel(int ms) {
   final s = total % 60;
   String two(int n) => n.toString().padLeft(2, '0');
   return h > 0 ? '$h:${two(m)}:${two(s)}' : '${two(m)}:${two(s)}';
+}
+
+/// Inline A-B editor strip shown above the player timeline. The actual A/B
+/// points are dragged directly on the timeline; this bar exposes precise
+/// timestamps, quick "use current position" actions, and cancel/confirm.
+class _LoopInlineEditorBar extends StatelessWidget {
+  const _LoopInlineEditorBar({required this.controller});
+
+  final LumareelController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final total = c.duration.inMilliseconds;
+    final a = (c.loopAms ?? 0).clamp(0, math.max(0, total)).toInt();
+    final b = (c.loopBms ?? total).clamp(0, math.max(0, total)).toInt();
+    final lengthMs = math.max(0, b - a);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
+      decoration: BoxDecoration(
+        color: const Color(0xE8161A1F),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: LColors.accent.withValues(alpha: 0.32)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.repeat_rounded, size: 15, color: LColors.accent),
+              const SizedBox(width: 6),
+              const Text(
+                'A-B 调整',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: LColors.accent,
+                ),
+              ),
+              const SizedBox(width: 10),
+              _LoopChip(
+                label: 'A ${formatClockTenths(a)}',
+                tooltip: '跳到 A 点',
+                onTap: () => unawaited(c.seekTo(Duration(milliseconds: a))),
+                active: true,
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 5),
+                child: Icon(
+                  Icons.arrow_forward_rounded,
+                  size: 12,
+                  color: LColors.muted2,
+                ),
+              ),
+              _LoopChip(
+                label: 'B ${formatClockTenths(b)}',
+                color: LColors.mint,
+                tooltip: '跳到 B 点',
+                onTap: () => unawaited(c.seekTo(Duration(milliseconds: b))),
+                active: true,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '区间 ${(lengthMs / 1000).toStringAsFixed(1)} 秒',
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: LColors.muted,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+              const Spacer(),
+              LButton(
+                key: const ValueKey('loop-edit-cancel'),
+                label: '取消',
+                height: 28,
+                kind: LButtonKind.quiet,
+                tooltip: '恢复调整前的 A-B 点',
+                onTap: c.cancelLoopEditing,
+              ),
+              const SizedBox(width: 5),
+              LButton(
+                key: const ValueKey('loop-edit-done'),
+                label: '完成',
+                icon: Icons.check_rounded,
+                height: 28,
+                kind: LButtonKind.primary,
+                tooltip: '确认 A-B 范围并开启循环',
+                onTap: () => unawaited(c.commitLoopEditing()),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              const Icon(
+                Icons.touch_app_rounded,
+                size: 12,
+                color: LColors.muted2,
+              ),
+              const SizedBox(width: 5),
+              const Expanded(
+                child: Text(
+                  '拖动时间轴上的 A / B 标记，视频画面与帧预览实时跟随；也可点时间轴定位后按「A / B = 当前」。',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    color: LColors.muted,
+                    height: 1.35,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              LButton(
+                key: const ValueKey('loop-edit-a-current'),
+                label: 'A = 当前',
+                height: 28,
+                tooltip: '把 A 点设为当前播放位置',
+                onTap: () => c.updateLoopDraft(aMs: c.position.inMilliseconds),
+              ),
+              const SizedBox(width: 5),
+              LButton(
+                key: const ValueKey('loop-edit-b-current'),
+                label: 'B = 当前',
+                height: 28,
+                tooltip: '把 B 点设为当前播放位置',
+                onTap: () => c.updateLoopDraft(bMs: c.position.inMilliseconds),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _LoopStepBar extends StatelessWidget {
@@ -1725,11 +1873,13 @@ class _LoopStepBar extends StatelessWidget {
           ),
         ),
         LButton(
-          label: '调整',
+          key: const ValueKey('loop-step-adjust'),
+          label: '拖动调整',
           icon: Icons.tune_rounded,
           height: 26,
           kind: LButtonKind.quiet,
-          onTap: () => showLoopRangeDialog(context, c),
+          tooltip: '在播放时间轴上拖动 A / B 点',
+          onTap: () => unawaited(c.beginLoopEditing()),
         ),
         const SizedBox(width: 2),
         LButton(
@@ -1748,16 +1898,20 @@ class _LoopChip extends StatelessWidget {
     required this.label,
     required this.onTap,
     required this.active,
+    this.color = LColors.accent,
+    this.tooltip,
   });
 
   final String label;
   final VoidCallback onTap;
   final bool active;
+  final Color color;
+  final String? tooltip;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: active ? const Color(0x246FBAFF) : const Color(0x14FFFFFF),
+    final chip = Material(
+      color: active ? color.withValues(alpha: 0.14) : const Color(0x14FFFFFF),
       borderRadius: BorderRadius.circular(6),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -1771,7 +1925,7 @@ class _LoopChip extends StatelessWidget {
             borderRadius: BorderRadius.circular(6),
             border: Border.all(
               color: active
-                  ? LColors.accent.withValues(alpha: 0.25)
+                  ? color.withValues(alpha: 0.32)
                   : LColors.line,
             ),
           ),
@@ -1780,13 +1934,15 @@ class _LoopChip extends StatelessWidget {
             style: TextStyle(
               fontSize: 10.5,
               fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-              color: active ? LColors.accent : LColors.muted,
+              color: active ? color : LColors.muted,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
         ),
       ),
     );
+    if (tooltip == null) return chip;
+    return Tooltip(message: tooltip!, child: chip);
   }
 }
 
@@ -2505,45 +2661,48 @@ class _TimelineScrubber extends StatefulWidget {
 class _TimelineScrubberState extends State<_TimelineScrubber> {
   double? _hoverRatio;
   int? _hoverSeconds;
+  int? _hoverMs;
+  LoopHandle? _previewHandle;
   String? _previewPath;
   bool _loading = false;
   double? _dragRatio;
+  LoopHandle? _draggingHandle;
   Timer? _debounce;
+  Timer? _previewSeekTimer;
+  int? _pendingPreviewSeekMs;
   int _token = 0;
   final Map<int, String> _cache = {};
 
   @override
   void dispose() {
     _debounce?.cancel();
+    _previewSeekTimer?.cancel();
     super.dispose();
   }
 
-  void _onHover(double dx, double width) {
-    if (_dragRatio != null) return;
-    if (width <= 0) return;
-    final total = widget.controller.duration.inMilliseconds;
+  void _showPreview({
+    required int ms,
+    required double ratio,
+    LoopHandle? handle,
+  }) {
+    final c = widget.controller;
+    final total = c.duration.inMilliseconds;
     if (total <= 0) return;
-    final ratio = (dx / width).clamp(0.0, 1.0);
-    final seconds = (ratio * total / 1000).floor().clamp(
-      0,
-      widget.controller.duration.inSeconds,
-    );
-    if (_hoverSeconds == seconds && _hoverRatio != null) {
-      setState(() => _hoverRatio = ratio);
-      return;
-    }
+    final seconds = (ms ~/ 1000).clamp(0, c.duration.inSeconds);
+    final cached = _cache[seconds];
     _debounce?.cancel();
     final token = ++_token;
-    final cached = _cache[seconds];
     setState(() {
-      _hoverRatio = ratio;
+      _hoverRatio = ratio.clamp(0.0, 1.0).toDouble();
       _hoverSeconds = seconds;
+      _hoverMs = ms;
+      _previewHandle = handle;
       _previewPath = cached;
       _loading = cached == null;
     });
     if (cached != null) return;
-    _debounce = Timer(const Duration(milliseconds: 160), () async {
-      final path = await widget.controller.previewFrameAt(seconds);
+    _debounce = Timer(const Duration(milliseconds: 140), () async {
+      final path = await c.previewFrameAt(seconds);
       if (!mounted || token != _token) return;
       if (path != null) _cache[seconds] = path;
       setState(() {
@@ -2553,22 +2712,138 @@ class _TimelineScrubberState extends State<_TimelineScrubber> {
     });
   }
 
-  void _clearHover() {
+  void _onHover(double dx, double width) {
+    if (_dragRatio != null ||
+        _draggingHandle != null ||
+        _previewHandle != null) {
+      return;
+    }
+    if (width <= 0) return;
+    final total = widget.controller.duration.inMilliseconds;
+    if (total <= 0) return;
+    final ratio = (dx / width).clamp(0.0, 1.0).toDouble();
+    final ms = (ratio * total).round();
+    _showPreview(ms: ms, ratio: ratio);
+  }
+
+  void _clearPreview() {
     _debounce?.cancel();
     _token++;
-    if (_hoverRatio == null && _hoverSeconds == null) return;
+    if (_hoverRatio == null &&
+        _hoverSeconds == null &&
+        _previewHandle == null &&
+        _hoverMs == null) {
+      return;
+    }
     setState(() {
       _hoverRatio = null;
       _hoverSeconds = null;
+      _hoverMs = null;
+      _previewHandle = null;
       _previewPath = null;
       _loading = false;
     });
+  }
+
+  void _onTimelineExit() {
+    if (_draggingHandle != null || _previewHandle != null) return;
+    _clearPreview();
+  }
+
+  void _onHandleHoverStart(LoopHandle handle) {
+    if (_draggingHandle != null) return;
+    final c = widget.controller;
+    final total = c.duration.inMilliseconds;
+    final ms = handle == LoopHandle.a ? c.loopAms : c.loopBms;
+    if (ms == null || total <= 0) return;
+    _showPreview(
+      ms: ms,
+      ratio: (ms / total).clamp(0.0, 1.0).toDouble(),
+      handle: handle,
+    );
+  }
+
+  void _onHandleHoverEnd(LoopHandle handle) {
+    if (_draggingHandle != null || _previewHandle != handle) return;
+    _clearPreview();
+  }
+
+  void _onHandleTap(LoopHandle handle) {
+    final c = widget.controller;
+    final ms = handle == LoopHandle.a ? c.loopAms : c.loopBms;
+    if (ms == null) return;
+    unawaited(c.seekTo(Duration(milliseconds: ms)));
+  }
+
+  void _onHandleDragStart(LoopHandle handle) {
+    final c = widget.controller;
+    final total = c.duration.inMilliseconds;
+    final ms = handle == LoopHandle.a ? c.loopAms : c.loopBms;
+    _dragRatio = null;
+    _draggingHandle = handle;
+    if (c.playing) unawaited(c.pause());
+    if (ms != null && total > 0) {
+      _showPreview(
+        ms: ms,
+        ratio: (ms / total).clamp(0.0, 1.0).toDouble(),
+        handle: handle,
+      );
+    }
+  }
+
+  void _schedulePreviewSeek(int ms) {
+    _pendingPreviewSeekMs = ms;
+    if (_previewSeekTimer != null) return;
+    _previewSeekTimer = Timer(const Duration(milliseconds: 60), () {
+      _previewSeekTimer = null;
+      final target = _pendingPreviewSeekMs;
+      _pendingPreviewSeekMs = null;
+      if (target != null && mounted) {
+        unawaited(widget.controller.seekTo(Duration(milliseconds: target)));
+      }
+    });
+  }
+
+  void _onHandleDragUpdate(LoopHandle handle, int ms) {
+    final c = widget.controller;
+    if (handle == LoopHandle.a) {
+      c.updateLoopDraft(aMs: ms);
+    } else {
+      c.updateLoopDraft(bMs: ms);
+    }
+    final total = c.duration.inMilliseconds;
+    final actual = handle == LoopHandle.a ? c.loopAms : c.loopBms;
+    if (actual == null || total <= 0) return;
+    _showPreview(
+      ms: actual,
+      ratio: (actual / total).clamp(0.0, 1.0).toDouble(),
+      handle: handle,
+    );
+    _schedulePreviewSeek(actual);
+  }
+
+  void _onHandleDragEnd(LoopHandle handle) {
+    _previewSeekTimer?.cancel();
+    _previewSeekTimer = null;
+    _draggingHandle = null;
+    final c = widget.controller;
+    final actual = handle == LoopHandle.a ? c.loopAms : c.loopBms;
+    final target = _pendingPreviewSeekMs ?? actual;
+    _pendingPreviewSeekMs = null;
+    if (target != null) {
+      unawaited(c.seekTo(Duration(milliseconds: target)));
+    }
+    if (mounted) _clearPreview();
   }
 
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
     final total = c.duration.inMilliseconds;
+    final editing = c.loopEditing;
+    final height = editing ? 64.0 : 22.0;
+    final trackTop = editing ? 44.0 : 9.0;
+    final trackHeight = editing ? 5.0 : 4.0;
     final ratio = (widget.dragValue ?? (total > 0 ? c.progress : 0.0)).clamp(
       0.0,
       1.0,
@@ -2580,21 +2855,28 @@ class _TimelineScrubberState extends State<_TimelineScrubber> {
         final previewLeft = (((_hoverRatio ?? 0.0) * width) - 88)
             .clamp(0.0, math.max(0.0, width - 176))
             .toDouble();
+        final previewLabel = _previewHandle != null && _hoverMs != null
+            ? '${_previewHandle == LoopHandle.a ? 'A' : 'B'} · ${formatClockTenths(_hoverMs!)}'
+            : null;
         return MouseRegion(
           cursor: total > 0
               ? SystemMouseCursors.click
               : SystemMouseCursors.basic,
           onHover: (event) => _onHover(event.localPosition.dx, width),
-          onExit: (_) => _clearHover(),
+          onExit: (_) => _onTimelineExit(),
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTapUp: total > 0
-                ? (details) => widget.onChangeEnd(
-                    (details.localPosition.dx / width).clamp(0.0, 1.0),
-                  )
+                ? (details) {
+                    if (_draggingHandle != null) return;
+                    widget.onChangeEnd(
+                      (details.localPosition.dx / width).clamp(0.0, 1.0),
+                    );
+                  }
                 : null,
             onHorizontalDragStart: total > 0
                 ? (details) {
+                    if (_draggingHandle != null) return;
                     final r = (details.localPosition.dx / width).clamp(
                       0.0,
                       1.0,
@@ -2605,6 +2887,8 @@ class _TimelineScrubberState extends State<_TimelineScrubber> {
                       _dragRatio = r;
                       _hoverRatio = null;
                       _hoverSeconds = null;
+                      _hoverMs = null;
+                      _previewHandle = null;
                       _previewPath = null;
                       _loading = false;
                     });
@@ -2613,6 +2897,7 @@ class _TimelineScrubberState extends State<_TimelineScrubber> {
                 : null,
             onHorizontalDragUpdate: total > 0
                 ? (details) {
+                    if (_draggingHandle != null) return;
                     final r = (details.localPosition.dx / width).clamp(
                       0.0,
                       1.0,
@@ -2623,6 +2908,7 @@ class _TimelineScrubberState extends State<_TimelineScrubber> {
                 : null,
             onHorizontalDragEnd: total > 0
                 ? (_) {
+                    if (_draggingHandle != null) return;
                     final r = _dragRatio ?? ratio;
                     _dragRatio = null;
                     widget.onChangeEnd(r);
@@ -2630,24 +2916,27 @@ class _TimelineScrubberState extends State<_TimelineScrubber> {
                 : null,
             onHorizontalDragCancel: total > 0
                 ? () {
+                    if (_draggingHandle != null) return;
                     final r = _dragRatio;
                     _dragRatio = null;
                     if (r != null) widget.onChangeEnd(r);
                   }
                 : null,
             child: SizedBox(
-              height: 22,
+              height: height,
               child: Stack(
                 clipBehavior: Clip.none,
                 children: [
                   Positioned(
                     left: 0,
                     right: 0,
-                    top: 9,
-                    height: 4,
+                    top: trackTop,
+                    height: trackHeight,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: const Color(0x3DFFFFFF),
+                        color: editing
+                            ? const Color(0x4DFFFFFF)
+                            : const Color(0x3DFFFFFF),
                         borderRadius: BorderRadius.circular(99),
                       ),
                     ),
@@ -2655,8 +2944,8 @@ class _TimelineScrubberState extends State<_TimelineScrubber> {
                   Positioned(
                     left: 0,
                     width: x,
-                    top: 9,
-                    height: 4,
+                    top: trackTop,
+                    height: trackHeight,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         color: LColors.accent,
@@ -2675,38 +2964,40 @@ class _TimelineScrubberState extends State<_TimelineScrubber> {
                           (((c.loopBms! - c.loopAms!) / total).clamp(0.0, 1.0) *
                                   width)
                               .toDouble(),
-                      top: 8,
-                      height: 6,
+                      top: trackTop - 2,
+                      height: editing ? 9 : 6,
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          color: const Color(0x406FBAFF),
+                          color: LColors.accent.withValues(
+                            alpha: editing ? 0.32 : 0.25,
+                          ),
                           borderRadius: BorderRadius.circular(2),
                         ),
                       ),
                     ),
-                  if (total > 0 && c.loopAms != null)
+                  if (!editing && total > 0 && c.loopAms != null)
                     Positioned(
                       left: ((c.loopAms! / total).clamp(0.0, 1.0) * width - 1.5)
                           .clamp(0.0, math.max(0.0, width - 3))
                           .toDouble(),
-                      top: 2,
+                      top: trackTop - 7,
                       width: 3,
                       height: 18,
                       child: const ColoredBox(color: LColors.accent),
                     ),
-                  if (total > 0 && c.loopBms != null)
+                  if (!editing && total > 0 && c.loopBms != null)
                     Positioned(
                       left: ((c.loopBms! / total).clamp(0.0, 1.0) * width - 1.5)
                           .clamp(0.0, math.max(0.0, width - 3))
                           .toDouble(),
-                      top: 2,
+                      top: trackTop - 7,
                       width: 3,
                       height: 18,
                       child: const ColoredBox(color: LColors.mint),
                     ),
                   Positioned(
                     left: (x - 6).clamp(0.0, math.max(0.0, width - 12)),
-                    top: 5,
+                    top: trackTop - 4,
                     width: 12,
                     height: 12,
                     child: DecoratedBox(
@@ -2728,7 +3019,7 @@ class _TimelineScrubberState extends State<_TimelineScrubber> {
                                     1.5)
                                 .clamp(0.0, math.max(0.0, width - 3))
                                 .toDouble(),
-                        top: 4,
+                        top: trackTop - 5,
                         width: 3,
                         height: 14,
                         child: DecoratedBox(
@@ -2744,14 +3035,32 @@ class _TimelineScrubberState extends State<_TimelineScrubber> {
                           ),
                         ),
                       ),
+                  if (editing)
+                    Positioned.fill(
+                      child: LoopTimelineHandles(
+                        width: width,
+                        height: height,
+                        trackTop: trackTop,
+                        totalMs: total,
+                        aMs: c.loopAms,
+                        bMs: c.loopBms,
+                        onHandleTap: _onHandleTap,
+                        onHandleDragStart: _onHandleDragStart,
+                        onHandleDragUpdate: _onHandleDragUpdate,
+                        onHandleDragEnd: _onHandleDragEnd,
+                        onHandleHoverStart: _onHandleHoverStart,
+                        onHandleHoverEnd: _onHandleHoverEnd,
+                      ),
+                    ),
                   if (_hoverRatio != null && _hoverSeconds != null)
                     Positioned(
                       left: previewLeft,
-                      bottom: 28,
+                      bottom: height + 6,
                       child: _HoverFramePreview(
                         time: _hoverSeconds!,
                         path: _previewPath,
                         loading: _loading,
+                        label: previewLabel,
                       ),
                     ),
                 ],
@@ -2769,11 +3078,13 @@ class _HoverFramePreview extends StatelessWidget {
     required this.time,
     required this.path,
     required this.loading,
+    this.label,
   });
 
   final int time;
   final String? path;
   final bool loading;
+  final String? label;
 
   @override
   Widget build(BuildContext context) {
@@ -2845,7 +3156,7 @@ class _HoverFramePreview extends StatelessWidget {
             child: Row(
               children: [
                 Text(
-                  '$m:$s',
+                  label ?? '$m:$s',
                   style: const TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,

@@ -1,5 +1,7 @@
 // ignore_for_file: deprecated_member_use
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../app_controller.dart';
@@ -9,7 +11,6 @@ import '../services/sleep_timer.dart';
 import '../services/subtitle_timing.dart';
 import '../theme.dart';
 import 'bookmarks_dialog.dart';
-import 'loop_range_dialog.dart';
 import 'widgets.dart';
 
 String _fmtMs(int ms) {
@@ -928,12 +929,13 @@ Future<void> showPlayerToolsDialog(
                           ),
                           const Spacer(),
                           LButton(
-                            label: '拖动设置',
+                            label: '时间轴调整',
                             icon: Icons.tune_rounded,
                             height: 30,
-                            onTap: () async {
-                              await showLoopRangeDialog(context, controller);
-                              if (context.mounted) setState(() {});
+                            tooltip: '关闭面板后在播放页时间轴上拖动 A / B 点',
+                            onTap: () {
+                              Navigator.of(context).pop();
+                              unawaited(controller.beginLoopEditing());
                             },
                           ),
                           const SizedBox(width: 5),
@@ -970,7 +972,7 @@ Future<void> showPlayerToolsDialog(
                       ),
                       const SizedBox(height: 5),
                       const Text(
-                        'A-B 循环优先于片头片尾自动跳过：播放到 B 点会回到 A 点，直到你点「清除」。',
+                        '「时间轴调整」会在播放页底部时间轴显示 A / B 两个可拖动标记，拖动时画面和帧预览实时跟随。A-B 循环优先于片头片尾自动跳过：播放到 B 点会回到 A 点，直到你点「清除」。',
                         style: TextStyle(
                           fontSize: 11,
                           color: LColors.muted2,

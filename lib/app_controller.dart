@@ -27,6 +27,7 @@ import 'models/subtitle_cue.dart';
 import 'models/subtitle_task.dart';
 import 'services/lumareel_database.dart';
 import 'services/library_filter.dart';
+import 'services/loop_range.dart';
 import 'services/providers.dart';
 import 'services/recording.dart';
 import 'services/player_gestures.dart';
@@ -117,6 +118,11 @@ class LumareelController extends ChangeNotifier with TrayListener {
   PlaybackSegments segments = PlaybackSegments();
   int? loopAms;
   int? loopBms;
+  /// True while the A/B points are being dragged inline on the player
+  /// timeline; the range is live but can still be cancelled.
+  bool loopEditing = false;
+  int? _loopABeforeEdit;
+  int? _loopBBeforeEdit;
   /// Original webpage URL for the current transient online playback, used by
   /// the player's "download current video" action.
   String? currentRemoteSourceUrl;
@@ -798,6 +804,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     segments = item.isRemote ? PlaybackSegments() : _db.loadSegments(item.path);
     loopAms = null;
     loopBms = null;
+    _leaveLoopEditingState();
     position = Duration.zero;
     duration = Duration(milliseconds: item.durationMs);
     playing = false;
@@ -1207,6 +1214,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
   }
 
   void setLoopPointA() {
+    _leaveLoopEditingState();
     loopAms = position.inMilliseconds;
     if (loopBms != null && loopBms! <= loopAms!) loopBms = null;
     _notify();
@@ -1214,6 +1222,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
   }
 
   void setLoopPointB() {
+    _leaveLoopEditingState();
     if (loopAms == null) {
       setLoopPointA();
       return;
@@ -1228,28 +1237,88 @@ class LumareelController extends ChangeNotifier with TrayListener {
   }
 
   void clearLoop() {
+    _leaveLoopEditingState();
     loopAms = null;
     loopBms = null;
     _notify();
     _setNotice('已清除 A-B 循环');
   }
 
-  /// Applies an A-B range chosen with the dual-thumb range dialog.
-  Future<void> setLoopRange(int aMs, int bMs) async {
+  void _leaveLoopEditingState() {
+    loopEditing = false;
+    _loopABeforeEdit = null;
+    _loopBBeforeEdit = null;
+  }
+
+  /// Enters the inline A-B editor: the player timeline shows draggable A and B
+  /// handles, pauses playback, and previews the frame under each handle.
+  Future<void> beginLoopEditing() async {
+    if (current == null) {
+      _setNotice('请先打开一个视频');
+      return;
+    }
     final total = duration.inMilliseconds;
-    if (total <= 600) {
+    if (total <= kMinLoopGapMs * 2) {
       _setNotice('当前视频时长不足，无法设置 A-B 点');
       return;
     }
-    final a = aMs.clamp(0, total - 300).toInt();
-    final b = bMs.clamp(a + 300, total).toInt();
+    if (loopEditing) {
+      _notify();
+      return;
+    }
+    final draft = initialLoopDraft(
+      totalMs: total,
+      positionMs: position.inMilliseconds,
+      aMs: loopAms,
+      bMs: loopBms,
+    );
+    _loopABeforeEdit = loopAms;
+    _loopBBeforeEdit = loopBms;
+    loopAms = draft.aMs;
+    loopBms = draft.bMs;
+    loopEditing = true;
+    if (playing) await pause();
+    _notify();
+  }
+
+  /// Updates the live A/B draft while a handle is dragged on the timeline.
+  void updateLoopDraft({int? aMs, int? bMs}) {
+    if (!loopEditing) return;
+    final total = duration.inMilliseconds;
+    if (total <= kMinLoopGapMs * 2) return;
+    var a = loopAms ?? 0;
+    var b = loopBms ?? total;
+    if (aMs != null) a = clampLoopA(aMs, b, total);
+    if (bMs != null) b = clampLoopB(bMs, a, total);
+    if (a == loopAms && b == loopBms) return;
     loopAms = a;
     loopBms = b;
     _notify();
-    _setNotice('A-B 循环已开启：${_clockMs(a)} → ${_clockMs(b)}');
+  }
+
+  /// Confirms the inline A-B draft and enables looping.
+  Future<void> commitLoopEditing() async {
+    if (!loopEditing) return;
+    final a = loopAms;
+    final b = loopBms;
+    _leaveLoopEditingState();
+    _notify();
+    if (a == null || b == null) return;
     if (position.inMilliseconds < a || position.inMilliseconds > b) {
       await seekTo(Duration(milliseconds: a));
     }
+    final seconds = ((b - a) / 1000).toStringAsFixed(1);
+    _setNotice('A-B 循环已开启：${_clockMs(a)} → ${_clockMs(b)} · $seconds 秒');
+  }
+
+  /// Cancels inline editing and restores the previous A/B points.
+  void cancelLoopEditing() {
+    if (!loopEditing) return;
+    loopAms = _loopABeforeEdit;
+    loopBms = _loopBBeforeEdit;
+    _leaveLoopEditingState();
+    _notify();
+    _setNotice('已取消 A-B 点调整');
   }
 
   // ---------------------------------------------------------------------------
@@ -1760,6 +1829,9 @@ class LumareelController extends ChangeNotifier with TrayListener {
     if (current?.path == item.path) {
       await player.stop();
       current = null;
+      _leaveLoopEditingState();
+      loopAms = null;
+      loopBms = null;
       _cues.clear();
       subtitleName = null;
       subtitlePath = null;

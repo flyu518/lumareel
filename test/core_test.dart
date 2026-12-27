@@ -13,6 +13,7 @@ import 'package:lumareel/models/playback_segments.dart';
 import 'package:lumareel/models/subtitle_task.dart';
 import 'package:lumareel/services/lumareel_database.dart';
 import 'package:lumareel/services/library_filter.dart';
+import 'package:lumareel/services/loop_range.dart';
 import 'package:lumareel/services/providers.dart';
 import 'package:lumareel/services/player_gestures.dart';
 import 'package:lumareel/services/recording.dart';
@@ -25,6 +26,8 @@ import 'package:lumareel/services/subtitle_timing.dart';
 import 'package:lumareel/services/tool_manager.dart';
 import 'package:lumareel/services/ytdlp_service.dart';
 import 'package:path/path.dart' as p;
+import 'package:lumareel/theme.dart';
+import 'package:lumareel/ui/loop_timeline.dart';
 import 'package:lumareel/ui/widgets.dart';
 
 void main() {
@@ -1031,6 +1034,132 @@ void main() {
     );
     expect(find.byType(LumareelPoster), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  group('A-B loop range inline editor', () {
+    test('creates a five second range starting at the current position', () {
+      final draft = initialLoopDraft(totalMs: 60000, positionMs: 12000);
+      expect(draft, const LoopDraft(aMs: 12000, bMs: 17000));
+      expect(draft.lengthMs, 5000);
+    });
+
+    test('shifts default range backwards near the end of the video', () {
+      final draft = initialLoopDraft(totalMs: 15000, positionMs: 15000);
+      expect(draft, const LoopDraft(aMs: 10000, bMs: 15000));
+    });
+
+    test('keeps existing points and fills or repairs missing points', () {
+      expect(
+        initialLoopDraft(
+          totalMs: 60000,
+          positionMs: 1000,
+          aMs: 4000,
+          bMs: 9000,
+        ),
+        const LoopDraft(aMs: 4000, bMs: 9000),
+      );
+      expect(
+        initialLoopDraft(totalMs: 60000, positionMs: 1000, aMs: 4000),
+        const LoopDraft(aMs: 4000, bMs: 9000),
+      );
+      final repaired = initialLoopDraft(
+        totalMs: 60000,
+        positionMs: 1000,
+        aMs: 9000,
+        bMs: 9100,
+      );
+      expect(repaired.aMs, 9000);
+      expect(repaired.bMs, 9300);
+    });
+
+    test('clamps each dragged handle without crossing the other', () {
+      expect(clampLoopA(-100, 5000, 60000), 0);
+      expect(clampLoopA(9000, 5000, 60000), 4700);
+      expect(clampLoopB(100, 5000, 60000), 5300);
+      expect(clampLoopB(99999, 5000, 60000), 60000);
+      expect(clampLoopA(99999, 60000, 60000), 59700);
+    });
+
+    test('formats loop timestamps with tenths', () {
+      expect(formatClockTenths(0), '00:00.0');
+      expect(formatClockTenths(8320), '00:08.3');
+      expect(formatClockTenths(3725800), '1:02:05.8');
+      expect(formatClockTenths(-50), '00:00.0');
+    });
+
+    testWidgets('timeline handles report drags and keep A before B', (
+      tester,
+    ) async {
+      var aMs = 5000;
+      var bMs = 30000;
+      LoopHandle? started;
+      LoopHandle? ended;
+      final updates = <(LoopHandle, int)>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 500,
+                height: 64,
+                child: StatefulBuilder(
+                  builder: (context, setState) {
+                    return LoopTimelineHandles(
+                      width: 500,
+                      height: 64,
+                      trackTop: 44,
+                      totalMs: 60000,
+                      aMs: aMs,
+                      bMs: bMs,
+                      onHandleDragStart: (handle) => started = handle,
+                      onHandleDragUpdate: (handle, ms) {
+                        updates.add((handle, ms));
+                        setState(() {
+                          if (handle == LoopHandle.a) {
+                            aMs = clampLoopA(ms, bMs, 60000);
+                          } else {
+                            bMs = clampLoopB(ms, aMs, 60000);
+                          }
+                        });
+                      },
+                      onHandleDragEnd: (handle) => ended = handle,
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final aHandle = find.byKey(const ValueKey('loop-handle-a'));
+      expect(aHandle, findsOneWidget);
+      // Dragging A far right must stop 300 ms before B.
+      await tester.drag(aHandle, const Offset(700, 0));
+      await tester.pumpAndSettle();
+      expect(started, LoopHandle.a);
+      expect(ended, LoopHandle.a);
+      expect(updates, isNotEmpty);
+      expect(updates.last.$1, LoopHandle.a);
+      expect(updates.last.$2, greaterThan(30000));
+      expect(aMs, 29700);
+      expect(bMs, 30000);
+
+      updates.clear();
+      started = null;
+      ended = null;
+      final bHandle = find.byKey(const ValueKey('loop-handle-b'));
+      expect(bHandle, findsOneWidget);
+      // Dragging B left reports raw milliseconds, which the harness clamps.
+      await tester.drag(bHandle, const Offset(-100, 0));
+      await tester.pumpAndSettle();
+      expect(started, LoopHandle.b);
+      expect(ended, LoopHandle.b);
+      expect(updates.last.$1, LoopHandle.b);
+      expect(updates.last.$2, lessThan(30000));
+      expect(bMs, clampLoopB(updates.last.$2, aMs, 60000));
+      expect(aMs, 29700);
+    });
   });
 }
 

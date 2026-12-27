@@ -137,3 +137,17 @@ String formatClock(Duration duration, {bool alwaysHours = false}) {
   if (alwaysHours || h > 0) return '${two(h)}:${two(m)}:${two(s)}';
   return '${two(m)}:${two(s)}';
 }
+
+/// Formats a millisecond timestamp with tenths, e.g. `01:02.3`. Used while
+/// dragging A/B loop points so small adjustments are visible.
+String formatClockTenths(int milliseconds) {
+  final total = milliseconds < 0 ? 0 : milliseconds;
+  final seconds = total ~/ 1000;
+  final tenths = (total ~/ 100) % 10;
+  final h = seconds ~/ 3600;
+  final m = (seconds % 3600) ~/ 60;
+  final s = seconds % 60;
+  String two(int n) => n.toString().padLeft(2, '0');
+  final base = h > 0 ? '$h:${two(m)}:${two(s)}' : '${two(m)}:${two(s)}';
+  return '$base.$tenths';
+}

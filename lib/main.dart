@@ -6,8 +6,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:path/path.dart' as p;
@@ -19,6 +21,10 @@ import 'services/secret_store.dart';
 import 'services/tool_manager.dart';
 import 'theme.dart';
 import 'ui/app_shell.dart';
+
+/// Root capture boundary used by `--loop-edit-shot` to verify the inline A-B
+/// editor without touching the user's mouse or foreground window.
+final GlobalKey _appScreenshotKey = GlobalKey();
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -173,6 +179,12 @@ Future<void> main(List<String> args) async {
   if (args.contains('--volume-smoke')) {
     unawaited(_runVolumeSmoke(controller));
   }
+  if (args.contains('--loop-smoke')) {
+    unawaited(_runLoopSmoke(controller));
+  }
+  if (args.contains('--loop-edit-shot')) {
+    unawaited(_runLoopEditShot(controller));
+  }
 
   // macOS Finder / `open -a Lumareel <file>` integration. The native
   // AppDelegate queues files until Dart asks for them, then forwards later
@@ -227,7 +239,12 @@ Future<void> main(List<String> args) async {
     }),
   );
 
-  runApp(LumareelApp(controller: controller));
+  final app = LumareelApp(controller: controller);
+  runApp(
+    args.contains('--loop-edit-shot')
+        ? RepaintBoundary(key: _appScreenshotKey, child: app)
+        : app,
+  );
 }
 
 Future<void> _runTraySmoke(LumareelController controller) async {
@@ -508,6 +525,141 @@ Future<void> _runVolumeSmoke(LumareelController controller) async {
     await File('${Directory.systemTemp.path}/lumareel_volume_smoke.txt')
         .writeAsString('$lines\n');
   } catch (_) {}
+  await controller.quitFromTray();
+}
+
+Future<void> _runLoopSmoke(LumareelController controller) async {
+  await Future<void>.delayed(const Duration(seconds: 3));
+  final result = <String, Object?>{};
+  try {
+    for (var i = 0; i < 20; i++) {
+      if (!controller.loading && controller.duration.inMilliseconds > 0) break;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
+    if (controller.current == null) {
+      result['error'] = 'no media opened; pass a video path';
+    } else {
+      result['durationMs'] = controller.duration.inMilliseconds;
+      await controller.pause();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      await controller.seekTo(const Duration(milliseconds: 3000));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      await controller.beginLoopEditing();
+      result['editingAfterBegin'] = controller.loopEditing;
+      result['defaultA'] = controller.loopAms;
+      result['defaultB'] = controller.loopBms;
+
+      controller.updateLoopDraft(bMs: 10000);
+      controller.updateLoopDraft(aMs: 9900);
+      result['aClampedBeforeB'] = controller.loopAms;
+      controller.updateLoopDraft(aMs: 2000);
+      result['aAfterDrag'] = controller.loopAms;
+      result['bAfterDrag'] = controller.loopBms;
+
+      await controller.seekTo(const Duration(milliseconds: 7000));
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      result['positionBeforeCommitInside'] =
+          controller.position.inMilliseconds;
+      await controller.commitLoopEditing();
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      result['editingAfterCommit'] = controller.loopEditing;
+      result['committedA'] = controller.loopAms;
+      result['committedB'] = controller.loopBms;
+      result['positionInsideRange'] = controller.position.inMilliseconds;
+
+      await controller.beginLoopEditing();
+      controller.updateLoopDraft(aMs: 1000);
+      controller.cancelLoopEditing();
+      result['editingAfterCancel'] = controller.loopEditing;
+      result['restoredA'] = controller.loopAms;
+      result['restoredB'] = controller.loopBms;
+
+      controller.clearLoop();
+      await controller.beginLoopEditing();
+      result['freshA'] = controller.loopAms;
+      result['freshB'] = controller.loopBms;
+      controller.cancelLoopEditing();
+      result['cancelledToEmpty'] =
+          controller.loopAms == null && controller.loopBms == null;
+
+      await controller.seekTo(const Duration(milliseconds: 1000));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      await controller.beginLoopEditing();
+      result['outsideDraftA'] = controller.loopAms;
+      controller.updateLoopDraft(bMs: 5000);
+      await controller.seekTo(const Duration(milliseconds: 8000));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      result['positionBeforeCommitOutside'] =
+          controller.position.inMilliseconds;
+      await controller.commitLoopEditing();
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      result['loopAWhileTesting'] = controller.loopAms;
+      result['loopBWhileTesting'] = controller.loopBms;
+      result['positionAfterCommitOutside'] =
+          controller.position.inMilliseconds;
+
+      await controller.seekTo(const Duration(milliseconds: 4700));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      result['positionBeforeLoopPlay'] = controller.position.inMilliseconds;
+      await controller.togglePlay();
+      await Future<void>.delayed(const Duration(milliseconds: 1600));
+      result['playingDuringLoop'] = controller.playing;
+      result['loopAWhilePlaying'] = controller.loopAms;
+      result['loopBWhilePlaying'] = controller.loopBms;
+      await controller.pause();
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      result['positionAfterLoopBack'] = controller.position.inMilliseconds;
+      result['loopBackObserved'] = controller.position.inMilliseconds < 4500;
+    }
+  } catch (exception) {
+    result['error'] = exception.toString();
+  } finally {
+    controller.clearLoop();
+    await controller.pause();
+  }
+  final lines = result.entries
+      .map((entry) => '${entry.key}=${entry.value}')
+      .join('\n');
+  try {
+    await File('${Directory.systemTemp.path}/lumareel_loop_smoke.txt')
+        .writeAsString('$lines\n');
+  } catch (_) {}
+  await controller.quitFromTray();
+}
+
+Future<void> _runLoopEditShot(LumareelController controller) async {
+  await Future<void>.delayed(const Duration(seconds: 3));
+  final output = Platform.environment['LUMAREEL_SHOT_PATH'] ??
+      p.join(Directory.systemTemp.path, 'lumareel_loop_editor.png');
+  try {
+    for (var i = 0; i < 20; i++) {
+      if (!controller.loading && controller.duration.inMilliseconds > 0) break;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
+    await controller.pause();
+    await controller.seekTo(const Duration(milliseconds: 3000));
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    await controller.beginLoopEditing();
+    controller.updateLoopDraft(bMs: 9000);
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    final boundary = _appScreenshotKey.currentContext?.findRenderObject();
+    if (boundary is RenderRepaintBoundary) {
+      final image = await boundary.toImage(pixelRatio: 1.0);
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (data != null) {
+        await File(output).parent.create(recursive: true);
+        await File(output).writeAsBytes(data.buffer.asUint8List());
+      }
+    } else {
+      await File('${Directory.systemTemp.path}/lumareel_loop_edit_shot_error.txt')
+          .writeAsString('boundary=${boundary.runtimeType}\n');
+    }
+  } catch (exception) {
+    try {
+      await File('${Directory.systemTemp.path}/lumareel_loop_edit_shot_error.txt')
+          .writeAsString('$exception\n');
+    } catch (_) {}
+  }
   await controller.quitFromTray();
 }
 

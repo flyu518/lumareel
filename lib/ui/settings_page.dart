@@ -682,7 +682,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const SizedBox(height: 10),
                           const _InfoLine(
                             label: '版本',
-                            value: '0.26.0 · 小窗与选集/AB 体验优化',
+                            value: '0.27.0 · 时间轴内联 A-B 调整',
                           ),
                           const _InfoLine(
                             label: 'Flutter',
