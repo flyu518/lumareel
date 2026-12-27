@@ -54,13 +54,24 @@ VersionInfoDescription=Lumareel desktop video player Setup
 VersionInfoProductName=Lumareel
 DisableReadyMemo=no
 ShowLanguageDialog=no
+MissingMessagesWarning=yes
+NotRecognizedMessagesWarning=yes
 
 [Languages]
+; Chinese is listed first so it is the fallback default; Inno Setup auto-detects
+; the Windows UI language and uses English on non-Chinese systems.
+Name: "chinese"; MessagesFile: "{#SourcePath}\..\packaging\ChineseSimplified.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[CustomMessages]
+english.AdditionalTasks=Additional tasks:
+english.FileAssocTask=Add Lumareel to the "Open with" menu for common video files (.mp4, .mkv, .webm, .mov, .m4v, .avi, .ts, .flv, .wmv)
+chinese.AdditionalTasks=附加任务：
+chinese.FileAssocTask=将 Lumareel 加入常见视频文件（.mp4、.mkv、.webm、.mov、.m4v、.avi、.ts、.flv、.wmv）的“打开方式”菜单
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
-Name: "fileassoc"; Description: "Add Lumareel to the ""Open with"" menu for common video files (.mp4, .mkv, .webm, .mov, .m4v, .avi, .ts, .flv, .wmv)"; GroupDescription: "Additional tasks:"
+Name: "fileassoc"; Description: "{cm:FileAssocTask}"; GroupDescription: "{cm:AdditionalTasks}"
 
 [Files]
 Source: "{#StageDir}\*"; DestDir: "{app}"; Excludes: "Install-Lumareel.ps1"; Flags: ignoreversion recursesubdirs createallsubdirs

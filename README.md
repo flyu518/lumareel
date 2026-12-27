@@ -30,6 +30,10 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
 
 ![长按画面 2.0× 快进](docs/screenshots/long_press_speed.png)
 
+![时间轴悬停帧预览](docs/screenshots/hover_preview.png)
+
+![简体中文安装向导：附加任务页](docs/screenshots/installer_tasks.png)
+
 ## 当前进度
 
 - [x] 完整功能方案与自查清单 — [docs/PRODUCT_PLAN.md](docs/PRODUCT_PLAN.md)
@@ -170,7 +174,13 @@ Lumareel 是一个基于 Flutter 的桌面视频播放器：媒体、进度与�
   - 时间轴显示 A 点（青柠）与 B 点（鼠尾草）竖线，以及 A-B 区间高亮底色；字幕位置在步骤条出现时自动上移避让
   - 长按播放画面 2.0× 快进，松开或取消手势自动恢复原速度（不写入设置）；画面顶部显示「2.0× 快进中」；迷你小窗同样支持
   - 设置页鼠标提示与 Windows 说明同步更新
-- [ ] 能力提供方 / 可选组件包、云端 ASR 与模型管理器
+- [x] **第二十五阶段（简体中文安装向导与发布收尾）**
+  - 安装向导接入 Inno Setup 官方简体中文语言文件 `packaging/ChineseSimplified.isl`，保留英文作为后备；按 Windows 显示语言自动选择，也可用 `/LANG=chinese` / `/LANG=english` 覆盖
+  - 任务页说明、文件关联任务与“附加任务”分组本地化；中文安装模式选择、欢迎页、目标位置、附加任务页与退出确认均已实机截图验证；以 `/LANG=english` 验证了英文模式选择、欢迎页与附加任务页
+  - A-B 循环补齐真实鼠标验收：A=00:05 / B=00:09 时位置在区间内回跳（07→05→08），点击步骤条「清除」后步骤条消失并继续播放到 00:12 / 00:14
+  - 补充真实鼠标验收：滚轮音量、单击暂停/恢复、双击极简全屏 + Esc 恢复、时间轴悬停帧预览
+  - 更新验证记录与限制说明，版本 0.22.0+22，重新构建安装程序、便携 ZIP 与演示媒体包
+- [ ] 能力提供方 / 可选组件包与云端 ASR
 - [ ] 代码签名、最终许可证确认与 macOS 实机验证/打包
 
 ## 快速开始
@@ -209,11 +219,12 @@ pwsh -File tool\package_windows.ps1 -SkipBuild -NoInstaller
 
 输出：
 
-- 暂存目录：`build\package\Lumareel-0.21.0-windows-x64\`
-- 安装程序：`dist\Lumareel-0.21.0-windows-x64-setup.exe`
-- 便携压缩包：`dist\Lumareel-0.21.0-windows-x64-portable.zip`
+- 暂存目录：`build\package\Lumareel-0.22.0-windows-x64\`
+- 安装程序：`dist\Lumareel-0.22.0-windows-x64-setup.exe`
+- 便携压缩包：`dist\Lumareel-0.22.0-windows-x64-portable.zip`
+- 演示媒体（随发布另附的测试样片）：`dist\Lumareel-demo-media.zip`（15 秒彩条测试片段 + 字幕 + 双音轨样片）
 
-生成安装程序需要本机有 Inno Setup 6（`ISCC.exe` 在 PATH 中，或默认位于 `%LOCALAPPDATA%\Programs\Inno Setup 6` / `Program Files (x86)\Inno Setup 6`）；找不到时只跳过安装程序并给出警告，仍会生成便携 ZIP。安装程序默认按当前用户安装、卸载保留用户数据；安装向导目前为英文界面。便携包默认不包含 ffmpeg / yt-dlp / whisper.cpp / 模型（见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）；压缩包内提供 `tool\fetch_tools.ps1` 与 `Install-Lumareel.ps1`。个人便携备份可用 `-IncludeTools` 把本机 `tools\` 一起打进包。
+生成安装程序需要本机有 Inno Setup 6（`ISCC.exe` 在 PATH 中，或默认位于 `%LOCALAPPDATA%\Programs\Inno Setup 6` / `Program Files (x86)\Inno Setup 6`）；找不到时只跳过安装程序并给出警告，仍会生成便携 ZIP。安装程序默认按当前用户安装、卸载保留用户数据；安装向导提供简体中文与英文界面，按 Windows 显示语言自动选择（中文系统默认中文，其他系统回退英文，也可用 `/LANG=english` / `/LANG=chinese` 指定）。便携包默认不包含 ffmpeg / yt-dlp / whisper.cpp / 模型（见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）；压缩包内提供 `tool\fetch_tools.ps1` 与 `Install-Lumareel.ps1`。个人便携备份可用 `-IncludeTools` 把本机 `tools\` 一起打进包。
 
 ### 当前本机数据位置
 
@@ -237,27 +248,24 @@ flutter test
 
 当前 40 项测试覆盖 SRT 解析、剧集文件名识别、SQLite 媒体/剧集/多列表/下载任务/字幕任务/片头片尾/书签、数据库重开、yt-dlp 格式/进度解析、剪贴板 URL 提取、字幕格式化、字幕延迟计算与格式化、睡眠定时剩余时间格式化、音轨显示名格式化、云端 Base URL/模型归一化与 Provider 就绪检查、媒体库多关键词搜索/状态筛选/时长筛选/5 种排序、滚轮音量换算、工具校验文件解析/SHA-256/大小格式化、真实 ffmpeg 字幕流水线，以及录制参数构建与真实 MP4 / GIF / 字幕烧录导出。
 
-## 当前限制
+Windows 实机已验证：`--tray-smoke`、`--mini-smoke`、`--sleep-smoke`、`--audio-smoke`、`--frame-smoke`、`--cloud-smoke`、`--tools-smoke`、`--record-clip` 与真实本地 Whisper 识别；真实鼠标/键盘事件覆盖右键菜单、A-B 循环（含回跳与清除）、长按 2×、滚轮音量、单击暂停/恢复、双击极简全屏、悬停帧预览；安装程序完成静默安装/卸载与中文向导截图检查。构建版本 0.22.0+22。
 
-- URL 视频列表目前是「勾选后加入下载队列」，自动创建剧集 / 视频列表将在后续阶段接入；能力提供方组件包仍是后续阶段。
-- 解析/下载需要本机 `yt-dlp.exe`；高画质自动合并需要 `ffmpeg.exe`。可通过 `tool\fetch_tools.ps1` 安装到应用数据目录的 `tools\`，或加入 PATH。
-- 本地识别需要把 `whisper-cli.exe`（whisper.cpp，连同 whisper.dll / ggml*.dll）与 `ggml-*.bin` 放到 `%APPDATA%\com.lumareel\lumareel\tools\`；`tool\fetch_tools.ps1` 会自动下载模型，whisper-cli.exe 需从源码构建或手动放置。云端翻译需设置 `LUMAREEL_OPENAI_API_KEY` / `LUMAREEL_OPENAI_BASE_URL` / `LUMAREEL_OPENAI_MODEL`；云端 ASR 与模型包管理器尚未接入。
-- 播放工具（截图/片头片尾/A-B）、悬停帧预览与录制片段的代码均已接入；录制是「当前视频流片段」而非桌面录屏，CUA 授权未通过，尚未做界面点击级验收。已用真实 `--record-clip` 导出验证 3 秒 H.264/AAC + 烧录字幕的 MP4；设置页、字幕工坊、播放页已用系统截屏做实际视觉检查。
-- 剪贴板监听与快速打开已接入应用内；目前是应用运行时轮询（非独立系统弹窗）、快捷键为应用内 `Ctrl+Shift+Space`，尚未接系统级全局热键；极简模式尚未做 CUA 点击验收（窗口全屏 + 纯播放页布局已接）。
-- 书签仅对本地媒体持久化，在线播放暂不支持保存；书签面板/工具面板本轮只做了编译、数据库与逻辑测试，尚未做 CUA 点击验收。
-- 字幕延迟/字号/位置/描边只作用于 Flutter 字幕叠加层；截图与录制的字幕烧录仍按原始 SRT 时间与默认样式，不包含延迟和字号设置。
-- 系统托盘在 Windows 上已用 `--tray-smoke` 自动化验证隐藏/恢复/关闭到托盘流程，并通过 UI Automation 确认 Lumareel 托盘图标出现在隐藏图标面板中；托盘右键菜单的点击尚未做人工/ CUA 验收。Windows 11 默认会把新托盘图标收进隐藏图标面板，可在任务栏设置里设为常显；macOS 托盘行为尚未实机验证。
-- 睡眠定时与迷你小窗已在 Windows 上通过 `--sleep-smoke` / `--mini-smoke` 自动化验证真实暂停与窗口尺寸/置顶恢复，迷你界面已用实际窗口截图检查；两者尚未做人工点击级验收，macOS 上尚未验证。“播完暂停”分支未单独自动化测试，但逻辑位于 `_handleCompleted` 自动连播之前。
-- 音轨切换与逐帧步进已在 Windows 上通过 `--audio-smoke` / `--frame-smoke` 自动化验证，工具面板界面也已截图检查；尚未做人工点击级验收，macOS 上尚未验证。音轨选择不跨重启保存；“精确跳转”提供 ±0.1 秒微调而非任意毫秒输入。
-- 云端翻译配置已通过 `--cloud-smoke` 验证 DPAPI 加密写入/读取/清除、密钥不落 SQLite 及测试连接失败路径；没有真实 API Key，因此未验证真实云端翻译成功响应（仅验证了无 Key 与连接失败的报错路径）。macOS Keychain 后备路径与设置页云端表单尚未人工点击验收。
-- Windows 安装程序已真实完成静默安装 → 启动冒烟 → 静默卸载验证，并验证了 9 种视频格式的「打开方式」注册与卸载清理；但安装包尚未做代码签名（SmartScreen 可能提示），`tool/sign_windows.ps1` 仅验证了无证书/缺少 PFX 的参数校验，尚未用真实证书签名；安装向导为英文，未强制设置默认播放器，未注册右键菜单，卸载默认保留用户数据。macOS 安装包与公证尚未进行。
-- 媒体库搜索/筛选/排序的过滤逻辑已有单元测试覆盖；界面已用实际运行截图检查，但搜索框输入、下拉排序等点击交互尚未做人工/CUA 验收。筛选不包含“已看完/来源”等尚未持久化的状态；标题搜索不检索字幕文本。
-- 右键画面菜单、滚轮音量、单击播放/暂停与双击极简全屏已通过编译、单元逻辑与代码走查；尚未做人工/CUA 鼠标事件验收。长按倍速、A-B 步骤条与睡眠定时在菜单中的直接入口尚未加入。
-- 工具与模型管理已验证：真实应用内模型重新下载、SHA-256 校验与状态刷新通过；管理面板已通过真实左键点击打开并截图检查。yt-dlp 与 ffmpeg 的自动下载/校验未在本机完整重下（本机已安装），仅验证了状态快照、官方校验地址可达与代码路径；ffmpeg 解压与删除流程未做真实下载回归。macOS 上仅 Whisper 模型支持自动下载，yt-dlp/ffmpeg 需手动安装。
-- A-B 步骤条已通过真实右键菜单操作验证（设 A → 设 B、时间轴 A/B 标记与区间高亮、字幕避让）；长按 2× 已通过真实鼠标按住/松开验证（2.0× 芯片与速度标签、恢复 1.0x、不修改持久化 speed）。步骤条上的「清除」按钮与循环回跳时机未单独用鼠标验收（循环逻辑此前已实现）；macOS 上未验证。
-- 无边框窗口的边缘缩放、系统托盘、全局快捷键与桌面录屏尚未实现；拖动窗口的通知抑制依赖 window_manager 的移动事件与 1.4 秒兜底定时器。
-- macOS 兼容配置已补齐（Podfile、entitlements、Info.plist 文档类型、Finder 打开文件转发、ffmpeg PATH 回退、Whisper 非 .exe 查找，详见 [docs/MACOS.md](docs/MACOS.md)），但尚未在 Mac 实机上执行 `pod install`、构建、运行、签名与公证；Swift 文件打开通道、nativeapi 窗口/托盘行为与 Keychain CLI 均需实机验证。
-- 便携包未做代码签名，首次运行可能触发 SmartScreen；应用自身许可证待定，第三方组件与再分发注意点见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+## 当前限制与未验证项
+
+- 在线视频列表目前是「勾选后加入下载队列」，自动创建本地剧集 / 视频列表尚未接入；能力提供方组件包市场与云端 ASR 尚未接入。
+- 解析/下载依赖本机 `yt-dlp.exe`，高画质自动合并依赖 `ffmpeg.exe`。可通过设置页「管理工具」或 `tool\fetch_tools.ps1` 安装到 `%APPDATA%\com.lumareel\lumareel\tools\`，或加入 PATH。
+- 本地字幕识别需要 `whisper-cli.exe`（whisper.cpp，连同 whisper.dll / ggml*.dll）与 `ggml-*.bin`；设置页可在 Windows 自动下载并校验 Whisper tiny 模型，whisper-cli.exe 仍需从源码构建或手动放置；macOS 仅支持自动下载 Whisper 模型，yt-dlp / ffmpeg 需手动安装。
+- 工具与模型管理已验证真实应用内模型重新下载（74 MB）、SHA-256 校验、删除/恢复与状态刷新；管理面板通过真实左键点击打开并截图检查。yt-dlp 与 ffmpeg 的自动下载、ffmpeg 解压与下载取消未在本机完整重下（本机已安装），仅验证了状态快照、官方校验地址可达与代码路径。
+- 云端翻译配置已通过 `--cloud-smoke` 验证 DPAPI 加密写入/读取/清除、密钥不落 SQLite 及测试连接失败路径；没有真实 API Key，因此未验证真实云端翻译成功响应（仅验证无 Key 与连接失败路径）。macOS Keychain 后备路径与设置页云端表单尚未人工点击验收。
+- 录制是「当前播放视频流片段」而非桌面录屏；字幕烧录按原始 SRT 时间与默认样式，不包含延迟和字号设置。已用真实 `--record-clip` 导出验证 3 秒 H.264/AAC + 烧录字幕 MP4，并验证 GIF 导出；截图 / 录制 / 悬停帧预览依赖 ffmpeg。
+- 剪贴板监听与快速打开为应用运行时轮询 + 应用内 `Ctrl+Shift+Space`，不是独立系统弹窗或系统级全局热键。
+- 书签仅对本地媒体持久化，在线播放暂不支持保存；书签面板与工具面板已做截图和逻辑/数据库测试，尚未逐项做真实鼠标点击验收。媒体库搜索/筛选/排序的过滤逻辑有单元测试和实际截图，搜索框输入与下拉排序尚未做真实点击验收；标题搜索不检索字幕文本。
+- 系统托盘已通过 `--tray-smoke` 验证隐藏/恢复/关闭到托盘，并用 UI Automation 与截图确认托盘图标出现在隐藏图标面板；托盘右键菜单点击未做人工验收。Windows 11 默认收进隐藏图标面板；macOS 托盘行为未实机验证。睡眠定时（到点真实暂停）与迷你小窗（尺寸/置顶/恢复）已通过 `--sleep-smoke` / `--mini-smoke` 验证；“播完暂停”分支未单独自动化测试。音轨切换与逐帧步进已通过 `--audio-smoke` / `--frame-smoke` 验证；音轨选择不跨重启保存，精确跳转提供 ±0.1 秒微调而非任意毫秒输入。
+- 真实鼠标事件（Win32 鼠标注入 + 截图）已验证：右键快捷菜单、设 A 点 / 设 B 点、时间轴 A/B 标记与区间高亮、步骤条「清除」、循环回跳（A=00:05 / B=00:09 时位置在 05–09 间循环，清除后继续播放到 00:12 / 00:14）、长按 2× 与松开恢复（不修改持久化 speed）、滚轮音量（1.00→0.95→1.00）、单击暂停/恢复、双击进入极简全屏、Esc 恢复、时间轴悬停帧预览。工具面板、书签面板、设置页开关、托盘右键菜单、搜索/筛选/排序控件尚未逐项做真实鼠标点击验收；极简全屏中的完整鼠标/键盘交互与 macOS 对应行为未验证。
+- Windows 安装程序已真实验证静默安装 → 安装版 `--tray-smoke` → 静默卸载、9 种视频格式的「打开方式」注册与卸载清理、中文安装向导界面（模式选择、欢迎页、目标位置、附加任务、退出确认）；以 `/LANG=english` 验证了英文主向导界面（模式选择与退出确认中的系统按钮由 Windows 提供，随系统语言显示）。安装包尚未做代码签名（SmartScreen 可能提示），`tool/sign_windows.ps1` 仅验证了无证书/缺少 PFX 的参数校验，尚未用真实证书签名；安装向导按 Windows 显示语言自动选择中/英文，未强制设置默认播放器、未注册右键菜单、卸载默认保留用户数据；macOS 安装包与公证尚未进行。
+- 无边框窗口的边缘缩放、桌面录屏与组件包市场尚未实现；拖动窗口的通知抑制依赖 window_manager 的移动事件与 1.4 秒兜底定时器。
+- macOS 兼容配置已补齐并做静态校验（Podfile、entitlements、Info.plist 文档类型、Finder 打开文件转发、ffmpeg PATH 回退、Whisper 非 .exe 查找，详见 [docs/MACOS.md](docs/MACOS.md)），但尚未在 Mac 实机上执行 `pod install`、构建、运行、签名与公证；Swift 文件打开通道、nativeapi 窗口/托盘行为与 Keychain CLI 均需实机验证。
+- 便携包与安装包未做代码签名，首次运行可能触发 SmartScreen；应用自身许可证待定，第三方组件与再分发注意点见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 目录
 
@@ -272,7 +280,7 @@ lib/
 assets/fonts/               内置 Noto Sans SC 与 OFL 许可证
 assets/icon/                Lumareel 图标源文件（1024px PNG）与 64px 托盘图标
 tool/                       工具下载、图标生成、Windows 打包与安装脚本
-packaging/                  便携版说明模板
+packaging/                  便携版说明与 Inno Setup 中文语言文件
 windows/ · macos/           Flutter 运行器
 test/                       单元与控件测试
 design/prototype/           HTML 原型与截图
