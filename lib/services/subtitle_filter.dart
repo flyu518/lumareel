@@ -14,10 +14,7 @@ import 'subtitle_formatter.dart';
 /// Profiles are plain JSON; no code is executed.
 
 class SubtitleReplacement {
-  const SubtitleReplacement({
-    required this.pattern,
-    required this.replacement,
-  });
+  const SubtitleReplacement({required this.pattern, required this.replacement});
 
   final RegExp pattern;
   final String replacement;
@@ -52,6 +49,8 @@ class SubtitleOptimizationProfile {
     this.sourceReplacements = const [],
     this.translationReplacements = const [],
     this.translationPromptSuffix = '',
+    this.recognizeUserPrompt = '',
+    this.postTranslateUserPrompt = '',
     this.termRemaps = const [],
     this.builtin = false,
     this.sourcePath,
@@ -88,8 +87,22 @@ class SubtitleOptimizationProfile {
   /// style, terminology hints). Blank for the built-in profile.
   final String translationPromptSuffix;
 
+  /// Custom user prompt for the optional LLM proofreading stage after
+  /// recognition and before writing / translating the original subtitles.
+  /// The system prompt and line-preserving JSON contract are fixed by the app.
+  final String recognizeUserPrompt;
+
+  /// Custom user prompt for the optional LLM polish stage after translation.
+  /// The system prompt enforces line count, order, target language and minimal
+  /// edits; this text only guides style, tone and terminology.
+  final String postTranslateUserPrompt;
+
   /// Source-gated terminology fixes applied after translation.
   final List<SubtitleTermRemap> termRemaps;
+
+  bool get hasAnyPromptStage =>
+      recognizeUserPrompt.trim().isNotEmpty ||
+      postTranslateUserPrompt.trim().isNotEmpty;
 
   final bool builtin;
 
@@ -111,8 +124,7 @@ const SubtitleOptimizationProfile subtitleDefaultProfile =
     SubtitleOptimizationProfile(
       id: subtitleDefaultProfileId,
       name: '默认清理',
-      description:
-          '移除 [音乐]、[无音频] 等环境音标签、♪ 音符与 >> 说话人标记；可在「打开优化配置目录」放入私人 JSON 场景配置，按文件名自动匹配或手动切换，为不同场景叠加清理与专有名词规则。',
+      description: '移除 [音乐]、[无音频] 等环境音标签、♪ 音符与 >> 说话人标记；可在「打开优化配置目录」放入私人 JSON 场景配置，按文件名自动匹配或手动切换，为不同场景叠加清理与专有名词规则。',
       builtin: true,
     );
 
@@ -312,10 +324,7 @@ String applySubtitleTermRemaps(
     for (final wrong in candidates) {
       if (_isAsciiWord(wrong)) {
         text = text.replaceAll(
-          RegExp(
-            r'\b' + RegExp.escape(wrong) + r'\b',
-            caseSensitive: false,
-          ),
+          RegExp(r'\b' + RegExp.escape(wrong) + r'\b', caseSensitive: false),
           target,
         );
       } else {

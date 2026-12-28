@@ -18,12 +18,13 @@ theme.dart               设计 token 与全局主题
   ytdlp_service.dart     yt-dlp 定位、解析、格式构建、进度行解析、工具/下载目录
   web_playback_resolver.dart 网页播放解析提供方（MediaResolverProvider）、调度器、JSON 规则包、选集识别与状态
   playback_buffer.dart   进度条已播放 / 已下载 / 已缓冲比例计算
-  providers.dart         ASR / 翻译 Provider 接口，whisper.cpp、OpenAI 兼容 ASR（/audio/transcriptions）与 OpenAI 兼容翻译适配器
+  providers.dart         ASR / 翻译 Provider 接口，whisper.cpp、OpenAI 兼容 ASR（/audio/transcriptions）、OpenAI 兼容翻译与提示词优化适配器
+  subtitle_prompt_optimizer.dart 固定系统提示词、用户提示词构建、JSON 数组解析与提示词阶段接口
   local_translation.dart 本地翻译运行时 / 模型发现、启动与停止 llama-server
   local_translation_installer.dart 可选一键安装 llama-server 运行时与翻译 GGUF（进度 / 取消 / 解压）
   subtitle_formatter.dart SRT / 双语格式化与语言标签
-  subtitle_filter.dart   环境音 / >> 标记清理、原文触发式术语修正与提示词 guidance 纯函数
-  subtitle_profile_store.dart 私人场景优化 JSON 配置加载、校验与目录脚手架
+  subtitle_filter.dart   环境音 / >> 标记清理、原文触发式术语修正、提示词 guidance 与阶段用户提示词字段
+  subtitle_profile_store.dart 私人场景优化 JSON 配置加载、校验、提示词保存与目录脚手架
   subtitle_pipeline.dart  ffmpeg 抽音 → ASR → 翻译 → SRT 导出流水线
   subtitle_layout.dart   字幕底部锚定 / 画面黑边内缩 / 位置迁移纯函数
   playback_loop_mode.dart 三态循环枚举（不循环 / 列表循环 / 单视频循环）与文案
@@ -38,7 +39,7 @@ ui/
   app_shell.dart         标题栏、侧边栏、页头、页面路由
   player_page.dart       播放舞台、字幕定位、控制条、字幕列表、文件信息、迷你置顶小窗
   subtitle_overlay.dart  字幕描边渲染组件（无背景卡片，内容定高）
-  subtitle_profile_dialog.dart 字幕优化配置管理弹窗（卡片、导入导出删除、说明与示例）
+  subtitle_profile_dialog.dart 字幕优化配置管理弹窗（卡片、提示词编辑、导入导出删除、说明与示例）
   library_page.dart      媒体库卡片与空状态
   lists_page.dart        视频列表 / 剧集页
   downloads_page.dart    链接解析、格式选择、下载队列
@@ -190,6 +191,13 @@ packaging/               便携版说明模板
   - 音频路径：`SubtitlePipeline.recognize()` 根据 `recognizer.isLocal` 决定抽音格式——本地 Whisper 仍用 16 kHz 单声道 WAV；云端 ASR 用 16 kHz 单声道 32 kbps MP3（`libmp3lame`），使常见时长低于 25 MB 上限；临时文件仍在结束时删除。识别 worker 根据 `localAsrEnabled` 选择 `cloudAsr` 或 `WhisperCppAsrProvider`，并把实际模型写入 `SubtitleTask.asrModel`。
   - 配置与界面：控制器新增 `localAsrEnabled`、`cloudAsrBaseUrl`（空 = 复用 `cloudBaseUrl`）、`cloudAsrModel`（默认 `whisper-1`）、`effectiveCloudAsrBaseUrl`、`cloudAsrReady`、`cloudAsr`、`setLocalAsrEnabled()`；`saveCloudConfig()` 增加可选 `asrBaseUrl` / `asrModel` 并保存设置键；`startSubtitleJob()` 记录计划 ASR 模型；识别 worker 实际开始时更新。设置页「云端翻译与识别（OpenAI 兼容）」新增 ASR Base URL / 模型字段；字幕工坊顶部新增「识别引擎：本地 Whisper / 云端 ASR」按钮（与翻译引擎并列），按本地 Whisper 是否可用 / `cloudAsrReady` 决定启用与提示；默认 `localAsrEnabled=true`，只有切到云端才会上传音频并计费。
   - 测试与版本：`test/core_test.dart` 共 98 项（新增云端 ASR provider 2 项：真实回环 HTTP multipart + verbose_json 解析、verbose_json 被拒后 srt 回退；新增流水线云端 MP3 抽音测试 1 项；其余 95 项回归）。最终构建用本地 mock ASR server + 隔离 APPDATA + 环境变量测试 Key 复验 `--subtitle-pipeline-smoke`：3 次 `/v1/audio/transcriptions` 请求，multipart 含 `audio.mp3` / `mock-whisper` / `verbose_json`，`firstAsrModel=云端 ASR · mock-whisper（127.0.0.1）`、本地翻译模型、3/3 完成、`overlapSeen=true`、`twoTranslationsAtOnce=false`；本地 ASR 回归 3/3 完成且 `firstAsrModel=本地 Whisper · ggml-tiny.bin`；`--ui-shot studio` 校验双引擎行；未调用真实云端 / 未使用真实 Key。主程序版本号 0.37.11+49。
+
+- 0.37.12 提示词优化阶段（固定系统提示词 + 自定义用户提示词）：
+  - 阶段接口与提示词：新增 `subtitle_prompt_optimizer.dart`：`SubtitlePromptStage`（`recognize` / `postTranslate`）、`SubtitlePromptOptimizationResult`（`lines` / `fallbackCount`）与 `SubtitlePromptOptimizer.optimizeLines()`；`buildSubtitleOptimizerSystemPrompt()` 生成固定系统提示词（等长同序 JSON 数组、禁止合并 / 拆分 / 丢弃 / 重排 / 增行、禁止解释 / markdown，识别不翻译、译后保持目标语言并对照 source / translation 做最小润色）；`buildSubtitleOptimizerUserPrompt()` 只放入自定义 `userPrompt`、场景 `description`、术语提示、JSON 数据与末尾格式提醒。`cleanTranslationContent` / `parseTranslatedBatch` / `cleanSingleTranslation` 从 `providers.dart` 移入该文件并由 `providers.dart` 继续导出，公开 API 不变。
+  - Provider 执行：`OpenAiCompatibleTranslationProvider` 同时实现 `SubtitlePromptOptimizer`。`optimizeLines()` 使用 `POST {baseUrl}/chat/completions`，温度 0.2，本地按 6 行（识别）/ 4 行（译后）与 700 字符、云端按 20 / 12 行与 2800 字符分批；`parseTranslatedBatch` 校验精确条数，失败递归二分重试；单行失败或空输出 / 超长改写（识别 >3×+120、译后 >4×+160）保留原行并计入 `fallbackCount`。`_requestChatCompletion()` 抽取翻译与优化的共用 chat 请求逻辑，翻译原有错误文案 / 超时保持不变。
+  - 配置与界面：`SubtitleOptimizationProfile` 新增 `recognizeUserPrompt` / `postTranslateUserPrompt` 与 `hasAnyPromptStage`；`subtitle_profile_store.dart` 解析 `stages.recognize.userPrompt` / `stages.postTranslate.userPrompt`（类型错误跳过配置并报告），新增 `saveSubtitleProfilePrompts()` 将三项提示词写回私人配置 JSON（保留其他字段，空值移除键，按 2 空格缩进重排）；控制器新增 `updateSubtitleProfilePrompts()`。配置管理卡片显示提示词摘要并新增「编辑提示词」弹窗（翻译附加要求 / 识别后校对 / 译后润色三个文本域）；「说明与示例」、配置目录 README 与 starter 模板更新。
+  - 管线：`SubtitleStage` 新增 `optimizing`；`SubtitlePipeline` 新增 `promptOptimizer` 与 warnings。识别阶段在 regex 清理后、写原文 SRT 前校对；翻译阶段在翻译 + regex + termRemaps 后润色；每阶段输出都再经过 `cleanSubtitleText` 与 `applySubtitleTermRemaps` 兜底并保留原时间戳。识别 worker 按 `task.useTranslation && translationReady && recognizeUserPrompt` 创建 `promptOptimizer`（本地 `_ensureLocalTranslator()` / 云端 `cloudTranslator`）；翻译 worker 传入 `translator is SubtitlePromptOptimizer ? translator : null`。失败 / 格式不合格时保留优化前文本并写入 warnings，`_completeSubtitleTask()` 在通知中显示；仅识别原文任务跳过并说明；复用已识别原文不会重新校对。`_subtitleOptimizationLabel()` 在任务快照中追加「（提示词：识别校对 + 译后润色）」。
+  - 测试与验证：`flutter analyze` 0；`test/core_test.dart` 共 108 项（新增提示词字段解析 / 保存 / 非法类型 / 模板合法性，固定系统提示词与用户提示词构建，mock chat HTTP 请求，分批失败回退，管线译后润色与术语兜底 / 失败回退 / 部分回退警告，识别后校对与失败回退）。确定性 mock chat server + 隔离 APPDATA + 环境变量测试 Key 的 `--subtitle-pipeline-smoke`：9 次请求 = 3 翻译 + 3 识别校对 + 3 译后润色；识别 / 润色系统提示词含 `HARD RULES`、精确条数与目标语言，用户消息含对应自定义提示词；原文 `sub-title`→`subtitle`，译文带 `润色：` 且 glossary「语音识别」生效；3/3 完成，约 13.4 秒。本地真实模型管线 3/3 完成、`overlapSeen=true`、约 106.7 秒，任务标签显示两阶段提示词。`--ui-shot studio / subtitle-profiles / subtitle-profile-guide` 确认界面；未用真实云端模型验证润色质量，本地 4B 模型效果取决于提示词遵循能力。主程序版本号 0.37.12+50。
 
 ## 2. 能力提供方（Provider）与可选组件包（Pack）
 

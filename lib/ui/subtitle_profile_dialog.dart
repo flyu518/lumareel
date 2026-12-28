@@ -22,10 +22,8 @@ Future<void> showSubtitleProfileDialog(
 }) async {
   await showDialog<void>(
     context: context,
-    builder: (dialogContext) => _SubtitleProfileDialog(
-      controller: controller,
-      mediaPath: mediaPath,
-    ),
+    builder: (dialogContext) =>
+        _SubtitleProfileDialog(controller: controller, mediaPath: mediaPath),
   );
 }
 
@@ -155,6 +153,18 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
     }
   }
 
+  Future<void> _editPrompts(SubtitleOptimizationProfile profile) async {
+    if (_busy) return;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) =>
+          _PromptEditDialog(controller: controller, profile: profile),
+    );
+    if (saved == true) {
+      _showMessage('已保存「${profile.name}」的用户提示词');
+    }
+  }
+
   Future<void> _reload() async {
     if (_busy) return;
     setState(() => _busy = true);
@@ -189,7 +199,8 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
             final mediaPath =
                 widget.mediaPath ?? controller.current?.path ?? '';
             final resolved = controller.subtitleProfileForPath(mediaPath);
-            final isAuto = controller.subtitleProfileId == subtitleProfileAutoId;
+            final isAuto =
+                controller.subtitleProfileId == subtitleProfileAutoId;
             final issues = controller.subtitleProfileIssues;
             return Padding(
               padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
@@ -227,7 +238,7 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    '一个场景一个 JSON，文件内按识别 / 翻译 / 译后三阶段配置。自动匹配按文件名关键词选场景，未命中用默认清理；手动选择某个配置则始终优先。配置只包含文本与正则规则，不执行代码。',
+                    '一个场景一个 JSON，文件内按识别 / 翻译 / 译后三阶段配置。自动匹配按文件名关键词选场景，未命中用默认清理；手动选择某个配置则始终优先。配置只包含正则、文本与提示词，不执行代码。提示词阶段由固定系统提示词保证行数 / 顺序 / 时间轴，私人配置可自定义用户提示词；跟随当前翻译引擎运行。',
                     style: TextStyle(
                       fontSize: 11.5,
                       color: LColors.muted2,
@@ -265,10 +276,8 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
                         icon: Icons.menu_book_rounded,
                         height: 30,
                         kind: LButtonKind.quiet,
-                        onTap: () => showSubtitleProfileGuideDialog(
-                          context,
-                          controller,
-                        ),
+                        onTap: () =>
+                            showSubtitleProfileGuideDialog(context, controller),
                       ),
                     ],
                   ),
@@ -285,10 +294,9 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
                             .withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(9),
                         border: Border.all(
-                          color: (_messageIsError
-                                  ? LColors.danger
-                                  : LColors.mint)
-                              .withValues(alpha: 0.2),
+                          color:
+                              (_messageIsError ? LColors.danger : LColors.mint)
+                                  .withValues(alpha: 0.2),
                         ),
                       ),
                       child: SelectableText(
@@ -380,17 +388,20 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
                           if (profile.builtin)
                             _BuiltinProfileCard(
                               profile: profile,
-                              selected: controller.subtitleProfileId == profile.id,
+                              selected:
+                                  controller.subtitleProfileId == profile.id,
                               onUse: () => _select(profile.id),
                             )
                           else
                             _PrivateProfileCard(
                               profile: profile,
-                              selected: controller.subtitleProfileId == profile.id,
+                              selected:
+                                  controller.subtitleProfileId == profile.id,
                               busy: _busy,
                               onUse: () => _select(profile.id),
                               onExport: () => _exportProfile(profile),
                               onDelete: () => _deleteProfile(profile),
+                              onEditPrompts: () => _editPrompts(profile),
                             ),
                           const SizedBox(height: 8),
                         ],
@@ -476,11 +487,7 @@ class _AutoMatchCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 7),
-                    LTag(
-                      label: '推荐',
-                      color: LColors.accent,
-                      dot: true,
-                    ),
+                    LTag(label: '推荐', color: LColors.accent, dot: true),
                     if (selected) ...[
                       const SizedBox(width: 6),
                       const LTag(label: '当前使用', color: LColors.mint, dot: true),
@@ -501,10 +508,7 @@ class _AutoMatchCard extends StatelessWidget {
                   resolved.builtin
                       ? '当前视频：未命中关键词 → 默认清理'
                       : '当前视频匹配：${resolved.name}（${resolved.id}）',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: LColors.muted,
-                  ),
+                  style: const TextStyle(fontSize: 11.5, color: LColors.muted),
                 ),
               ],
             ),
@@ -608,6 +612,7 @@ class _PrivateProfileCard extends StatelessWidget {
     required this.onUse,
     required this.onExport,
     required this.onDelete,
+    required this.onEditPrompts,
   });
 
   final SubtitleOptimizationProfile profile;
@@ -616,14 +621,15 @@ class _PrivateProfileCard extends StatelessWidget {
   final VoidCallback onUse;
   final VoidCallback onExport;
   final VoidCallback onDelete;
+  final VoidCallback onEditPrompts;
 
   @override
   Widget build(BuildContext context) {
     final keywords = profile.filenameKeywords;
     final ruleLine =
-        '识别：清理 ${profile.stripPatterns.length} · 丢弃 ${profile.dropPatterns.length} · 噪音短语 ${profile.noisePhrases.length} · 原文替换 ${profile.sourceReplacements.length}'
+        '识别：清理 ${profile.stripPatterns.length} · 丢弃 ${profile.dropPatterns.length} · 噪音短语 ${profile.noisePhrases.length} · 原文替换 ${profile.sourceReplacements.length} · 校对 ${profile.recognizeUserPrompt.trim().isEmpty ? '无' : '有提示词'}'
         '　翻译：${profile.translationPromptSuffix.trim().isEmpty ? '无提示词' : '有提示词'} · 术语 ${profile.termRemaps.length}'
-        '　译后：译文替换 ${profile.translationReplacements.length}';
+        '　译后：译文替换 ${profile.translationReplacements.length} · 润色 ${profile.postTranslateUserPrompt.trim().isEmpty ? '无' : '有提示词'}';
     return _ProfileShell(
       selected: selected,
       child: Row(
@@ -681,7 +687,7 @@ class _PrivateProfileCard extends StatelessWidget {
                 const SizedBox(height: 3),
                 Text(
                   ruleLine,
-                  maxLines: 2,
+                  maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 10.8,
@@ -709,6 +715,13 @@ class _PrivateProfileCard extends StatelessWidget {
               Wrap(
                 spacing: 4,
                 children: [
+                  MiniIconButton(
+                    icon: Icons.edit_note_rounded,
+                    tooltip: '编辑翻译附加要求 / 识别后校对 / 译后润色的提示词…',
+                    onTap: busy ? null : onEditPrompts,
+                    size: 26,
+                    iconSize: 15,
+                  ),
                   MiniIconButton(
                     icon: Icons.save_alt_rounded,
                     tooltip: '导出这个配置为 JSON…',
@@ -785,7 +798,8 @@ Future<void> showSubtitleProfileGuideDialog(
 ) async {
   await showDialog<void>(
     context: context,
-    builder: (dialogContext) => _SubtitleProfileGuideDialog(controller: controller),
+    builder: (dialogContext) =>
+        _SubtitleProfileGuideDialog(controller: controller),
   );
 }
 
@@ -875,10 +889,7 @@ class _SubtitleProfileGuideDialogState
                   const SizedBox(width: 8),
                   const Text(
                     '字幕优化配置：说明与示例',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                    ),
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                   ),
                   const Spacer(),
                   MiniIconButton(
@@ -910,15 +921,27 @@ class _SubtitleProfileGuideDialogState
                       ),
                       const _GuideRow(
                         field: 'stages.recognize',
-                        body: '识别后 / 写原文前：stripPatterns（删文本）、dropPatterns（删整行）、noisePhrases（整行噪音短语）、sourceReplacements（原文正则替换）。',
+                        body: '识别后 / 写原文前：stripPatterns（删文本）、dropPatterns（删整行）、noisePhrases（整行噪音短语）、sourceReplacements（原文正则替换），以及可选的 userPrompt（识别后校对用户提示词）。',
                       ),
                       const _GuideRow(
                         field: 'stages.translate',
-                        body: '翻译阶段：promptSuffix（追加到翻译提示词，保持紧凑）、glossary（原文触发术语表，同时用于提示词与译后校正）。',
+                        body: '翻译阶段：promptSuffix（自定义翻译附加要求，追加到固定翻译系统提示词；可在卡片上的「编辑提示词」中修改）、glossary（原文触发术语表，同时用于提示词与译后校正）。',
                       ),
                       const _GuideRow(
                         field: 'stages.postTranslate',
-                        body: '译文清洗后：translationReplacements（对译文做正则替换）。',
+                        body: '译文清洗后：translationReplacements（对译文做正则替换），以及可选的 userPrompt（译后润色用户提示词）。',
+                      ),
+                      const _GuideRow(
+                        field: '固定系统提示词 + 自定义用户提示词',
+                        body: '识别后校对与译后润色由应用固定系统提示词强制限制：必须返回与输入等长同序的 JSON 字符串数组，不合并 / 拆分 / 丢弃行、不改时间轴、不解释；译后润色还会强制保持目标语言并对照原文修正。私人配置里的 userPrompt 只放到用户消息中，负责场景、语气、术语与修改重点，不能覆盖系统硬规则。留空即不启用该阶段。',
+                      ),
+                      const _GuideRow(
+                        field: '提示词怎么写更有效',
+                        body: '写清场景、受众、语气、术语和「不要做什么」，尽量短而具体，避免与系统规则冲突。例如：「这是悬疑剧的紧张对白：译文要口语、简短、保留悬念；不要解释剧情，不要堆砌语气词；人名按术语表。」建议先用一两条短视频对比，再逐步调整；重要术语仍建议用 glossary / 替换规则兜底。',
+                      ),
+                      const _GuideRow(
+                        field: '提示词阶段何时运行',
+                        body: '跟随当前翻译引擎（本地 llama-server 或云端 API）；仅需要翻译的任务会运行提示词阶段，云端会额外计费。识别后校对只在重新识别时运行，复用已识别原文不会重新校对；仅识别原文任务不运行提示词阶段。模型输出不合格 / 失败时，对应行会保留优化前文本并在任务完成提示中说明回退。',
                       ),
                       const _GuideRow(
                         field: '规则写法',
@@ -946,7 +969,7 @@ class _SubtitleProfileGuideDialogState
                       ),
                       const SizedBox(height: 8),
                       const Text(
-                        '提示：glossary 的 source 命中采用 ASCII 整词 / 其他字符子串匹配；本地小模型对自由文本 promptSuffix 可能忽略或回显，自动生成的提示已压成紧凑格式，重要术语建议同时放进 glossary。',
+                        '提示：glossary 的 source 命中采用 ASCII 整词 / 其他字符子串匹配；本地 4B 小模型对自由文本提示可能忽略、回显或输出不合格式，系统提示词与校验能兜底格式，但风格效果仍取决于模型能力；云端 / 更强的通用模型通常更擅长遵循提示词。重要术语建议同时放进 glossary。',
                         style: TextStyle(
                           fontSize: 11,
                           color: LColors.muted2,
@@ -1050,6 +1073,228 @@ class _GuideRow extends StatelessWidget {
             ),
             TextSpan(text: body),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PromptEditDialog extends StatefulWidget {
+  const _PromptEditDialog({required this.controller, required this.profile});
+
+  final LumareelController controller;
+  final SubtitleOptimizationProfile profile;
+
+  @override
+  State<_PromptEditDialog> createState() => _PromptEditDialogState();
+}
+
+class _PromptEditDialogState extends State<_PromptEditDialog> {
+  late final TextEditingController _translationPromptController;
+  late final TextEditingController _recognizeController;
+  late final TextEditingController _postTranslateController;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _translationPromptController = TextEditingController(
+      text: widget.profile.translationPromptSuffix,
+    );
+    _recognizeController = TextEditingController(
+      text: widget.profile.recognizeUserPrompt,
+    );
+    _postTranslateController = TextEditingController(
+      text: widget.profile.postTranslateUserPrompt,
+    );
+  }
+
+  @override
+  void dispose() {
+    _translationPromptController.dispose();
+    _recognizeController.dispose();
+    _postTranslateController.dispose();
+    super.dispose();
+  }
+
+  InputDecoration _decoration(String label, String hint) => InputDecoration(
+    labelText: label,
+    hintText: hint,
+    alignLabelWithHint: true,
+    hintStyle: const TextStyle(fontSize: 11.5, color: LColors.muted2),
+    labelStyle: const TextStyle(fontSize: 12.5, color: LColors.muted),
+    filled: true,
+    fillColor: LColors.panelSoft,
+    contentPadding: const EdgeInsets.fromLTRB(11, 10, 11, 10),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: const BorderSide(color: LColors.line),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: const BorderSide(color: LColors.accent),
+    ),
+  );
+
+  Future<void> _save() async {
+    if (_saving) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.controller.updateSubtitleProfilePrompts(
+        widget.profile.id,
+        recognizeUserPrompt: _recognizeController.text,
+        postTranslateUserPrompt: _postTranslateController.text,
+        translationPromptSuffix: _translationPromptController.text,
+      );
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (exception) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = exception.toString().replaceFirst(
+            'SubtitleProfileException: ',
+            '',
+          );
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: LColors.panel,
+      insetPadding: const EdgeInsets.all(24),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: LColors.line),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 660),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.edit_note_rounded,
+                    size: 19,
+                    color: LColors.accent,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '编辑提示词 · ${widget.profile.name}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  MiniIconButton(
+                    icon: Icons.close_rounded,
+                    tooltip: '关闭',
+                    onTap: _saving
+                        ? null
+                        : () => Navigator.of(context).pop(false),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 7),
+              const Text(
+                '系统提示词由应用固定。翻译阶段固定要求逐行翻译并返回等长同序 JSON 数组；识别后校对与译后润色固定要求不合并 / 拆分 / 丢弃行、不改时间轴、不输出解释，译后润色还必须保持目标语言并对照原文修正。这里只填写场景化的自定义提示词；校对 / 润色留空则关闭对应阶段。',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: LColors.muted2,
+                  height: 1.55,
+                ),
+              ),
+              const SizedBox(height: 11),
+              TextField(
+                controller: _translationPromptController,
+                enabled: !_saving,
+                minLines: 2,
+                maxLines: 3,
+                style: const TextStyle(fontSize: 12.5, height: 1.5),
+                decoration: _decoration(
+                  '翻译阶段 · 附加翻译要求（可选）',
+                  '例如：使用自然、口语化的字幕语气；保持原文的幽默感与节奏。',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _recognizeController,
+                enabled: !_saving,
+                minLines: 2,
+                maxLines: 4,
+                style: const TextStyle(fontSize: 12.5, height: 1.5),
+                decoration: _decoration(
+                  '识别后校对 · 用户提示词（可选）',
+                  '例如：修正同音错词与标点，统一人名写法；不要改变语气。',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _postTranslateController,
+                enabled: !_saving,
+                minLines: 3,
+                maxLines: 5,
+                style: const TextStyle(fontSize: 12.5, height: 1.5),
+                decoration: _decoration(
+                  '译后润色 · 用户提示词（可选）',
+                  '例如：这是悬疑剧的紧张对白：译文要口语、简短、保留悬念；不要解释剧情，不要堆砌语气词。',
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                '提示词阶段跟随当前翻译引擎；云端会额外计费。只改清晰错误、保持意思不变；模型输出不合格时对应行会保留优化前文本，并在任务完成提示中说明回退。',
+                style: TextStyle(
+                  fontSize: 10.8,
+                  color: LColors.muted2,
+                  height: 1.5,
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 7),
+                Text(
+                  _error!,
+                  style: const TextStyle(fontSize: 11.5, color: LColors.danger),
+                ),
+              ],
+              const SizedBox(height: 11),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  LButton(
+                    label: '取消',
+                    height: 30,
+                    kind: LButtonKind.quiet,
+                    onTap: _saving
+                        ? null
+                        : () => Navigator.of(context).pop(false),
+                  ),
+                  const SizedBox(width: 7),
+                  LButton(
+                    key: const ValueKey('save-subtitle-prompts'),
+                    label: _saving ? '保存中…' : '保存提示词',
+                    icon: Icons.save_rounded,
+                    height: 30,
+                    kind: LButtonKind.primary,
+                    onTap: _saving ? null : _save,
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

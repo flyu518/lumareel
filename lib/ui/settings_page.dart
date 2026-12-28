@@ -63,11 +63,11 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _saveCloud() async {
     await widget.controller.saveCloudConfig(
-    apiKey: _cloudKeyController.text,
-    baseUrl: _cloudBaseController.text,
-    model: _cloudModelController.text,
-    asrBaseUrl: _cloudAsrBaseController.text,
-    asrModel: _cloudAsrModelController.text,
+      apiKey: _cloudKeyController.text,
+      baseUrl: _cloudBaseController.text,
+      model: _cloudModelController.text,
+      asrBaseUrl: _cloudAsrBaseController.text,
+      asrModel: _cloudAsrModelController.text,
     );
     if (!mounted) return;
     _cloudKeyController.clear();
@@ -245,8 +245,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                         icon: Icons.download_rounded,
                                         height: 32,
                                         kind: LButtonKind.primary,
-                                        tooltip:
-                                            '下载 llama-server 运行时（约 50 MB）和 TranslateGemma 4B 模型（约 2.5 GB）到 Lumareel tools/local-translate',
+                                        tooltip: '下载 llama-server 运行时（约 50 MB）和 TranslateGemma 4B 模型（约 2.5 GB）到 Lumareel tools/local-translate',
                                         onTap: () async {
                                           await c.installLocalTranslation();
                                           if (mounted) setState(() {});
@@ -261,8 +260,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                         icon: Icons.close_rounded,
                                         height: 32,
                                         kind: LButtonKind.quiet,
-                                        tooltip:
-                                            '不下载模型；可继续仅识别原文，或在下方配置云端翻译',
+                                        tooltip: '不下载模型；可继续仅识别原文，或在下方配置云端翻译',
                                         onTap: () async {
                                           await c.setLocalTranslationEnabled(
                                             false,
@@ -327,7 +325,8 @@ class _SettingsPageState extends State<SettingsPage> {
                                 onTap: c.localTesting
                                     ? null
                                     : () async {
-                                        await c.testLocalTranslationConnection();
+                                        await c
+                                            .testLocalTranslationConnection();
                                         if (mounted) setState(() {});
                                       },
                               ),
@@ -361,15 +360,16 @@ class _SettingsPageState extends State<SettingsPage> {
                             const SizedBox(height: 8),
                             _LocalPathRow(
                               label: '运行时',
-                              value: c.localTranslationServerPath ??
+                              value:
+                                  c.localTranslationServerPath ??
                                   '未找到 llama-server.exe',
                               muted: c.localTranslationServerPath == null,
                             ),
                             const SizedBox(height: 4),
                             _LocalPathRow(
                               label: '翻译模型',
-                              value: c.localTranslationModelPath ??
-                                  '未找到 GGUF 模型',
+                              value:
+                                  c.localTranslationModelPath ?? '未找到 GGUF 模型',
                               muted: c.localTranslationModelPath == null,
                             ),
                             if (c.localTranslationSourceLabel != null) ...[
@@ -484,7 +484,8 @@ class _SettingsPageState extends State<SettingsPage> {
                           const Divider(height: 20, color: LColors.line),
                           _SettingRow(
                             title: '循环播放',
-                            subtitle: '${c.loopMode.label}：${c.loopMode.description}',
+                            subtitle:
+                                '${c.loopMode.label}：${c.loopMode.description}',
                             trailing: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -642,7 +643,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           const SizedBox(height: 10),
                           const Text(
-                              '工具位于应用数据目录的 tools/（ffmpeg、yt-dlp、whisper.cpp 与模型；本地翻译可复用已安装的 Transub Player 的 llama-server + TranslateGemma，或放入相同 tools/）；云端翻译可在上方配置，或读取 LUMAREEL_OPENAI_API_KEY / BASE_URL / MODEL。网页解析规则包位于 resolvers/，在下方管理。',
+                            '工具位于应用数据目录的 tools/（ffmpeg、yt-dlp、whisper.cpp 与模型；本地翻译可复用已安装的 Transub Player 的 llama-server + TranslateGemma，或放入相同 tools/）；云端翻译可在上方配置，或读取 LUMAREEL_OPENAI_API_KEY / BASE_URL / MODEL。网页解析规则包位于 resolvers/，在下方管理。',
                             style: TextStyle(
                               fontSize: 11.5,
                               color: LColors.muted2,
@@ -687,7 +688,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            '当前：${widget.controller.subtitleProfileId == subtitleProfileAutoId ? '自动匹配场景（按文件名）' : '手动选择 ${widget.controller.subtitleProfileId}'} · ${widget.controller.subtitleProfiles.length} 个配置。一个场景一个 JSON，按识别 / 翻译 / 译后三阶段配置；支持按文件名关键词自动匹配，也可手动切换、导入 / 导出与删除。',
+                            '当前：${widget.controller.subtitleProfileId == subtitleProfileAutoId ? '自动匹配场景（按文件名）' : '手动选择 ${widget.controller.subtitleProfileId}'} · ${widget.controller.subtitleProfiles.length} 个配置。一个场景一个 JSON，按识别 / 翻译 / 译后三阶段配置；支持按文件名关键词自动匹配、手动切换、导入 / 导出与删除。私人配置可填写「识别后校对」和「译后润色」的用户提示词：系统提示词固定要求等长同序 JSON 数组、不增删行、不改时间轴；提示词阶段跟随当前翻译引擎，云端会额外计费，失败时保留优化前文本。',
                             style: const TextStyle(
                               fontSize: 11.5,
                               color: LColors.muted2,
@@ -803,7 +804,8 @@ class _SettingsPageState extends State<SettingsPage> {
                           const Divider(height: 20, color: LColors.line),
                           _SettingRow(
                             title: 'HLS / DASH 分片并发数',
-                            subtitle: '仅 HLS / DASH 分段流生效，对普通 MP4 无影响；下次开始 / 继续的任务生效',
+                            subtitle:
+                                '仅 HLS / DASH 分段流生效，对普通 MP4 无影响；下次开始 / 继续的任务生效',
                             trailing: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -811,8 +813,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                   _SettingPill(
                                     label: value == 1 ? '关' : '$value',
                                     selected: c.downloadFragments == value,
-                                    onTap: () =>
-                                        c.setDownloadFragments(value),
+                                    onTap: () => c.setDownloadFragments(value),
                                   ),
                                   if (value != 8) const SizedBox(width: 5),
                                 ],
@@ -1206,7 +1207,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const SizedBox(height: 10),
                           const _InfoLine(
                             label: '版本',
-                            value: '0.37.11 · 云端识别（ASR）与识别 / 翻译双引擎切换',
+                            value: '0.37.12 · 提示词优化（固定系统限制 + 自定义用户提示词）',
                           ),
                           const _InfoLine(
                             label: 'Flutter',

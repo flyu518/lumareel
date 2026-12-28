@@ -6,8 +6,21 @@ import 'dart:typed_data' show BytesBuilder;
 import 'package:path/path.dart' as p;
 
 import 'subtitle_formatter.dart';
+import 'subtitle_filter.dart';
 import 'subtitle_parser.dart';
+import 'subtitle_prompt_optimizer.dart';
 import 'ytdlp_service.dart';
+
+export 'subtitle_prompt_optimizer.dart'
+    show
+        SubtitlePromptStage,
+        SubtitlePromptOptimizationResult,
+        SubtitlePromptOptimizer,
+        buildSubtitleOptimizerSystemPrompt,
+        buildSubtitleOptimizerUserPrompt,
+        cleanTranslationContent,
+        parseTranslatedBatch,
+        cleanSingleTranslation;
 
 abstract class AsrProvider {
   String get id;
@@ -180,9 +193,7 @@ class OpenAiCompatibleAsrProvider implements AsrProvider {
     }
     final bytes = await audio.readAsBytes();
     if (bytes.length > 25 * 1024 * 1024) {
-      throw const FormatException(
-        '音频超过云端转写接口的 25 MB 限制；请缩短视频，或改用本地 Whisper。',
-      );
+      throw const FormatException('音频超过云端转写接口的 25 MB 限制；请缩短视频，或改用本地 Whisper。');
     }
     final endpoint = Uri.parse(
       '${normalizeOpenAiBaseUrl(baseUrl)}/audio/transcriptions',
@@ -251,8 +262,7 @@ class OpenAiCompatibleAsrProvider implements AsrProvider {
     List<int> bytes, {
     required String responseFormat,
   }) async {
-    final boundary =
-        '----LumareelAsr${DateTime.now().microsecondsSinceEpoch}';
+    final boundary = '----LumareelAsr${DateTime.now().microsecondsSinceEpoch}';
     final body = BytesBuilder(copy: false);
     void addField(String name, String value) {
       body.add(
@@ -274,9 +284,9 @@ class OpenAiCompatibleAsrProvider implements AsrProvider {
     body.add(bytes);
     body.add(utf8.encode('\r\n--$boundary--\r\n'));
     final payload = body.takeBytes();
-    final request = await client.postUrl(endpoint).timeout(
-      const Duration(seconds: 20),
-    );
+    final request = await client
+        .postUrl(endpoint)
+        .timeout(const Duration(seconds: 20));
     request.headers.set(
       HttpHeaders.contentTypeHeader,
       'multipart/form-data; boundary=$boundary',
@@ -413,7 +423,8 @@ String effectiveOpenAiModel(String? raw) {
   return value.isEmpty ? 'gpt-4o-mini' : value;
 }
 
-class OpenAiCompatibleTranslationProvider implements TranslationProvider {
+class OpenAiCompatibleTranslationProvider
+    implements TranslationProvider, SubtitlePromptOptimizer {
   OpenAiCompatibleTranslationProvider({
     required this.apiKey,
     required this.baseUrl,
@@ -424,8 +435,7 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
   @override
   String get id => local ? 'local-llama-server' : 'openai-compatible';
   @override
-  String get displayName =>
-      local ? '本地翻译（llama-server）' : '云端翻译（OpenAI 兼容）';
+  String get displayName => local ? '本地翻译（llama-server）' : '云端翻译（OpenAI 兼容）';
   @override
   bool get isLocal => local;
   @override
@@ -451,10 +461,7 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
   /// and model. Returns a user-facing message without exposing the key.
   Future<({bool ok, String message})> testConnection() async {
     if (!isAvailable) {
-      return (
-        ok: false,
-        message: local ? '本地翻译服务地址或模型为空' : '请先填写并保存 API Key',
-      );
+      return (ok: false, message: local ? '本地翻译服务地址或模型为空' : '请先填写并保存 API Key');
     }
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 12);
@@ -532,9 +539,7 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
     String? promptSuffix,
   }) async {
     if (!isAvailable) {
-      throw FormatException(
-        local ? '本地翻译服务未就绪。' : '未配置云端翻译 API 密钥。',
-      );
+      throw FormatException(local ? '本地翻译服务未就绪。' : '未配置云端翻译 API 密钥。');
     }
     if (texts.isEmpty) return const [];
     final client = HttpClient()
@@ -574,16 +579,208 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
     }
   }
 
+  @override
+  Future<SubtitlePromptOptimizationResult> optimizeLines({
+    required SubtitlePromptStage stage,
+    required List<String> texts,
+    required String targetLanguage,
+    required String userPrompt,
+    String sceneContext = '',
+    List<String> sources = const [],
+    List<SubtitleTermRemap> terms = const [],
+  }) async {
+    if (!isAvailable) {
+      throw FormatException(
+        local ? '本地提示词优化服务未就绪，请检查 设置 → 本地翻译。' : '未配置云端翻译 API 密钥，无法运行提示词优化。',
+      );
+    }
+    if (texts.isEmpty) {
+      return const SubtitlePromptOptimizationResult(lines: []);
+    }
+    final prompt = userPrompt.trim();
+    if (prompt.isEmpty) {
+      return SubtitlePromptOptimizationResult(lines: List<String>.from(texts));
+    }
+    if (stage == SubtitlePromptStage.postTranslate &&
+        sources.length != texts.length) {
+      throw ArgumentError('postTranslate 需要与译文一一对应的原文。');
+    }
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 20);
+    try {
+      final endpoint = Uri.parse(
+        '${normalizeOpenAiBaseUrl(baseUrl)}/chat/completions',
+      );
+      // Local 4B models follow the strict schema far more reliably in tiny
+      // batches; cloud models can handle more subtitle lines per call.
+      final batchLimit = local
+          ? (stage == SubtitlePromptStage.recognize ? 6 : 4)
+          : (stage == SubtitlePromptStage.recognize ? 20 : 12);
+      final maxChars = local ? 700 : 2800;
+      final lines = <String>[];
+      var fallbackCount = 0;
+      var index = 0;
+      while (index < texts.length) {
+        final batchTexts = <String>[];
+        final batchSources = <String>[];
+        var chars = 0;
+        while (index < texts.length && batchTexts.length < batchLimit) {
+          final text = texts[index];
+          final source = stage == SubtitlePromptStage.postTranslate
+              ? sources[index]
+              : '';
+          final weight = text.length + source.length + 32;
+          if (batchTexts.isNotEmpty && chars + weight > maxChars) break;
+          batchTexts.add(text);
+          if (stage == SubtitlePromptStage.postTranslate) {
+            batchSources.add(source);
+          }
+          chars += weight;
+          index++;
+        }
+        final result = await _optimizePromptBatch(
+          client,
+          endpoint,
+          stage,
+          batchTexts,
+          batchSources,
+          targetLanguage,
+          prompt,
+          sceneContext,
+          terms,
+        );
+        lines.addAll(result.lines);
+        fallbackCount += result.fallbackCount;
+      }
+      return SubtitlePromptOptimizationResult(
+        lines: lines,
+        fallbackCount: fallbackCount,
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<SubtitlePromptOptimizationResult> _optimizePromptBatch(
+    HttpClient client,
+    Uri endpoint,
+    SubtitlePromptStage stage,
+    List<String> texts,
+    List<String> sources,
+    String targetLanguage,
+    String userPrompt,
+    String sceneContext,
+    List<SubtitleTermRemap> terms, {
+    int depth = 0,
+  }) async {
+    if (texts.isEmpty) {
+      return const SubtitlePromptOptimizationResult(lines: []);
+    }
+    final systemPrompt = buildSubtitleOptimizerSystemPrompt(
+      stage: stage,
+      lineCount: texts.length,
+      targetLanguage: targetLanguage,
+    );
+    final userContent = buildSubtitleOptimizerUserPrompt(
+      stage: stage,
+      texts: texts,
+      userPrompt: userPrompt,
+      sceneContext: sceneContext,
+      sources: sources,
+      terms: terms,
+    );
+    final content = await _requestChatCompletion(
+      client,
+      endpoint,
+      systemPrompt,
+      userContent,
+      errorLabel: local ? '本地提示词优化' : '云端提示词优化',
+      responseTimeout: Duration(seconds: local ? 240 : 90),
+    );
+    final parsed = parseTranslatedBatch(content, texts.length);
+    if (parsed != null) {
+      return _sanitizePromptLines(stage, parsed, texts);
+    }
+    // The strict array contract failed. Split the batch and retry with smaller
+    // groups; at a single line, keep the pre-prompt text instead of failing the
+    // whole subtitle job.
+    if (texts.length > 1 && depth < 4) {
+      final mid = texts.length ~/ 2;
+      final leftSources = sources.isEmpty
+          ? const <String>[]
+          : sources.sublist(0, mid);
+      final rightSources = sources.isEmpty
+          ? const <String>[]
+          : sources.sublist(mid);
+      final left = await _optimizePromptBatch(
+        client,
+        endpoint,
+        stage,
+        texts.sublist(0, mid),
+        leftSources,
+        targetLanguage,
+        userPrompt,
+        sceneContext,
+        terms,
+        depth: depth + 1,
+      );
+      final right = await _optimizePromptBatch(
+        client,
+        endpoint,
+        stage,
+        texts.sublist(mid),
+        rightSources,
+        targetLanguage,
+        userPrompt,
+        sceneContext,
+        terms,
+        depth: depth + 1,
+      );
+      return SubtitlePromptOptimizationResult(
+        lines: [...left.lines, ...right.lines],
+        fallbackCount: left.fallbackCount + right.fallbackCount,
+      );
+    }
+    return SubtitlePromptOptimizationResult(
+      lines: List<String>.from(texts),
+      fallbackCount: texts.length,
+    );
+  }
+
+  SubtitlePromptOptimizationResult _sanitizePromptLines(
+    SubtitlePromptStage stage,
+    List<String> parsed,
+    List<String> originals,
+  ) {
+    final lines = <String>[];
+    var fallbackCount = 0;
+    for (var i = 0; i < originals.length; i++) {
+      final original = originals[i];
+      var candidate = i < parsed.length ? parsed[i].trim() : '';
+      final maxLength = stage == SubtitlePromptStage.recognize
+          ? original.length * 3 + 120
+          : original.length * 4 + 160;
+      // Reject empty or runaway rewrites; keep the pre-prompt line instead.
+      if (candidate.isEmpty || candidate.length > maxLength) {
+        candidate = original;
+        fallbackCount++;
+      }
+      lines.add(candidate);
+    }
+    return SubtitlePromptOptimizationResult(
+      lines: lines,
+      fallbackCount: fallbackCount,
+    );
+  }
+
   Future<List<String>> _translateBatch(
     HttpClient client,
     Uri endpoint,
     List<String> texts,
-    String targetLanguage,
-    {
+    String targetLanguage, {
     int depth = 0,
     String? promptSuffix,
-  }
-  ) async {
+  }) async {
     if (texts.isEmpty) return const [];
     if (texts.length == 1) {
       return [
@@ -650,11 +847,9 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
     HttpClient client,
     Uri endpoint,
     String text,
-    String targetLanguage,
-    {
+    String targetLanguage, {
     String? promptSuffix,
-  }
-  ) async {
+  }) async {
     if (text.trim().isEmpty) return text;
     final content = await _requestTranslation(
       client,
@@ -666,9 +861,7 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
     );
     final cleaned = cleanSingleTranslation(content);
     if (cleaned.isEmpty) {
-      throw FormatException(
-        '${local ? '本地翻译' : '云端翻译'}返回了空内容。',
-      );
+      throw FormatException('${local ? '本地翻译' : '云端翻译'}返回了空内容。');
     }
     return cleaned;
   }
@@ -680,6 +873,29 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
     String targetLanguage, {
     required bool single,
     String? promptSuffix,
+  }) async {
+    final baseSystem = single
+        ? 'You are a professional subtitle translator. Translate the user subtitle line into $targetLanguage. Return ONLY the translated text, with no quotes, numbering, notes or extra lines.'
+        : 'You are a professional subtitle translator. Translate each of the ${texts.length} subtitle lines into $targetLanguage. The user message is a JSON array of ${texts.length} strings. Return ONLY a valid JSON array of exactly ${texts.length} translated strings in the same order. Keep each item as one string, escape quotes and line breaks correctly, and do not add numbering, explanations, notes or markdown fences.';
+    final extra = (promptSuffix ?? '').trim();
+    final systemPrompt = extra.isEmpty ? baseSystem : '$baseSystem\n\n$extra';
+    return _requestChatCompletion(
+      client,
+      endpoint,
+      systemPrompt,
+      single ? texts.first : jsonEncode(texts),
+      errorLabel: local ? '本地翻译' : '云端翻译',
+      responseTimeout: Duration(seconds: local ? 240 : 90),
+    );
+  }
+
+  Future<String> _requestChatCompletion(
+    HttpClient client,
+    Uri endpoint,
+    String systemPrompt,
+    String userContent, {
+    required String errorLabel,
+    required Duration responseTimeout,
   }) async {
     final request = await client
         .postUrl(endpoint)
@@ -694,30 +910,20 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
         'Bearer ${apiKey.trim()}',
       );
     }
-    final baseSystem = single
-        ? 'You are a professional subtitle translator. Translate the user subtitle line into $targetLanguage. Return ONLY the translated text, with no quotes, numbering, notes or extra lines.'
-        : 'You are a professional subtitle translator. Translate each of the ${texts.length} subtitle lines into $targetLanguage. The user message is a JSON array of ${texts.length} strings. Return ONLY a valid JSON array of exactly ${texts.length} translated strings in the same order. Keep each item as one string, escape quotes and line breaks correctly, and do not add numbering, explanations, notes or markdown fences.';
-    final extra = (promptSuffix ?? '').trim();
-    final systemPrompt = extra.isEmpty ? baseSystem : '$baseSystem\n\n$extra';
     final payload = {
       'model': model,
       'temperature': 0.2,
       'messages': [
-        {
-          'role': 'system',
-          'content': systemPrompt,
-        },
-        {'role': 'user', 'content': single ? texts.first : jsonEncode(texts)},
+        {'role': 'system', 'content': systemPrompt},
+        {'role': 'user', 'content': userContent},
       ],
     };
     request.add(utf8.encode(jsonEncode(payload)));
-    final response = await request.close().timeout(
-      Duration(seconds: local ? 240 : 90),
-    );
+    final response = await request.close().timeout(responseTimeout);
     final body = await utf8.decoder.bind(response).join();
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw FormatException(
-        '${local ? '本地翻译' : '云端翻译'}失败（${response.statusCode}）：${body.substring(0, body.length.clamp(0, 260))}',
+        '$errorLabel失败（${response.statusCode}）：${body.substring(0, body.length.clamp(0, 260))}',
       );
     }
     try {
@@ -727,92 +933,8 @@ class OpenAiCompatibleTranslationProvider implements TranslationProvider {
       return message?['content']?.toString() ?? '';
     } catch (_) {
       throw FormatException(
-        '${local ? '本地翻译' : '云端翻译'}响应无法解析（接口未返回 OpenAI Chat Completions 格式）。',
+        '$errorLabel响应无法解析（接口未返回 OpenAI Chat Completions 格式）。',
       );
     }
   }
-}
-
-/// Removes markdown fences and optional reasoning blocks emitted by some local
-/// chat models before parsing the translated JSON array.
-String cleanTranslationContent(String content) {
-  var cleaned = content;
-  cleaned = cleaned.replaceAll(
-    RegExp(r'<think>[\s\S]*?</think>', caseSensitive: false),
-    '',
-  );
-  cleaned = cleaned.replaceAll(
-    RegExp(r'\[think\][\s\S]*?\[/think\]', caseSensitive: false),
-    '',
-  );
-  return cleaned.replaceAll('```json', '').replaceAll('```', '').trim();
-}
-
-/// Extracts a JSON array of exactly [expected] translated strings. Returns null
-/// when the model did not follow the requested JSON-array contract.
-List<String>? parseTranslatedBatch(String content, int expected) {
-  final cleaned = cleanTranslationContent(content);
-  List<String>? asResult(dynamic value) {
-    if (value is List && value.length == expected) {
-      return value.map((entry) => entry.toString().trim()).toList();
-    }
-    if (value is Map) {
-      for (final candidate in value.values) {
-        final result = asResult(candidate);
-        if (result != null) return result;
-      }
-    }
-    return null;
-  }
-
-  final start = cleaned.indexOf('[');
-  final end = cleaned.lastIndexOf(']');
-  if (start >= 0 && end > start) {
-    try {
-      final result = asResult(
-        jsonDecode(cleaned.substring(start, end + 1)),
-      );
-      if (result != null) return result;
-    } catch (_) {}
-  }
-  // Some models wrap the array in a JSON object: {"translations": [...]}.
-  final objectStart = cleaned.indexOf('{');
-  final objectEnd = cleaned.lastIndexOf('}');
-  if (objectStart >= 0 && objectEnd > objectStart) {
-    try {
-      final result = asResult(
-        jsonDecode(cleaned.substring(objectStart, objectEnd + 1)),
-      );
-      if (result != null) return result;
-    } catch (_) {}
-  }
-  return null;
-}
-
-/// Cleans a plain single-line translation response: unwraps a one-item JSON
-/// array/string, strips common prefixes such as "译文：" and removes a single
-/// layer of straight quotes added by the model.
-String cleanSingleTranslation(String content) {
-  var cleaned = cleanTranslationContent(content);
-  final array = parseTranslatedBatch(cleaned, 1);
-  if (array != null && array.isNotEmpty) return array.first;
-  cleaned = cleaned.replaceFirst(
-    RegExp(
-      r'^(?:translation|translated(?:\s+text)?|译文|翻译|简体中文|繁體中文|中文)\s*[:：]\s*',
-      caseSensitive: false,
-    ),
-    '',
-  );
-  cleaned = cleaned.trim();
-  if (cleaned.length >= 2 &&
-      cleaned.startsWith('"') &&
-      cleaned.endsWith('"')) {
-    try {
-      final decoded = jsonDecode(cleaned);
-      if (decoded is String) cleaned = decoded.trim();
-    } catch (_) {
-      cleaned = cleaned.substring(1, cleaned.length - 1).trim();
-    }
-  }
-  return cleaned;
 }

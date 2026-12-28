@@ -28,8 +28,8 @@ class SubtitleProfileException implements Exception {
 /// `<application support>/subtitle_profiles`; `LUMAREEL_SUBTITLE_PROFILES_DIR`
 /// overrides it (handy for tests and portable layouts).
 Future<Directory> subtitleProfileDirectory() async {
-  final override = (Platform.environment['LUMAREEL_SUBTITLE_PROFILES_DIR'] ?? '')
-      .trim();
+  final override =
+      (Platform.environment['LUMAREEL_SUBTITLE_PROFILES_DIR'] ?? '').trim();
   Directory dir;
   if (override.isNotEmpty) {
     dir = Directory(override);
@@ -47,7 +47,8 @@ const String _profileReadme = r'''Lumareel 字幕优化配置（私人 / 场景�
 
 把本文件同级的 *.json 文件放进此目录，然后在「字幕工坊 → 优化配置」点刷新即可加载。
 一个场景一个 JSON；文件内按 stages 分为 recognize / translate / postTranslate 三个阶段。
-配置只包含正则和文本规则，不执行代码。默认清理（环境音标签、>> 标记、♪ 音符）始终生效，再叠加匹配或选中的配置。
+配置只包含正则、文本与提示词，不执行代码。默认清理（环境音标签、>> 标记、♪ 音符）始终生效，再叠加匹配或选中的配置。
+提示词阶段由当前翻译引擎的 LLM 执行：系统提示词固定要求逐行输出、不增删行、不改时间轴；userPrompt 只写场景化的风格 / 术语要求。提示词优化失败或输出不合格时会保留规则清理 / 润色前文本。
 
 推荐结构（version 2）：
 {
@@ -66,7 +67,8 @@ const String _profileReadme = r'''Lumareel 字幕优化配置（私人 / 场景�
       "noisePhrases": ["广告时间", "感谢收看"],
       "sourceReplacements": [
         {"pattern": "旧人名", "replacement": "标准人名", "caseSensitive": false}
-      ]
+      ],
+      "userPrompt": "修正同音错词并补全标点；人名按专有名词写法统一；不要改变语气。"
     },
     "translate": {                  // 翻译提示词；glossary 同时用于译后校正
       "promptSuffix": "使用自然、口语化的字幕语气。",
@@ -77,7 +79,8 @@ const String _profileReadme = r'''Lumareel 字幕优化配置（私人 / 场景�
     "postTranslate": {              // 译文清洗后
       "translationReplacements": [
         {"pattern": "旧译名", "replacement": "标准译名"}
-      ]
+      ],
+      "userPrompt": "这是悬疑剧的紧张对白：译文要口语、简短、保留悬念；不要解释剧情，不要堆砌语气词。"
     }
   }
 }
@@ -90,6 +93,10 @@ const String _profileReadme = r'''Lumareel 字幕优化配置（私人 / 场景�
 - dropPatterns 在基础清理（去掉 []、()、（）、【】、>>、♪）之后匹配。
 - promptSuffix 会附加到翻译系统提示词里，用于场景语气、术语偏好等；不会改变「只返回译文 / JSON 数组」的输出格式要求。
 - glossary 是「原文触发」的术语表：只有当该句原文包含 source 中任意一项时，才把译文里的 aliases / source 替换成 target；同时自动生成的提示词会带上紧凑术语说明。
+- recognize.userPrompt / postTranslate.userPrompt 是可选的自定义用户提示词；留空则该阶段不调用 LLM。系统提示词由应用固定：返回与输入等长、同顺序的 JSON 字符串数组，不合并 / 拆分 / 丢弃字幕行，不改时间戳，不额外解释；用户提示词只负责场景、语气、术语与修改重点。识别后校对只改清晰可辨的识别错误；译后润色会同时拿到原文与当前译文，只做必要修正，避免重写。
+- 提示词阶段跟随当前翻译引擎（本地 llama-server 或云端 API）；仅需要翻译的任务会运行提示词阶段，云端会额外计费。本地 4B 模型可能忽略复杂提示或输出不合格式，此时对应行会保留优化前文本并在任务完成提示中说明回退；重要术语仍建议用 glossary / 替换规则兜底。
+- 提示词是软约束：系统提示词与行数校验能防止合并、拆分、增删行和明显失控的改写，但不能保证模型一定完全遵循风格要求；建议先用一两条短视频对比效果，再逐步调整 userPrompt。
+- 提示词写法：写清场景、受众、语气、术语和「不要做什么」，保持简短具体、避免与系统硬规则冲突。示例：「这是悬疑剧的紧张对白：译文要口语、简短、保留悬念；不要解释剧情，不要堆砌语气词；人名按术语表。」
 - 修改配置后点「优化配置」旁的刷新按钮；当前字幕会重新加载应用新规则。
 - 无效配置（JSON 语法、重复 id、非法正则、错误字段类型等）会被跳过，并在优化配置行显示问题提示，不影响其他配置。
 - 新生成的字幕文件直接使用过滤后的文本；已有旧字幕在加载显示时也应用基础清理与 strip / drop / noise 规则（替换规则用于新生成或重试的任务）。
@@ -113,7 +120,8 @@ const String subtitleProfileExampleTemplate = r'''{
       "noisePhrases": ["广告时间", "感谢收看"],
       "sourceReplacements": [
         {"pattern": "旧人名", "replacement": "标准人名", "caseSensitive": false}
-      ]
+      ],
+      "userPrompt": "修正同音错词并补全标点；人名按专有名词写法统一；不要改变语气。"
     },
     "translate": {
       "promptSuffix": "使用自然、口语化的字幕语气。",
@@ -128,7 +136,8 @@ const String subtitleProfileExampleTemplate = r'''{
     "postTranslate": {
       "translationReplacements": [
         {"pattern": "旧译名", "replacement": "标准译名"}
-      ]
+      ],
+      "userPrompt": "这是悬疑剧的紧张对白：译文要口语、简短、保留悬念；不要解释剧情，不要堆砌语气词。"
     }
   }
 }
@@ -208,8 +217,7 @@ SubtitleOptimizationProfile? _parseProfile(
   String fileName,
   List<String> issues, {
   String? sourcePath,
-}
-) {
+}) {
   final version = raw['version'];
   if (version != null && version != 1 && version != 2) {
     issues.add('$fileName：不支持的 version（当前支持 1 / 2）');
@@ -295,8 +303,27 @@ SubtitleOptimizationProfile? _parseProfile(
     issues,
   );
   if (termRemaps == null) return null;
-  final promptSuffix =
-      (pick('promptSuffix', translateStage)?.toString() ?? '').trim();
+  final promptSuffix = _parsePromptText(
+    pick('promptSuffix', translateStage),
+    'stages.translate.promptSuffix',
+    fileName,
+    issues,
+  );
+  if (promptSuffix == null) return null;
+  final recognizeUserPrompt = _parsePromptText(
+    recognizeStage['userPrompt'],
+    'stages.recognize.userPrompt',
+    fileName,
+    issues,
+  );
+  if (recognizeUserPrompt == null) return null;
+  final postTranslateUserPrompt = _parsePromptText(
+    postTranslateStage['userPrompt'],
+    'stages.postTranslate.userPrompt',
+    fileName,
+    issues,
+  );
+  if (postTranslateUserPrompt == null) return null;
 
   final rawMatch = raw['match'];
   Map<String, dynamic> matchMap = const {};
@@ -335,6 +362,8 @@ SubtitleOptimizationProfile? _parseProfile(
     sourceReplacements: sourceReplacements,
     translationReplacements: translationReplacements,
     translationPromptSuffix: promptSuffix,
+    recognizeUserPrompt: recognizeUserPrompt,
+    postTranslateUserPrompt: postTranslateUserPrompt,
     termRemaps: termRemaps,
     sourcePath: sourcePath,
   );
@@ -404,9 +433,7 @@ Future<String> importSubtitleProfile(
   final safeName = profile.id.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
   final target = File(p.join(dir.path, '$safeName.json'));
   if (await target.exists()) {
-    throw SubtitleProfileException(
-      '优化配置目录中已存在同名文件：${p.basename(target.path)}',
-    );
+    throw SubtitleProfileException('优化配置目录中已存在同名文件：${p.basename(target.path)}');
   }
   if (!p.equals(p.canonicalize(source.path), p.canonicalize(target.path))) {
     await source.copy(target.path);
@@ -450,10 +477,7 @@ Future<String> exportSubtitleProfile(
 
 /// Deletes a user profile JSON file from the private profile directory. The
 /// built-in default profile cannot be removed.
-Future<String> removeSubtitleProfile(
-  String id, {
-  Directory? directory,
-}) async {
+Future<String> removeSubtitleProfile(String id, {Directory? directory}) async {
   final catalog = await loadSubtitleProfileCatalog(directory: directory);
   SubtitleOptimizationProfile? profile;
   for (final candidate in catalog.profiles) {
@@ -471,6 +495,90 @@ Future<String> removeSubtitleProfile(
     if (await source.exists()) await source.delete();
   }
   return profile.id;
+}
+
+/// Saves the two optional user prompts into an existing private profile JSON
+/// file. The file is reformatted as pretty JSON; all other fields (rules,
+/// keywords, glossary) are preserved. An empty prompt removes the key.
+Future<String> saveSubtitleProfilePrompts(
+  String id, {
+  required String recognizeUserPrompt,
+  required String postTranslateUserPrompt,
+  String? translationPromptSuffix,
+  Directory? directory,
+}) async {
+  final catalog = await loadSubtitleProfileCatalog(directory: directory);
+  SubtitleOptimizationProfile? profile;
+  for (final candidate in catalog.profiles) {
+    if (candidate.id == id) profile = candidate;
+  }
+  if (profile == null) {
+    throw SubtitleProfileException('未找到字幕优化配置：$id');
+  }
+  if (profile.builtin) {
+    throw const SubtitleProfileException('「默认清理」是内置规则，不能保存提示词；请新建或导入一个私人配置。');
+  }
+  final sourcePath = profile.sourcePath;
+  if (sourcePath == null || !await File(sourcePath).exists()) {
+    throw const SubtitleProfileException('配置文件不存在或已被移动。');
+  }
+  final decoded = jsonDecode(await File(sourcePath).readAsString());
+  if (decoded is! Map<String, dynamic>) {
+    throw const SubtitleProfileException('配置顶层必须是 JSON 对象。');
+  }
+  Object? stagesRaw = decoded['stages'];
+  Map<String, dynamic> stages;
+  if (stagesRaw == null) {
+    stages = <String, dynamic>{};
+    decoded['stages'] = stages;
+  } else if (stagesRaw is Map<String, dynamic>) {
+    stages = stagesRaw;
+  } else {
+    throw const SubtitleProfileException('stages 必须是对象。');
+  }
+  Map<String, dynamic> stageMap(String name) {
+    final raw = stages[name];
+    if (raw == null) {
+      final created = <String, dynamic>{};
+      stages[name] = created;
+      return created;
+    }
+    if (raw is Map<String, dynamic>) return raw;
+    throw SubtitleProfileException('stages.$name 必须是对象。');
+  }
+
+  void writePrompt(String stageName, String key, String value) {
+    final stage = stageMap(stageName);
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      stage.remove(key);
+    } else {
+      stage[key] = trimmed;
+    }
+  }
+
+  writePrompt('recognize', 'userPrompt', recognizeUserPrompt);
+  if (translationPromptSuffix != null) {
+    writePrompt('translate', 'promptSuffix', translationPromptSuffix);
+  }
+  writePrompt('postTranslate', 'userPrompt', postTranslateUserPrompt);
+  final formatted = '${const JsonEncoder.withIndent('  ').convert(decoded)}\n';
+  await File(sourcePath).writeAsString(formatted);
+  return profile.id;
+}
+
+String? _parsePromptText(
+  Object? value,
+  String field,
+  String fileName,
+  List<String> issues,
+) {
+  if (value == null) return '';
+  if (value is! String) {
+    issues.add('$fileName：$field 必须是字符串');
+    return null;
+  }
+  return value.trim();
 }
 
 List<RegExp>? _compilePatterns(
@@ -647,11 +755,7 @@ List<SubtitleTermRemap>? _parseGlossary(
       }
     }
     remaps.add(
-      SubtitleTermRemap(
-        sourceTerms: sources,
-        target: target,
-        aliases: aliases,
-      ),
+      SubtitleTermRemap(sourceTerms: sources, target: target, aliases: aliases),
     );
   }
   return remaps;

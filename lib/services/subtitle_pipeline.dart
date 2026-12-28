@@ -16,10 +16,12 @@ class SubtitleRecognitionResult {
   const SubtitleRecognitionResult({
     required this.originalPath,
     required this.segments,
+    this.warnings = const [],
   });
 
   final String originalPath;
   final List<SubtitleSegment> segments;
+  final List<String> warnings;
 }
 
 class SubtitlePipelineResult {
@@ -28,12 +30,14 @@ class SubtitlePipelineResult {
     required this.segments,
     this.translatedPath,
     this.dualPath,
+    this.warnings = const [],
   });
 
   final String originalPath;
   final String? translatedPath;
   final String? dualPath;
   final List<SubtitleSegment> segments;
+  final List<String> warnings;
 }
 
 /// Reads an already-exported original SRT so a failed / interrupted translation
@@ -48,17 +52,10 @@ Future<SubtitleRecognitionResult?> loadRecognizedSubtitle(
     if (!await file.exists()) return null;
     final cues = parseSrt(await file.readAsString());
     if (cues.isEmpty) return null;
-    final segments = filterSubtitleSegments(
-      [
-        for (final cue in cues)
-          SubtitleSegment(
-            startMs: cue.startMs,
-            endMs: cue.endMs,
-            text: cue.text,
-          ),
-      ],
-      profile: profile,
-    );
+    final segments = filterSubtitleSegments([
+      for (final cue in cues)
+        SubtitleSegment(startMs: cue.startMs, endMs: cue.endMs, text: cue.text),
+    ], profile: profile);
     if (segments.isEmpty) return null;
     return SubtitleRecognitionResult(
       originalPath: file.path,
@@ -67,6 +64,14 @@ Future<SubtitleRecognitionResult?> loadRecognizedSubtitle(
   } catch (_) {
     return null;
   }
+}
+
+String _shortPromptError(Object exception) {
+  final text = exception
+      .toString()
+      .replaceFirst('FormatException: ', '')
+      .trim();
+  return text.length > 120 ? '${text.substring(0, 120)}…' : text;
 }
 
 /// Subtitle pipeline split into two independently runnable stages so the task
@@ -85,6 +90,7 @@ class SubtitlePipeline {
     this.targetLanguage = '',
     this.useTranslation = false,
     this.profile,
+    this.promptOptimizer,
   });
 
   final String ffmpegPath;
@@ -93,6 +99,7 @@ class SubtitlePipeline {
   final String targetLanguage;
   final bool useTranslation;
   final SubtitleOptimizationProfile? profile;
+  final SubtitlePromptOptimizer? promptOptimizer;
 
   /// Extracts 16 kHz mono audio, transcribes it and writes the original SRT.
   /// The temporary WAV is deleted before returning; the original SRT is kept so
@@ -105,7 +112,9 @@ class SubtitlePipeline {
     if (recognizer == null) {
       throw StateError('字幕识别失败：缺少语音识别提供方。');
     }
-    if (!await File(videoPath).exists()) throw const FormatException('找不到视频文件。');
+    if (!await File(videoPath).exists()) {
+      throw const FormatException('找不到视频文件。');
+    }
     if (ffmpegPath.isEmpty || !await File(ffmpegPath).exists()) {
       throw const FormatException('未找到 ffmpeg，请先安装到应用 tools 目录。');
     }
@@ -140,12 +149,53 @@ class SubtitlePipeline {
       onStage?.call(SubtitleStage.transcribing, 0.22);
       final rawSegments = await recognizer.transcribe(audio);
       if (rawSegments.isEmpty) throw const FormatException('没有识别到语音内容。');
-      final segments = filterSubtitleSegments(
-        rawSegments,
-        profile: profile,
-      );
+      var segments = filterSubtitleSegments(rawSegments, profile: profile);
       if (segments.isEmpty) {
         throw const FormatException('没有识别到有效语音内容（环境音与标记已过滤）。');
+      }
+      final warnings = <String>[];
+      final recognizePrompt = profile?.recognizeUserPrompt.trim() ?? '';
+      if (recognizePrompt.isNotEmpty) {
+        final optimizer = promptOptimizer;
+        if (optimizer == null) {
+          warnings.add('未找到可用的提示词模型，识别后校对已跳过。');
+        } else {
+          onStage?.call(SubtitleStage.optimizing, 0.36);
+          try {
+            final result = await optimizer.optimizeLines(
+              stage: SubtitlePromptStage.recognize,
+              texts: segments.map((segment) => segment.text).toList(),
+              targetLanguage: '',
+              userPrompt: recognizePrompt,
+              sceneContext: profile?.description ?? '',
+              terms: profile?.termRemaps ?? const [],
+            );
+            final revised = <SubtitleSegment>[];
+            for (var i = 0; i < segments.length; i++) {
+              final original = segments[i];
+              final candidate = i < result.lines.length
+                  ? result.lines[i]
+                  : original.text;
+              var text = cleanSubtitleText(candidate, profile: profile);
+              if (text.isEmpty) text = original.text;
+              revised.add(
+                SubtitleSegment(
+                  startMs: original.startMs,
+                  endMs: original.endMs,
+                  text: text,
+                ),
+              );
+            }
+            segments = revised;
+            if (result.fallbackCount > 0) {
+              warnings.add('识别后校对有 ${result.fallbackCount} 行未通过校验，已保留规则清理结果。');
+            }
+          } catch (exception) {
+            warnings.add(
+              '识别后提示词校对失败，已保留规则清理结果：${_shortPromptError(exception)}',
+            );
+          }
+        }
       }
 
       final base = p.withoutExtension(videoPath);
@@ -154,6 +204,7 @@ class SubtitlePipeline {
       return SubtitleRecognitionResult(
         originalPath: originalPath,
         segments: segments,
+        warnings: warnings,
       );
     } finally {
       try {
@@ -182,6 +233,7 @@ class SubtitlePipeline {
     // Re-write the original SRT from the cleaned segments. This also upgrades
     // an old file reused by a translation retry.
     await File(recognition.originalPath).writeAsString(formatSrt(segments));
+    final warnings = <String>[...recognition.warnings];
     final translationProvider = translator;
     final shouldTranslate =
         useTranslation &&
@@ -216,6 +268,60 @@ class SubtitlePipeline {
           );
         }
         translations.add(cleaned.isEmpty ? segments[i].text : cleaned);
+      }
+    }
+
+    final postPrompt = activeProfile?.postTranslateUserPrompt.trim() ?? '';
+    if (translations != null && postPrompt.isNotEmpty) {
+      final optimizer = promptOptimizer;
+      if (optimizer == null) {
+        warnings.add('未找到可用的提示词模型，译后润色已跳过。');
+      } else {
+        onStage?.call(SubtitleStage.optimizing, 0.82);
+        final beforePrompt = List<String>.from(translations);
+        try {
+          final result = await optimizer.optimizeLines(
+            stage: SubtitlePromptStage.postTranslate,
+            texts: beforePrompt,
+            sources: segments.map((segment) => segment.text).toList(),
+            targetLanguage: targetLanguage,
+            userPrompt: postPrompt,
+            sceneContext: activeProfile?.description ?? '',
+            terms: activeProfile?.termRemaps ?? const [],
+          );
+          var fallbackCount = result.fallbackCount;
+          final polished = <String>[];
+          for (var i = 0; i < beforePrompt.length; i++) {
+            final candidate = i < result.lines.length
+                ? result.lines[i]
+                : beforePrompt[i];
+            var text = cleanSubtitleText(
+              candidate,
+              profile: activeProfile,
+              translated: true,
+            );
+            if (text.isNotEmpty &&
+                activeProfile != null &&
+                activeProfile.termRemaps.isNotEmpty) {
+              text = applySubtitleTermRemaps(
+                text,
+                segments[i].text,
+                activeProfile.termRemaps,
+              );
+            }
+            if (text.isEmpty) {
+              text = beforePrompt[i];
+              fallbackCount++;
+            }
+            polished.add(text);
+          }
+          translations = polished;
+          if (fallbackCount > 0) {
+            warnings.add('译后润色有 $fallbackCount 行未通过校验，已保留润色前译文。');
+          }
+        } catch (exception) {
+          warnings.add('译后提示词润色失败，已保留润色前译文：${_shortPromptError(exception)}');
+        }
       }
     }
 
@@ -254,6 +360,7 @@ class SubtitlePipeline {
       translatedPath: translatedPath,
       dualPath: dualPath,
       segments: segments,
+      warnings: warnings,
     );
   }
 

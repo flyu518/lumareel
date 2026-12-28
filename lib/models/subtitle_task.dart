@@ -2,10 +2,15 @@ enum SubtitleStage {
   queued,
   extracting,
   transcribing,
+
   /// Recognition is finished (original SRT written) and the task is waiting
   /// for the translation worker. Another task may be transcribing meanwhile.
   waitingTranslation,
   translating,
+
+  /// Optional LLM prompt optimization (source proofreading or post-translation
+  /// polishing) is running before export.
+  optimizing,
   exporting,
   completed,
   failed,
@@ -42,6 +47,7 @@ class SubtitleTask {
   String? originalPath;
   String? translatedPath;
   String? dualPath;
+
   /// Snapshot of the models / optimization profile used for this task, so
   /// changing engines later does not rewrite history.
   String? asrModel;
@@ -50,28 +56,31 @@ class SubtitleTask {
   final int createdAt;
   int updatedAt;
 
-  bool get isRunning => stage != SubtitleStage.queued && stage != SubtitleStage.completed && stage != SubtitleStage.failed;
+  bool get isRunning =>
+      stage != SubtitleStage.queued &&
+      stage != SubtitleStage.completed &&
+      stage != SubtitleStage.failed;
   bool get isCompleted => stage == SubtitleStage.completed;
   bool get isFailed => stage == SubtitleStage.failed;
 
   Map<String, dynamic> toMap() => {
-        'id': id,
-        'media_path': mediaPath,
-        'title': title,
-        'target_language': targetLanguage,
-        'use_translation': useTranslation ? 1 : 0,
-        'stage': stage.name,
-        'progress': progress,
-        'error': error,
-        'original_path': originalPath,
-        'translated_path': translatedPath,
-        'dual_path': dualPath,
-        'asr_model': asrModel,
-        'translator_model': translatorModel,
-        'optimization_profile': optimizationProfile,
-        'created_at': createdAt,
-        'updated_at': updatedAt,
-      };
+    'id': id,
+    'media_path': mediaPath,
+    'title': title,
+    'target_language': targetLanguage,
+    'use_translation': useTranslation ? 1 : 0,
+    'stage': stage.name,
+    'progress': progress,
+    'error': error,
+    'original_path': originalPath,
+    'translated_path': translatedPath,
+    'dual_path': dualPath,
+    'asr_model': asrModel,
+    'translator_model': translatorModel,
+    'optimization_profile': optimizationProfile,
+    'created_at': createdAt,
+    'updated_at': updatedAt,
+  };
 
   factory SubtitleTask.fromMap(Map<String, dynamic> map) {
     SubtitleStage parseStage(String? value) {

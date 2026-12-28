@@ -75,6 +75,13 @@ class _StudioPageState extends State<StudioPage> {
               ? '自动匹配：未命中文件名关键词，使用「${resolvedProfile.name}」${resolvedNote.isEmpty ? '' : ' · $resolvedNote'}'
               : '自动匹配为「${resolvedProfile.name}」${resolvedNote.isEmpty ? '' : '：$resolvedNote'}')
         : resolvedNote;
+    final promptStages = <String>[
+      if (resolvedProfile.recognizeUserPrompt.trim().isNotEmpty) '识别校对',
+      if (resolvedProfile.postTranslateUserPrompt.trim().isNotEmpty) '译后润色',
+    ];
+    final promptNote = promptStages.isEmpty
+        ? ''
+        : ' · 提示词：${promptStages.join(' + ')}';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -176,8 +183,7 @@ class _StudioPageState extends State<StudioPage> {
                           ),
                         ],
                         onChanged: (value) => setState(
-                          () => _targetLanguage =
-                              value ?? subtitleOriginalOnly,
+                          () => _targetLanguage = value ?? subtitleOriginalOnly,
                         ),
                       ),
                     ),
@@ -416,15 +422,15 @@ class _StudioPageState extends State<StudioPage> {
                   Expanded(
                     child: Tooltip(
                       message: c.subtitleProfileIssues.isEmpty
-                          ? profileNote
+                          ? '$profileNote$promptNote'
                           : c.subtitleProfileIssues.join('\n'),
                       child: Text(
                         c.subtitleProfileIssues.isEmpty
                             ? (isAutoProfile
                                   ? (resolvedProfile.builtin
                                         ? '自动匹配：未命中关键词 → 默认清理'
-                                        : '自动匹配 → ${resolvedProfile.name}')
-                                  : '手动选择：${resolvedProfile.name}')
+                                        : '自动匹配 → ${resolvedProfile.name}$promptNote')
+                                  : '手动选择：${resolvedProfile.name}$promptNote')
                             : '配置问题：${c.subtitleProfileIssues.first}'
                                   '${c.subtitleProfileIssues.length > 1 ? '（另有 ${c.subtitleProfileIssues.length - 1} 条）' : ''}',
                         maxLines: 1,
@@ -641,9 +647,7 @@ class _MediaFilterSelector extends StatelessWidget {
               DropdownMenuEntry<String>(
                 value: item.path,
                 label: '${item.title}  ·  ${item.fileName}',
-                style: MenuItemButton.styleFrom(
-                  foregroundColor: LColors.text,
-                ),
+                style: MenuItemButton.styleFrom(foregroundColor: LColors.text),
               ),
           ],
           onSelected: (selected) {
@@ -729,6 +733,7 @@ class _TaskCard extends StatelessWidget {
       SubtitleStage.transcribing => '识别中',
       SubtitleStage.waitingTranslation => '待翻译',
       SubtitleStage.translating => '翻译中',
+      SubtitleStage.optimizing => '优化中',
       SubtitleStage.exporting => '导出中',
       SubtitleStage.completed => '已完成',
       SubtitleStage.failed => '失败',
@@ -743,6 +748,8 @@ class _TaskCard extends StatelessWidget {
         currentStep = 2;
       case SubtitleStage.translating:
         currentStep = 2;
+      case SubtitleStage.optimizing:
+        currentStep = task.progress < 0.6 ? 1 : 2;
       case SubtitleStage.exporting:
         currentStep = 3;
       case SubtitleStage.completed:

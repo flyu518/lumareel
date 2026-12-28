@@ -307,7 +307,10 @@ void main() {
       final task = db.loadDownloadTasks().single;
       expect(task.partialPath, r'D:\downloads\边下边看.mp4');
       expect(task.fileBase, '边下边看');
-      expect(task.resolvedUrl, 'https://cdn.example.com/video/index.m3u8?sign=abc');
+      expect(
+        task.resolvedUrl,
+        'https://cdn.example.com/video/index.m3u8?sign=abc',
+      );
       expect(task.watchable, isTrue);
     });
 
@@ -377,22 +380,21 @@ void main() {
       final media = db.loadMedia().single;
       expect(media.path, newPath);
       expect(media.title, '新名称');
-      expect(
-        db.loadVideoLists().single.paths,
-        [newPath],
-      );
+      expect(db.loadVideoLists().single.paths, [newPath]);
       final bookmark = db.loadBookmarks(newPath).single;
       expect(bookmark.id, 'bm-rename');
       expect(db.loadBookmarks(oldPath), isEmpty);
     });
 
-    test('migrates an existing database with old media/download tables', () async {
-      final temp = await Directory.systemTemp.createTemp(
-        'lumareel_migration_',
-      );
-      final file = p.join(temp.path, 'old.sqlite');
-      final raw = sqlite.sqlite3.open(file);
-      raw.execute('''
+    test(
+      'migrates an existing database with old media/download tables',
+      () async {
+        final temp = await Directory.systemTemp.createTemp(
+          'lumareel_migration_',
+        );
+        final file = p.join(temp.path, 'old.sqlite');
+        final raw = sqlite.sqlite3.open(file);
+        raw.execute('''
         CREATE TABLE media (
           path TEXT PRIMARY KEY,
           title TEXT NOT NULL,
@@ -406,7 +408,7 @@ void main() {
           episode_number INTEGER
         );
       ''');
-      raw.execute('''
+        raw.execute('''
         CREATE TABLE download_tasks (
           id TEXT PRIMARY KEY,
           url TEXT NOT NULL,
@@ -425,7 +427,7 @@ void main() {
           updated_at INTEGER NOT NULL
         );
       ''');
-      raw.execute('''
+        raw.execute('''
         CREATE TABLE media_segments (
           media_path TEXT PRIMARY KEY,
           intro_start_ms INTEGER NOT NULL DEFAULT 0,
@@ -436,52 +438,49 @@ void main() {
           skip_outro INTEGER NOT NULL DEFAULT 0
         );
       ''');
-      raw.execute(
-        "INSERT INTO media_segments (media_path, intro_end_ms, skip_intro) VALUES (?, ?, ?);",
-        [r'D:\videos\old-seg.mp4', 5000, 1],
-      );
-      raw.dispose();
+        raw.execute(
+          "INSERT INTO media_segments (media_path, intro_end_ms, skip_intro) VALUES (?, ?, ?);",
+          [r'D:\videos\old-seg.mp4', 5000, 1],
+        );
+        raw.dispose();
 
-      final oldDb = LumareelDatabase(pathOverride: file);
-      await oldDb.init();
-      try {
-        oldDb.upsertMedia(
-          MediaItem(
-            path: r'D:\videos\old.mp4',
-            title: '旧库媒体',
-            coverMs: 4200,
-          ),
-        );
-        expect(oldDb.loadMedia().single.coverMs, 4200);
-        expect(oldDb.loadMedia().single.sourceUrl, isNull);
-        final oldSegments = oldDb.loadSegments(r'D:\videos\old-seg.mp4');
-        expect(oldSegments.introEndMs, 5000);
-        expect(oldSegments.skipIntro, isTrue);
-        expect(oldSegments.outroDurationMs, 0);
-        oldDb.upsertDownloadTask(
-          DownloadTask(
-            id: 'dl-old',
-            url: 'https://example.com/old',
-            title: '旧下载',
-            formatSelector: 'best',
-            formatLabel: '单文件',
-            partialPath: r'D:\downloads\旧下载.mp4',
-            fileBase: '旧下载',
-            watchable: true,
-            createdAt: 1,
-            updatedAt: 2,
-          ),
-        );
-        final task = oldDb.loadDownloadTasks().single;
-        expect(task.partialPath, r'D:\downloads\旧下载.mp4');
-        expect(task.fileBase, '旧下载');
-        expect(task.watchable, isTrue);
-        expect(task.resolvePage, isFalse);
-      } finally {
-        oldDb.close();
-        await temp.delete(recursive: true);
-      }
-    });
+        final oldDb = LumareelDatabase(pathOverride: file);
+        await oldDb.init();
+        try {
+          oldDb.upsertMedia(
+            MediaItem(path: r'D:\videos\old.mp4', title: '旧库媒体', coverMs: 4200),
+          );
+          expect(oldDb.loadMedia().single.coverMs, 4200);
+          expect(oldDb.loadMedia().single.sourceUrl, isNull);
+          final oldSegments = oldDb.loadSegments(r'D:\videos\old-seg.mp4');
+          expect(oldSegments.introEndMs, 5000);
+          expect(oldSegments.skipIntro, isTrue);
+          expect(oldSegments.outroDurationMs, 0);
+          oldDb.upsertDownloadTask(
+            DownloadTask(
+              id: 'dl-old',
+              url: 'https://example.com/old',
+              title: '旧下载',
+              formatSelector: 'best',
+              formatLabel: '单文件',
+              partialPath: r'D:\downloads\旧下载.mp4',
+              fileBase: '旧下载',
+              watchable: true,
+              createdAt: 1,
+              updatedAt: 2,
+            ),
+          );
+          final task = oldDb.loadDownloadTasks().single;
+          expect(task.partialPath, r'D:\downloads\旧下载.mp4');
+          expect(task.fileBase, '旧下载');
+          expect(task.watchable, isTrue);
+          expect(task.resolvePage, isFalse);
+        } finally {
+          oldDb.close();
+          await temp.delete(recursive: true);
+        }
+      },
+    );
 
     test('stores subtitle tasks and stage transitions', () {
       final now = DateTime.now().millisecondsSinceEpoch;
@@ -592,22 +591,15 @@ void main() {
 
     test('orders previous episodes first for intro/outro fallback', () {
       const episodes = ['ep1', 'ep2', 'ep3', 'ep4'];
-      expect(
-        segmentFallbackCandidates(episodes, 'ep3'),
-        ['ep2', 'ep1', 'ep4'],
-      );
-      expect(
-        segmentFallbackCandidates(episodes, 'ep1'),
-        ['ep2', 'ep3', 'ep4'],
-      );
-      expect(
-        segmentFallbackCandidates(episodes, 'ep4'),
-        ['ep3', 'ep2', 'ep1'],
-      );
-      expect(
-        segmentFallbackCandidates(episodes, 'unknown'),
-        ['ep1', 'ep2', 'ep3', 'ep4'],
-      );
+      expect(segmentFallbackCandidates(episodes, 'ep3'), ['ep2', 'ep1', 'ep4']);
+      expect(segmentFallbackCandidates(episodes, 'ep1'), ['ep2', 'ep3', 'ep4']);
+      expect(segmentFallbackCandidates(episodes, 'ep4'), ['ep3', 'ep2', 'ep1']);
+      expect(segmentFallbackCandidates(episodes, 'unknown'), [
+        'ep1',
+        'ep2',
+        'ep3',
+        'ep4',
+      ]);
     });
 
     test(
@@ -649,24 +641,27 @@ void main() {
   });
 
   group('subtitle formatting', () {
-    test('falls back to original-only local subtitles without cloud translation', () {
-      expect(defaultSubtitleTargetLanguage(cloudReady: false), '仅识别原文');
-      expect(defaultSubtitleTargetLanguage(cloudReady: true), '简体中文');
-      expect(
-        effectiveSubtitleTargetLanguage('English', cloudReady: false),
-        '仅识别原文',
-      );
-      expect(
-        effectiveSubtitleTargetLanguage('English', cloudReady: true),
-        'English',
-      );
-      expect(
-        effectiveSubtitleTargetLanguage('仅识别原文', cloudReady: true),
-        '仅识别原文',
-      );
-      expect(subtitleNeedsTranslation('仅识别原文'), isFalse);
-      expect(subtitleNeedsTranslation('English'), isTrue);
-    });
+    test(
+      'falls back to original-only local subtitles without cloud translation',
+      () {
+        expect(defaultSubtitleTargetLanguage(cloudReady: false), '仅识别原文');
+        expect(defaultSubtitleTargetLanguage(cloudReady: true), '简体中文');
+        expect(
+          effectiveSubtitleTargetLanguage('English', cloudReady: false),
+          '仅识别原文',
+        );
+        expect(
+          effectiveSubtitleTargetLanguage('English', cloudReady: true),
+          'English',
+        );
+        expect(
+          effectiveSubtitleTargetLanguage('仅识别原文', cloudReady: true),
+          '仅识别原文',
+        );
+        expect(subtitleNeedsTranslation('仅识别原文'), isFalse);
+        expect(subtitleNeedsTranslation('English'), isTrue);
+      },
+    );
 
     test('formats and round-trips SRT segments', () {
       final srt = formatSrt(const [
@@ -758,84 +753,98 @@ void main() {
       }
     });
 
-    test('pipeline recognizes first and reuses original SRT for translation', () async {
-      final appData = Platform.environment['APPDATA'];
-      final ffmpeg = appData == null
-          ? ''
-          : p.join(appData, 'com.lumareel', 'lumareel', 'tools', 'ffmpeg.exe');
-      if (ffmpeg.isEmpty || !File(ffmpeg).existsSync()) {
-        markTestSkipped('ffmpeg tool not installed on this machine');
-        return;
-      }
-      final temp = await Directory.systemTemp.createTemp(
-        'lumareel_pipeline_split_test_',
-      );
-      try {
-        final video = p.join(temp.path, 'demo.mp4');
-        final make = await Process.run(ffmpeg, [
-          '-hide_banner',
-          '-loglevel',
-          'error',
-          '-y',
-          '-f',
-          'lavfi',
-          '-i',
-          'color=c=black:s=64x64:d=1',
-          '-f',
-          'lavfi',
-          '-i',
-          'sine=frequency=440:duration=1',
-          '-shortest',
-          video,
-        ]);
-        expect(make.exitCode, 0, reason: make.stderr.toString());
-
-        final recognizeStages = <SubtitleStage>[];
-        final recognizer = SubtitlePipeline(ffmpegPath: ffmpeg, asr: _FakeAsr());
-        final recognition = await recognizer.recognize(
-          video,
-          onStage: (stage, _) => recognizeStages.add(stage),
+    test(
+      'pipeline recognizes first and reuses original SRT for translation',
+      () async {
+        final appData = Platform.environment['APPDATA'];
+        final ffmpeg = appData == null
+            ? ''
+            : p.join(
+                appData,
+                'com.lumareel',
+                'lumareel',
+                'tools',
+                'ffmpeg.exe',
+              );
+        if (ffmpeg.isEmpty || !File(ffmpeg).existsSync()) {
+          markTestSkipped('ffmpeg tool not installed on this machine');
+          return;
+        }
+        final temp = await Directory.systemTemp.createTemp(
+          'lumareel_pipeline_split_test_',
         );
-        expect(recognizeStages, [
-          SubtitleStage.extracting,
-          SubtitleStage.transcribing,
-        ]);
-        expect(await File(recognition.originalPath).exists(), isTrue);
-        final base = p.withoutExtension(video);
-        expect(await File('$base.lumareel.zh.srt').exists(), isFalse);
-        expect(await File('$base.lumareel.dual.srt').exists(), isFalse);
+        try {
+          final video = p.join(temp.path, 'demo.mp4');
+          final make = await Process.run(ffmpeg, [
+            '-hide_banner',
+            '-loglevel',
+            'error',
+            '-y',
+            '-f',
+            'lavfi',
+            '-i',
+            'color=c=black:s=64x64:d=1',
+            '-f',
+            'lavfi',
+            '-i',
+            'sine=frequency=440:duration=1',
+            '-shortest',
+            video,
+          ]);
+          expect(make.exitCode, 0, reason: make.stderr.toString());
 
-        // The original SRT is enough to resume translation without Whisper.
-        final reloaded = await loadRecognizedSubtitle(recognition.originalPath);
-        expect(reloaded, isNotNull);
-        expect(reloaded!.segments.map((segment) => segment.text).toList(), [
-          '你好',
-          '世界',
-        ]);
+          final recognizeStages = <SubtitleStage>[];
+          final recognizer = SubtitlePipeline(
+            ffmpegPath: ffmpeg,
+            asr: _FakeAsr(),
+          );
+          final recognition = await recognizer.recognize(
+            video,
+            onStage: (stage, _) => recognizeStages.add(stage),
+          );
+          expect(recognizeStages, [
+            SubtitleStage.extracting,
+            SubtitleStage.transcribing,
+          ]);
+          expect(await File(recognition.originalPath).exists(), isTrue);
+          final base = p.withoutExtension(video);
+          expect(await File('$base.lumareel.zh.srt').exists(), isFalse);
+          expect(await File('$base.lumareel.dual.srt').exists(), isFalse);
 
-        final translateStages = <SubtitleStage>[];
-        final translatorPipeline = SubtitlePipeline(
-          translator: _FakeTranslator(),
-          targetLanguage: '简体中文',
-          useTranslation: true,
-        );
-        final result = await translatorPipeline.translateAndExport(
-          reloaded,
-          video,
-          onStage: (stage, _) => translateStages.add(stage),
-        );
-        expect(translateStages, [
-          SubtitleStage.translating,
-          SubtitleStage.exporting,
-        ]);
-        expect(result.originalPath, recognition.originalPath);
-        expect(await File(result.translatedPath!).exists(), isTrue);
-        final dual = parseSrt(await File(result.dualPath!).readAsString());
-        expect(dual.first.text, '翻译：你好\n你好');
-      } finally {
-        await temp.delete(recursive: true);
-      }
-    });
+          // The original SRT is enough to resume translation without Whisper.
+          final reloaded = await loadRecognizedSubtitle(
+            recognition.originalPath,
+          );
+          expect(reloaded, isNotNull);
+          expect(reloaded!.segments.map((segment) => segment.text).toList(), [
+            '你好',
+            '世界',
+          ]);
+
+          final translateStages = <SubtitleStage>[];
+          final translatorPipeline = SubtitlePipeline(
+            translator: _FakeTranslator(),
+            targetLanguage: '简体中文',
+            useTranslation: true,
+          );
+          final result = await translatorPipeline.translateAndExport(
+            reloaded,
+            video,
+            onStage: (stage, _) => translateStages.add(stage),
+          );
+          expect(translateStages, [
+            SubtitleStage.translating,
+            SubtitleStage.exporting,
+          ]);
+          expect(result.originalPath, recognition.originalPath);
+          expect(await File(result.translatedPath!).exists(), isTrue);
+          final dual = parseSrt(await File(result.dualPath!).readAsString());
+          expect(dual.first.text, '翻译：你好\n你好');
+        } finally {
+          await temp.delete(recursive: true);
+        }
+      },
+    );
 
     test('pipeline sends compressed audio to cloud ASR', () async {
       final appData = Platform.environment['APPDATA'];
@@ -875,10 +884,7 @@ void main() {
           video,
           onStage: (stage, _) => stages.add(stage),
         );
-        expect(stages, [
-          SubtitleStage.extracting,
-          SubtitleStage.transcribing,
-        ]);
+        expect(stages, [SubtitleStage.extracting, SubtitleStage.transcribing]);
         expect(fake.audioSeen, isNotNull);
         expect(p.extension(fake.audioSeen!), '.mp3');
         expect(await File(recognition.originalPath).exists(), isTrue);
@@ -1738,98 +1744,101 @@ void main() {
       );
     });
 
-    test('freezes the current thumbnail while playing and catches up on pause', () {
-      final item = MediaItem(
-        path: r'D:\videos\long.mp4',
-        title: 'long',
-        durationMs: 60000,
-        lastPositionMs: 12000,
-      );
-      // Paused: the thumbnail follows the saved position bucket.
-      expect(
-        displayedProgressFrameMs(
-          item: item,
-          isCurrent: true,
-          isPlaying: false,
-          frozenMs: null,
-        ),
-        10000,
-      );
-      // Playing: keep the frame that was already on screen.
-      expect(
-        displayedProgressFrameMs(
-          item: item,
-          isCurrent: true,
-          isPlaying: true,
-          frozenMs: 10000,
-        ),
-        10000,
-      );
-      // ...even after playback has moved into later progress buckets.
-      item.lastPositionMs = 23000;
-      expect(
-        displayedProgressFrameMs(
-          item: item,
-          isCurrent: true,
-          isPlaying: true,
-          frozenMs: 10000,
-        ),
-        10000,
-      );
-      // Starting playback before a progress frame was rendered keeps the
-      // configured cover instead of switching mid-playback.
-      expect(
-        displayedProgressFrameMs(
-          item: item,
-          isCurrent: true,
-          isPlaying: true,
-          frozenMs: null,
-        ),
-        isNull,
-      );
-      // Pausing catches the thumbnail up with the paused position.
-      expect(
-        displayedProgressFrameMs(
-          item: item,
-          isCurrent: true,
-          isPlaying: false,
-          frozenMs: 10000,
-        ),
-        20000,
-      );
-      // Non-current playlist entries still show their own saved progress.
-      expect(
-        displayedProgressFrameMs(
-          item: item,
-          isCurrent: false,
-          isPlaying: true,
-          frozenMs: 10000,
-        ),
-        20000,
-      );
-      // Finished videos fall back to the configured cover.
-      item.lastPositionMs = 59500;
-      expect(
-        displayedProgressFrameMs(
-          item: item,
-          isCurrent: false,
-          isPlaying: true,
-          frozenMs: 10000,
-        ),
-        isNull,
-      );
-      // The local-only opt-out still disables progress frames entirely.
-      expect(
-        displayedProgressFrameMs(
-          item: item,
-          isCurrent: false,
-          isPlaying: false,
-          frozenMs: null,
-          useProgressFrame: false,
-        ),
-        isNull,
-      );
-    });
+    test(
+      'freezes the current thumbnail while playing and catches up on pause',
+      () {
+        final item = MediaItem(
+          path: r'D:\videos\long.mp4',
+          title: 'long',
+          durationMs: 60000,
+          lastPositionMs: 12000,
+        );
+        // Paused: the thumbnail follows the saved position bucket.
+        expect(
+          displayedProgressFrameMs(
+            item: item,
+            isCurrent: true,
+            isPlaying: false,
+            frozenMs: null,
+          ),
+          10000,
+        );
+        // Playing: keep the frame that was already on screen.
+        expect(
+          displayedProgressFrameMs(
+            item: item,
+            isCurrent: true,
+            isPlaying: true,
+            frozenMs: 10000,
+          ),
+          10000,
+        );
+        // ...even after playback has moved into later progress buckets.
+        item.lastPositionMs = 23000;
+        expect(
+          displayedProgressFrameMs(
+            item: item,
+            isCurrent: true,
+            isPlaying: true,
+            frozenMs: 10000,
+          ),
+          10000,
+        );
+        // Starting playback before a progress frame was rendered keeps the
+        // configured cover instead of switching mid-playback.
+        expect(
+          displayedProgressFrameMs(
+            item: item,
+            isCurrent: true,
+            isPlaying: true,
+            frozenMs: null,
+          ),
+          isNull,
+        );
+        // Pausing catches the thumbnail up with the paused position.
+        expect(
+          displayedProgressFrameMs(
+            item: item,
+            isCurrent: true,
+            isPlaying: false,
+            frozenMs: 10000,
+          ),
+          20000,
+        );
+        // Non-current playlist entries still show their own saved progress.
+        expect(
+          displayedProgressFrameMs(
+            item: item,
+            isCurrent: false,
+            isPlaying: true,
+            frozenMs: 10000,
+          ),
+          20000,
+        );
+        // Finished videos fall back to the configured cover.
+        item.lastPositionMs = 59500;
+        expect(
+          displayedProgressFrameMs(
+            item: item,
+            isCurrent: false,
+            isPlaying: true,
+            frozenMs: 10000,
+          ),
+          isNull,
+        );
+        // The local-only opt-out still disables progress frames entirely.
+        expect(
+          displayedProgressFrameMs(
+            item: item,
+            isCurrent: false,
+            isPlaying: false,
+            frozenMs: null,
+            useProgressFrame: false,
+          ),
+          isNull,
+        );
+      },
+    );
   });
 
   group('download helpers', () {
@@ -1889,10 +1898,7 @@ void main() {
         path: 'https://example.com/e2',
         title: '导入剧集 · 第2集',
       );
-      final standalone = MediaItem(
-        path: r'D:\videos\movie.mp4',
-        title: '电影',
-      );
+      final standalone = MediaItem(path: r'D:\videos\movie.mp4', title: '电影');
       final source = [first, standalone, remoteFirst, second, remoteSecond];
       expect(
         mediaSeriesGroupKey(
@@ -1929,10 +1935,10 @@ void main() {
       expect(entries[0].items.map((item) => item.episodeNumber), [1, 2]);
       expect(entries[1].item?.path, standalone.path);
       expect(entries[2].title, '导入剧集');
-      expect(
-        entries[2].items.map((item) => item.path),
-        [remoteFirst.path, remoteSecond.path],
-      );
+      expect(entries[2].items.map((item) => item.path), [
+        remoteFirst.path,
+        remoteSecond.path,
+      ]);
       expect(
         buildGroupedMediaEntries(
           source,
@@ -1984,13 +1990,26 @@ void main() {
           );
       final tasks = [
         task('canceled', 'https://example.com/a', DownloadStatus.canceled),
-        task('active', 'https://example.com/video/', DownloadStatus.downloading),
+        task(
+          'active',
+          'https://example.com/video/',
+          DownloadStatus.downloading,
+        ),
         task('done', 'https://example.com/done', DownloadStatus.completed),
       ];
-      expect(findDuplicateDownloadTask(tasks, 'https://EXAMPLE.com/video')?.id, 'active');
-      expect(findDuplicateDownloadTask(tasks, 'https://example.com/done')?.id, 'done');
+      expect(
+        findDuplicateDownloadTask(tasks, 'https://EXAMPLE.com/video')?.id,
+        'active',
+      );
+      expect(
+        findDuplicateDownloadTask(tasks, 'https://example.com/done')?.id,
+        'done',
+      );
       expect(findDuplicateDownloadTask(tasks, 'https://example.com/a'), isNull);
-      expect(findDuplicateDownloadTask(tasks, 'https://example.com/other'), isNull);
+      expect(
+        findDuplicateDownloadTask(tasks, 'https://example.com/other'),
+        isNull,
+      );
     });
 
     test('sanitizes filenames for Windows and avoids reserved names', () {
@@ -2099,10 +2118,7 @@ void main() {
         'https://example.com/video/42/',
         html,
       );
-      expect(
-        source?.streamUrl,
-        'https://cdn.example.com/stream/index.m3u8',
-      );
+      expect(source?.streamUrl, 'https://cdn.example.com/stream/index.m3u8');
     });
 
     test('discovers MacCMS episode links and the series title', () {
@@ -2120,7 +2136,11 @@ void main() {
       );
       expect(source, isNotNull);
       expect(source!.seriesTitle, '示例剧');
-      expect(source.episodes.map((episode) => episode.number).toList(), [1, 2, 3]);
+      expect(source.episodes.map((episode) => episode.number).toList(), [
+        1,
+        2,
+        3,
+      ]);
       expect(source.episodes[1].url, 'https://example.com/vodplay/6-1-2.html');
       expect(source.episodes[1].label, '第2集');
     });
@@ -2156,64 +2176,64 @@ void main() {
         cookies: const [],
         request:
             request ??
-            (_) async => const WebPlaybackResponse(
-              statusCode: 200,
-              body: '',
-            ),
+            (_) async => const WebPlaybackResponse(statusCode: 200, body: ''),
       );
     }
 
-    test('matches hosts, path and markers and extracts with htmlRegex', () async {
-      final rule = WebPlaybackRulePack.fromJson({
-        'id': 'example.regex',
-        'name': '示例正则规则',
-        'version': 2,
-        'match': {
-          'hosts': ['example.com', '*.example.com', '*.example.org'],
-          'pathRegex': r'/video/\d+',
-          'htmlContains': ['player_ok'],
-        },
-        'extract': {
-          'mode': 'htmlRegex',
-          'pattern': r'https?://[^"\s]+\.m3u8[^"\s]*',
-        },
-      });
-      expect(rule.name, '示例正则规则');
-      expect(rule.version, '2');
-      expect(rule.priority, 50);
-      const html =
-          '<html><head><title>示例视频</title></head><body>player_ok '
-          '<script>var s="https://cdn.example.com/video/index.m3u8";</script>'
-          '</body></html>';
-      expect(
-        rule.matches(Uri.parse('https://www.example.com/video/12/'), html),
-        isTrue,
-      );
-      expect(
-        rule.matches(Uri.parse('https://example.org/video/12/'), html),
-        isTrue,
-      );
-      expect(
-        rule.matches(Uri.parse('https://other.com/video/12/'), html),
-        isFalse,
-      );
-      expect(
-        rule.matches(Uri.parse('https://www.example.com/other/'), html),
-        isFalse,
-      );
-      expect(
-        rule.matches(
-          Uri.parse('https://www.example.com/video/12/'),
-          html.replaceAll('player_ok', 'x'),
-        ),
-        isFalse,
-      );
-      final source = await rule.resolve(
-        contextFor('https://www.example.com/video/12/', html),
-      );
-      expect(source?.streamUrl, 'https://cdn.example.com/video/index.m3u8');
-      expect(source?.title, '示例视频');
-    });
+    test(
+      'matches hosts, path and markers and extracts with htmlRegex',
+      () async {
+        final rule = WebPlaybackRulePack.fromJson({
+          'id': 'example.regex',
+          'name': '示例正则规则',
+          'version': 2,
+          'match': {
+            'hosts': ['example.com', '*.example.com', '*.example.org'],
+            'pathRegex': r'/video/\d+',
+            'htmlContains': ['player_ok'],
+          },
+          'extract': {
+            'mode': 'htmlRegex',
+            'pattern': r'https?://[^"\s]+\.m3u8[^"\s]*',
+          },
+        });
+        expect(rule.name, '示例正则规则');
+        expect(rule.version, '2');
+        expect(rule.priority, 50);
+        const html =
+            '<html><head><title>示例视频</title></head><body>player_ok '
+            '<script>var s="https://cdn.example.com/video/index.m3u8";</script>'
+            '</body></html>';
+        expect(
+          rule.matches(Uri.parse('https://www.example.com/video/12/'), html),
+          isTrue,
+        );
+        expect(
+          rule.matches(Uri.parse('https://example.org/video/12/'), html),
+          isTrue,
+        );
+        expect(
+          rule.matches(Uri.parse('https://other.com/video/12/'), html),
+          isFalse,
+        );
+        expect(
+          rule.matches(Uri.parse('https://www.example.com/other/'), html),
+          isFalse,
+        );
+        expect(
+          rule.matches(
+            Uri.parse('https://www.example.com/video/12/'),
+            html.replaceAll('player_ok', 'x'),
+          ),
+          isFalse,
+        );
+        final source = await rule.resolve(
+          contextFor('https://www.example.com/video/12/', html),
+        );
+        expect(source?.streamUrl, 'https://cdn.example.com/video/index.m3u8');
+        expect(source?.title, '示例视频');
+      },
+    );
 
     test('reads an inline JSON script and rejects encrypted configs', () async {
       final rule = WebPlaybackRulePack.fromJson({
@@ -2250,49 +2270,51 @@ void main() {
       );
     });
 
-    test('posts to a configured playback endpoint and reads the response', () async {
-      final rule = WebPlaybackRulePack.fromJson({
-        'id': 'example.post',
-        'name': '示例 POST 规则',
-        'priority': 70,
-        'match': {
-          'hosts': ['example.com'],
-          'htmlContains': ['playbackEndpoint'],
-        },
-        'extract': {
-          'mode': 'postJson',
-          'scriptId': 'cfg',
-          'endpointKey': 'playbackEndpoint',
-          'episodeKey': 'startEp',
-          'responsePath': 'data.streams.main',
-          'titlePath': 'title',
-        },
-      });
-      const html =
-          '<script id="cfg" type="application/json">'
-          '{"startEp":2,"title":"示例短剧","playbackEndpoint":"/api/play/__EP__"}'
-          '</script>';
-      WebPlaybackRequest? captured;
-      final context = contextFor(
-        'https://example.com/video/2/',
-        html,
-        request: (request) async {
-          captured = request;
-          return const WebPlaybackResponse(
-            statusCode: 200,
-            body:
-                '{"data":{"streams":{"main":"https://cdn.example.com/ep2/index.m3u8"}}}',
-          );
-        },
-      );
-      final source = await rule.resolve(context);
-      expect(captured?.method, 'POST');
-      expect(captured?.uri.toString(), 'https://example.com/api/play/2');
-      expect(captured?.body, '{}');
-      expect(source?.streamUrl, 'https://cdn.example.com/ep2/index.m3u8');
-      expect(source?.title, '示例短剧');
-      expect(source?.episode, 2);
-    });
+    test(
+      'posts to a configured playback endpoint and reads the response',
+      () async {
+        final rule = WebPlaybackRulePack.fromJson({
+          'id': 'example.post',
+          'name': '示例 POST 规则',
+          'priority': 70,
+          'match': {
+            'hosts': ['example.com'],
+            'htmlContains': ['playbackEndpoint'],
+          },
+          'extract': {
+            'mode': 'postJson',
+            'scriptId': 'cfg',
+            'endpointKey': 'playbackEndpoint',
+            'episodeKey': 'startEp',
+            'responsePath': 'data.streams.main',
+            'titlePath': 'title',
+          },
+        });
+        const html =
+            '<script id="cfg" type="application/json">'
+            '{"startEp":2,"title":"示例短剧","playbackEndpoint":"/api/play/__EP__"}'
+            '</script>';
+        WebPlaybackRequest? captured;
+        final context = contextFor(
+          'https://example.com/video/2/',
+          html,
+          request: (request) async {
+            captured = request;
+            return const WebPlaybackResponse(
+              statusCode: 200,
+              body: '{"data":{"streams":{"main":"https://cdn.example.com/ep2/index.m3u8"}}}',
+            );
+          },
+        );
+        final source = await rule.resolve(context);
+        expect(captured?.method, 'POST');
+        expect(captured?.uri.toString(), 'https://example.com/api/play/2');
+        expect(captured?.body, '{}');
+        expect(source?.streamUrl, 'https://cdn.example.com/ep2/index.m3u8');
+        expect(source?.title, '示例短剧');
+        expect(source?.episode, 2);
+      },
+    );
 
     test('validates rule pack fields', () {
       expect(
@@ -2302,7 +2324,9 @@ void main() {
       expect(
         () => WebPlaybackRulePack.fromJson({
           'id': 'example.bad',
-          'match': {'hosts': ['example.com']},
+          'match': {
+            'hosts': ['example.com'],
+          },
           'extract': {'mode': 'unknown'},
         }),
         throwsA(isA<WebPlaybackException>()),
@@ -2310,7 +2334,9 @@ void main() {
       expect(
         () => WebPlaybackRulePack.fromJson({
           'id': 'example.bad',
-          'match': {'hosts': ['example.com']},
+          'match': {
+            'hosts': ['example.com'],
+          },
           'extract': {'mode': 'htmlRegex', 'pattern': '['},
         }),
         throwsA(isA<WebPlaybackException>()),
@@ -2326,7 +2352,9 @@ void main() {
       expect(
         () => WebPlaybackRulePack.fromJson({
           'id': 'builtin.fake',
-          'match': {'hosts': ['example.com']},
+          'match': {
+            'hosts': ['example.com'],
+          },
           'extract': {'mode': 'htmlRegex', 'pattern': 'x'},
         }),
         throwsA(isA<WebPlaybackException>()),
@@ -2358,7 +2386,10 @@ void main() {
         contextFor('https://example.com/watch/2', html),
       );
       expect(source, isNotNull);
-      expect(source!.episodes.map((episode) => episode.number).toList(), [1, 2]);
+      expect(source!.episodes.map((episode) => episode.number).toList(), [
+        1,
+        2,
+      ]);
       expect(source.episodes.first.url, 'https://example.com/watch/1');
       expect(source.seriesTitle, '示例剧');
     });
@@ -2450,10 +2481,7 @@ void main() {
     });
 
     test('remote streams use the mpv buffer end', () {
-      final remote = MediaItem(
-        path: 'https://example.com/video',
-        title: '远程',
-      );
+      final remote = MediaItem(path: 'https://example.com/video', title: '远程');
       expect(
         downloadedRatioFor(
           media: remote,
@@ -2505,10 +2533,10 @@ void main() {
     });
 
     test('parses translated JSON arrays and strips reasoning/fences', () {
-      expect(
-        parseTranslatedBatch('```json\n["你好", "世界"]\n```', 2),
-        ['你好', '世界'],
-      );
+      expect(parseTranslatedBatch('```json\n["你好", "世界"]\n```', 2), [
+        '你好',
+        '世界',
+      ]);
       expect(
         parseTranslatedBatch(
           ' thinking\nreasoning here\n</think>\n```json\n["第一句", "第二句"]\n```',
@@ -2518,10 +2546,7 @@ void main() {
       );
       expect(parseTranslatedBatch('["只有一条"]', 2), isNull);
       expect(parseTranslatedBatch('没有 JSON', 1), isNull);
-      expect(
-        parseTranslatedBatch('{"translations": ["一行"]}', 1),
-        ['一行'],
-      );
+      expect(parseTranslatedBatch('{"translations": ["一行"]}', 1), ['一行']);
       expect(cleanTranslationContent('  译文  '), '译文');
       expect(cleanSingleTranslation('译文：你好'), '你好');
       expect(cleanSingleTranslation('"Hello"'), 'Hello');
@@ -2587,73 +2612,83 @@ void main() {
       }
     });
 
-    test('falls back to srt response format when verbose_json is rejected', () async {
-      final previousOverrides = HttpOverrides.current;
-      HttpOverrides.global = null;
-      final formats = <String>[];
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      server.listen((request) async {
-        final body = await utf8.decoder.bind(request).join();
-        final srt = body.contains('response_format"\r\n\r\nsrt');
-        formats.add(srt ? 'srt' : 'other');
-        if (!srt) {
-          request.response.statusCode = HttpStatus.badRequest;
-          request.response.write('{"error":"unsupported response_format"}');
-        } else {
-          request.response.headers.contentType = ContentType.text;
-          request.response.write(
-            '1\n00:00:00,000 --> 00:00:01,500\n云端口播第一句\n\n'
-            '2\n00:00:01,500 --> 00:00:03,000\n云端口播第二句\n\n',
+    test(
+      'falls back to srt response format when verbose_json is rejected',
+      () async {
+        final previousOverrides = HttpOverrides.current;
+        HttpOverrides.global = null;
+        final formats = <String>[];
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        server.listen((request) async {
+          final body = await utf8.decoder.bind(request).join();
+          final srt = body.contains('response_format"\r\n\r\nsrt');
+          formats.add(srt ? 'srt' : 'other');
+          if (!srt) {
+            request.response.statusCode = HttpStatus.badRequest;
+            request.response.write('{"error":"unsupported response_format"}');
+          } else {
+            request.response.headers.contentType = ContentType.text;
+            request.response.write(
+              '1\n00:00:00,000 --> 00:00:01,500\n云端口播第一句\n\n'
+              '2\n00:00:01,500 --> 00:00:03,000\n云端口播第二句\n\n',
+            );
+          }
+          await request.response.close();
+        });
+        final temp = await Directory.systemTemp.createTemp('lumareel_asr_srt_');
+        try {
+          final audio = File(p.join(temp.path, 'audio.mp3'));
+          await audio.writeAsBytes([1, 2, 3, 4]);
+          final provider = OpenAiCompatibleAsrProvider(
+            apiKey: 'test-key',
+            baseUrl: 'http://127.0.0.1:${server.port}/v1',
+            model: 'whisper-large-v3',
           );
+          final segments = await provider.transcribe(audio.path);
+          expect(segments, hasLength(2));
+          expect(segments.first.text, '云端口播第一句');
+          expect(segments.last.endMs, 3000);
+          expect(formats, ['other', 'srt']);
+        } finally {
+          HttpOverrides.global = previousOverrides;
+          await server.close(force: true);
+          await temp.delete(recursive: true);
         }
-        await request.response.close();
-      });
-      final temp = await Directory.systemTemp.createTemp('lumareel_asr_srt_');
-      try {
-        final audio = File(p.join(temp.path, 'audio.mp3'));
-        await audio.writeAsBytes([1, 2, 3, 4]);
-        final provider = OpenAiCompatibleAsrProvider(
-          apiKey: 'test-key',
-          baseUrl: 'http://127.0.0.1:${server.port}/v1',
-          model: 'whisper-large-v3',
-        );
-        final segments = await provider.transcribe(audio.path);
-        expect(segments, hasLength(2));
-        expect(segments.first.text, '云端口播第一句');
-        expect(segments.last.endMs, 3000);
-        expect(formats, ['other', 'srt']);
-      } finally {
-        HttpOverrides.global = previousOverrides;
-        await server.close(force: true);
-        await temp.delete(recursive: true);
-      }
-    });
+      },
+    );
   });
 
   group('subtitle filter', () {
-    test('removes non-speech annotations, speaker markers and noise-only cues', () {
-      expect(cleanSubtitleText('[Music]'), '');
-      expect(cleanSubtitleText('[音乐] · [MUSIC]'), '');
-      expect(cleanSubtitleText('[无音频] · [BLANK_AUDIO]'), '');
-      expect(cleanSubtitleText('[音乐] . [MUSIC]'), '');
-      expect(cleanSubtitleText('>>'), '');
-      expect(cleanSubtitleText('>> 你好'), '你好');
-      expect(cleanSubtitleText('Hello >> world'), 'Hello world');
-      expect(cleanSubtitleText('>> [Music] >>'), '');
-      expect(cleanSubtitleText('[Music] Hello'), 'Hello');
-      expect(cleanSubtitleText('(applause)'), '');
-      expect(cleanSubtitleText('♪ La la ♪'), 'La la');
-      expect(cleanSubtitleText('Hello.'), 'Hello.');
-      expect(cleanSubtitleText('音乐'), '');
-      expect(cleanSubtitleText('你好，[音乐]'), '你好');
-      expect(cleanSubtitleText('第一行\n[音乐]\n第二行'), '第一行\n第二行');
-    });
+    test(
+      'removes non-speech annotations, speaker markers and noise-only cues',
+      () {
+        expect(cleanSubtitleText('[Music]'), '');
+        expect(cleanSubtitleText('[音乐] · [MUSIC]'), '');
+        expect(cleanSubtitleText('[无音频] · [BLANK_AUDIO]'), '');
+        expect(cleanSubtitleText('[音乐] . [MUSIC]'), '');
+        expect(cleanSubtitleText('>>'), '');
+        expect(cleanSubtitleText('>> 你好'), '你好');
+        expect(cleanSubtitleText('Hello >> world'), 'Hello world');
+        expect(cleanSubtitleText('>> [Music] >>'), '');
+        expect(cleanSubtitleText('[Music] Hello'), 'Hello');
+        expect(cleanSubtitleText('(applause)'), '');
+        expect(cleanSubtitleText('♪ La la ♪'), 'La la');
+        expect(cleanSubtitleText('Hello.'), 'Hello.');
+        expect(cleanSubtitleText('音乐'), '');
+        expect(cleanSubtitleText('你好，[音乐]'), '你好');
+        expect(cleanSubtitleText('第一行\n[音乐]\n第二行'), '第一行\n第二行');
+      },
+    );
 
     test('filters segments and loaded cues while keeping kept timings', () {
       final segments = filterSubtitleSegments([
         const SubtitleSegment(startMs: 0, endMs: 1000, text: '[音乐]'),
         const SubtitleSegment(startMs: 1000, endMs: 2000, text: '>> 你好'),
-        const SubtitleSegment(startMs: 2000, endMs: 3000, text: '[BLANK_AUDIO]'),
+        const SubtitleSegment(
+          startMs: 2000,
+          endMs: 3000,
+          text: '[BLANK_AUDIO]',
+        ),
       ]);
       expect(segments, hasLength(1));
       expect(segments.first.text, '你好');
@@ -2685,11 +2720,7 @@ void main() {
             'dropPatterns': ['订阅关注'],
             'noisePhrases': ['广告时间'],
             'sourceReplacements': [
-              {
-                'pattern': '旧人名',
-                'replacement': '标准人名',
-                'caseSensitive': false,
-              },
+              {'pattern': '旧人名', 'replacement': '标准人名', 'caseSensitive': false},
             ],
             'translationReplacements': [
               {'pattern': '旧译名', 'replacement': '标准译名'},
@@ -2723,6 +2754,7 @@ void main() {
                 'sourceReplacements': [
                   {'pattern': '错误名', 'replacement': '正确名'},
                 ],
+                'userPrompt': '修正同音错词并补全标点。',
               },
               'translate': {
                 'promptSuffix': '保持自然的字幕语气。',
@@ -2738,6 +2770,7 @@ void main() {
                 'translationReplacements': [
                   {'pattern': '旧译', 'replacement': '新译'},
                 ],
+                'userPrompt': '让译文更口语化。',
               },
             },
           }),
@@ -2763,16 +2796,10 @@ void main() {
           catalog.issues.any((issue) => issue.contains('bad-regex.json')),
           isTrue,
         );
-        expect(
-          cleanSubtitleText('◆ [音乐] 广告', profile: profile),
-          '广告',
-        );
+        expect(cleanSubtitleText('◆ [音乐] 广告', profile: profile), '广告');
         expect(cleanSubtitleText('订阅关注 [音乐]', profile: profile), '');
         expect(cleanSubtitleText('广告时间', profile: profile), '');
-        expect(
-          cleanSubtitleText('[音乐] 旧人名来了', profile: profile),
-          '标准人名来了',
-        );
+        expect(cleanSubtitleText('[音乐] 旧人名来了', profile: profile), '标准人名来了');
         expect(
           cleanSubtitleText('旧译名', profile: profile, translated: true),
           '标准译名',
@@ -2800,11 +2827,7 @@ void main() {
           '语音识别可以转写字幕',
         );
         expect(
-          applySubtitleTermRemaps(
-            '耳语可以转写字幕',
-            '其他内容',
-            profile.termRemaps,
-          ),
+          applySubtitleTermRemaps('耳语可以转写字幕', '其他内容', profile.termRemaps),
           '耳语可以转写字幕',
         );
         expect(
@@ -2824,6 +2847,9 @@ void main() {
         expect(cleanSubtitleText('赞助 [音乐]', profile: v2), '');
         expect(cleanSubtitleText('片尾曲', profile: v2), '');
         expect(v2.translationPromptSuffix, '保持自然的字幕语气。');
+        expect(v2.recognizeUserPrompt, '修正同音错词并补全标点。');
+        expect(v2.postTranslateUserPrompt, '让译文更口语化。');
+        expect(v2.hasAnyPromptStage, isTrue);
         expect(v2.termRemaps, hasLength(1));
         expect(cleanSubtitleText('旧译', profile: v2, translated: true), '新译');
         expect(
@@ -2870,9 +2896,7 @@ void main() {
             'recognize': {
               'stripPatterns': ['^◆\\s*'],
             },
-            'translate': {
-              'promptSuffix': '保持自然语气。',
-            },
+            'translate': {'promptSuffix': '保持自然语气。'},
           },
         });
         final sourceFile = File(p.join(sourceDir.path, 'my-private.json'));
@@ -2922,11 +2946,612 @@ void main() {
         await removeSubtitleProfile('private.io', directory: libraryDir);
         expect(await importedFile.exists(), isFalse);
         final catalog = await loadSubtitleProfileCatalog(directory: libraryDir);
-        expect(catalog.profiles.any((profile) => profile.id == 'private.io'), isFalse);
+        expect(
+          catalog.profiles.any((profile) => profile.id == 'private.io'),
+          isFalse,
+        );
       } finally {
         await temp.delete(recursive: true);
       }
     });
+
+    test('saves user prompts into private profiles and rejects invalid prompt types', () async {
+      final temp = await Directory.systemTemp.createTemp(
+        'lumareel_profile_prompt_test_',
+      );
+      try {
+        final profileFile = File(p.join(temp.path, 'private.prompt.json'));
+        await profileFile.writeAsString(
+          jsonEncode({
+            'version': 2,
+            'id': 'private.prompt',
+            'name': '提示词测试',
+            'stages': {
+              'recognize': {
+                'stripPatterns': ['^◆\\s*'],
+              },
+              'translate': {'promptSuffix': '保持自然语气。'},
+              'postTranslate': {
+                'translationReplacements': [
+                  {'pattern': '旧译', 'replacement': '新译'},
+                ],
+              },
+            },
+          }),
+        );
+        final savedId = await saveSubtitleProfilePrompts(
+          'private.prompt',
+          recognizeUserPrompt: '  修正同音错词。 ',
+          postTranslateUserPrompt: '让译文更口语化。',
+          translationPromptSuffix: '保持自然的字幕语气。',
+          directory: temp,
+        );
+        expect(savedId, 'private.prompt');
+        var catalog = await loadSubtitleProfileCatalog(directory: temp);
+        var profile = catalog.profiles.firstWhere(
+          (candidate) => candidate.id == 'private.prompt',
+        );
+        expect(profile.recognizeUserPrompt, '修正同音错词。');
+        expect(profile.postTranslateUserPrompt, '让译文更口语化。');
+        expect(profile.stripPatterns, hasLength(1));
+        expect(profile.translationPromptSuffix, '保持自然的字幕语气。');
+        expect(profile.translationReplacements, hasLength(1));
+
+        await saveSubtitleProfilePrompts(
+          'private.prompt',
+          recognizeUserPrompt: '',
+          postTranslateUserPrompt: '只保留润色提示词',
+          translationPromptSuffix: '',
+          directory: temp,
+        );
+        catalog = await loadSubtitleProfileCatalog(directory: temp);
+        profile = catalog.profiles.firstWhere(
+          (candidate) => candidate.id == 'private.prompt',
+        );
+        expect(profile.recognizeUserPrompt, isEmpty);
+        expect(profile.translationPromptSuffix, isEmpty);
+        expect(profile.postTranslateUserPrompt, '只保留润色提示词');
+
+        await File(p.join(temp.path, 'bad-prompt.json')).writeAsString(
+          jsonEncode({
+            'version': 2,
+            'id': 'private.badprompt',
+            'stages': {
+              'recognize': {'userPrompt': 123},
+            },
+          }),
+        );
+        catalog = await loadSubtitleProfileCatalog(directory: temp);
+        expect(
+          catalog.issues.any(
+            (issue) =>
+                issue.contains('bad-prompt.json') &&
+                issue.contains('stages.recognize.userPrompt 必须是字符串'),
+          ),
+          isTrue,
+        );
+        expect(
+          catalog.profiles.any((item) => item.id == 'private.badprompt'),
+          isFalse,
+        );
+        await expectLater(
+          saveSubtitleProfilePrompts(
+            subtitleDefaultProfileId,
+            recognizeUserPrompt: 'x',
+            postTranslateUserPrompt: '',
+            directory: temp,
+          ),
+          throwsA(isA<SubtitleProfileException>()),
+        );
+      } finally {
+        await temp.delete(recursive: true);
+      }
+    });
+
+    test('starter profile template is valid JSON with prompt fields', () {
+      final decoded =
+          jsonDecode(subtitleProfileExampleTemplate) as Map<String, dynamic>;
+      final stages = decoded['stages'] as Map<String, dynamic>;
+      expect(stages['recognize']['userPrompt'], isNotEmpty);
+      expect(stages['translate']['promptSuffix'], isNotEmpty);
+      expect(stages['postTranslate']['userPrompt'], isNotEmpty);
+    });
+  });
+
+  group('subtitle prompt optimizer', () {
+    test('builds fixed system constraints and custom user prompts', () {
+      final recognizeSystem = buildSubtitleOptimizerSystemPrompt(
+        stage: SubtitlePromptStage.recognize,
+        lineCount: 2,
+      );
+      expect(recognizeSystem, contains('exactly 2'));
+      expect(
+        recognizeSystem,
+        contains('Never merge, split, drop, add, reorder or renumber lines'),
+      );
+      expect(recognizeSystem, contains('Do not translate'));
+      expect(recognizeSystem, contains('cannot override these hard rules'));
+
+      final postSystem = buildSubtitleOptimizerSystemPrompt(
+        stage: SubtitlePromptStage.postTranslate,
+        lineCount: 3,
+        targetLanguage: '简体中文',
+      );
+      expect(postSystem, contains('exactly 3'));
+      expect(postSystem, contains('Keep the target language (简体中文)'));
+      expect(postSystem, contains('"source"'));
+      expect(postSystem, contains('"translation"'));
+      expect(
+        postSystem,
+        contains('Never merge, split, drop, add, reorder or renumber items'),
+      );
+
+      const terms = [
+        SubtitleTermRemap(
+          sourceTerms: ['Whisper'],
+          target: '语音识别',
+          aliases: ['耳语'],
+        ),
+      ];
+      final recognizeUser = buildSubtitleOptimizerUserPrompt(
+        stage: SubtitlePromptStage.recognize,
+        texts: ['hello', 'world'],
+        userPrompt: '修正同音错词。',
+        sceneContext: '悬疑剧对白',
+        terms: terms,
+      );
+      expect(recognizeUser, contains('修正同音错词。'));
+      expect(recognizeUser, contains('悬疑剧对白'));
+      expect(recognizeUser, contains('Keep these source spellings: Whisper'));
+      expect(recognizeUser, contains('["hello","world"]'));
+      expect(
+        recognizeUser,
+        contains('Return ONLY the JSON array of 2 revised source lines'),
+      );
+
+      final postUser = buildSubtitleOptimizerUserPrompt(
+        stage: SubtitlePromptStage.postTranslate,
+        texts: ['你好'],
+        sources: ['Hello'],
+        userPrompt: '让对白更口语化。',
+        sceneContext: '悬疑剧对白',
+        terms: terms,
+      );
+      expect(postUser, contains('让对白更口语化。'));
+      expect(postUser, contains('"source":"Hello"'));
+      expect(postUser, contains('"translation":"你好"'));
+      expect(postUser, contains('Whisper => 语音识别'));
+      expect(
+        postUser,
+        contains('Return ONLY the JSON array of 1 revised translations'),
+      );
+    });
+
+    test(
+      'sends system/user prompts to chat completions and parses results',
+      () async {
+        final previousOverrides = HttpOverrides.current;
+        HttpOverrides.global = null;
+        final requests = <Map<String, dynamic>>[];
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        server.listen((request) async {
+          final body = await utf8.decoder.bind(request).join();
+          requests.add({
+            'path': request.uri.path,
+            'auth': request.headers.value(HttpHeaders.authorizationHeader),
+            'body': jsonDecode(body) as Map<String, dynamic>,
+          });
+          request.response.headers.contentType = ContentType.json;
+          request.response.write(
+            jsonEncode({
+              'choices': [
+                {
+                  'message': {'content': '["润色一","润色二"]'},
+                },
+              ],
+            }),
+          );
+          await request.response.close();
+        });
+        try {
+          final provider = OpenAiCompatibleTranslationProvider(
+            apiKey: 'test-key',
+            baseUrl: 'http://127.0.0.1:${server.port}/v1',
+            model: 'mock-polish',
+          );
+          final result = await provider.optimizeLines(
+            stage: SubtitlePromptStage.postTranslate,
+            texts: ['译文一', '译文二'],
+            sources: ['Source one', 'Source two'],
+            targetLanguage: '简体中文',
+            userPrompt: '让对白更口语化。',
+            sceneContext: '悬疑剧对白',
+            terms: const [
+              SubtitleTermRemap(sourceTerms: ['Whisper'], target: '语音识别'),
+            ],
+          );
+          expect(result.lines, ['润色一', '润色二']);
+          expect(result.fallbackCount, 0);
+          expect(requests, hasLength(1));
+          expect(requests.first['path'], '/v1/chat/completions');
+          expect(requests.first['auth'], 'Bearer test-key');
+          final payload = requests.first['body'] as Map<String, dynamic>;
+          expect(payload['model'], 'mock-polish');
+          expect(payload['temperature'], 0.2);
+          final messages = payload['messages'] as List;
+          expect(messages, hasLength(2));
+          expect(messages[0]['role'], 'system');
+          expect(messages[0]['content'], contains('HARD RULES'));
+          expect(
+            messages[0]['content'],
+            contains('Keep the target language (简体中文)'),
+          );
+          expect(messages[1]['role'], 'user');
+          expect(messages[1]['content'], contains('让对白更口语化。'));
+          expect(messages[1]['content'], contains('"source":"Source one"'));
+          expect(messages[1]['content'], contains('Whisper => 语音识别'));
+        } finally {
+          HttpOverrides.global = previousOverrides;
+          await server.close(force: true);
+        }
+      },
+    );
+
+    test(
+      'keeps originals and splits batches when model output is malformed',
+      () async {
+        final previousOverrides = HttpOverrides.current;
+        HttpOverrides.global = null;
+        var requestCount = 0;
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        server.listen((request) async {
+          requestCount++;
+          await utf8.decoder.bind(request).join();
+          request.response.headers.contentType = ContentType.json;
+          request.response.write(
+            jsonEncode({
+              'choices': [
+                {
+                  'message': {'content': '{"not":"an array"}'},
+                },
+              ],
+            }),
+          );
+          await request.response.close();
+        });
+        try {
+          final provider = OpenAiCompatibleTranslationProvider(
+            apiKey: 'test-key',
+            baseUrl: 'http://127.0.0.1:${server.port}/v1',
+            model: 'mock-polish',
+          );
+          final result = await provider.optimizeLines(
+            stage: SubtitlePromptStage.recognize,
+            texts: ['原文一', '原文二'],
+            targetLanguage: '',
+            userPrompt: '修正错词。',
+          );
+          expect(result.lines, ['原文一', '原文二']);
+          expect(result.fallbackCount, 2);
+          expect(requestCount, 3);
+        } finally {
+          HttpOverrides.global = previousOverrides;
+          await server.close(force: true);
+        }
+      },
+    );
+
+    test('pipeline polishes translations and re-applies term rules after the prompt', () async {
+      final temp = await Directory.systemTemp.createTemp(
+        'lumareel_prompt_pipeline_test_',
+      );
+      try {
+        final video = p.join(temp.path, 'demo.mp4');
+        await File(video).writeAsBytes([0]);
+        final originalPath = p.join(temp.path, 'demo.lumareel.srt');
+        const segments = [
+          SubtitleSegment(
+            startMs: 100,
+            endMs: 900,
+            text: 'Whisper can transcribe',
+          ),
+          SubtitleSegment(startMs: 1000, endMs: 1800, text: 'Hello world'),
+        ];
+        await File(originalPath).writeAsString(formatSrt(segments));
+        final profile = SubtitleOptimizationProfile(
+          id: 'private.prompt',
+          name: '提示词测试',
+          description: '悬疑剧对白',
+          postTranslateUserPrompt: '让对白更口语化。',
+          termRemaps: const [
+            SubtitleTermRemap(
+              sourceTerms: ['Whisper'],
+              target: '语音识别',
+              aliases: ['耳语'],
+            ),
+          ],
+          translationReplacements: [
+            SubtitleReplacement(pattern: RegExp('旧译'), replacement: '新译'),
+          ],
+        );
+        final optimizer = _FakePromptOptimizer(
+          transform: (stage, texts, sources) => ['耳语可以转写字幕', '新译你好世界'],
+        );
+        final stages = <SubtitleStage>[];
+        final pipeline = SubtitlePipeline(
+          translator: _MapTranslator(['耳语可以转写', '旧译你好']),
+          targetLanguage: '简体中文',
+          useTranslation: true,
+          profile: profile,
+          promptOptimizer: optimizer,
+        );
+        final result = await pipeline.translateAndExport(
+          SubtitleRecognitionResult(
+            originalPath: originalPath,
+            segments: segments,
+          ),
+          video,
+          onStage: (stage, _) => stages.add(stage),
+        );
+        expect(stages, [
+          SubtitleStage.translating,
+          SubtitleStage.optimizing,
+          SubtitleStage.exporting,
+        ]);
+        expect(optimizer.lastStage, SubtitlePromptStage.postTranslate);
+        expect(optimizer.lastUserPrompt, '让对白更口语化。');
+        expect(optimizer.lastSceneContext, '悬疑剧对白');
+        expect(optimizer.lastTargetLanguage, '简体中文');
+        expect(optimizer.lastSources, [
+          'Whisper can transcribe',
+          'Hello world',
+        ]);
+        expect(optimizer.lastTexts, ['语音识别可以转写', '新译你好']);
+        expect(optimizer.lastTerms, hasLength(1));
+        expect(result.warnings, isEmpty);
+        final translated = parseSrt(
+          await File(result.translatedPath!).readAsString(),
+        );
+        expect(translated.map((cue) => cue.text).toList(), [
+          '语音识别可以转写字幕',
+          '新译你好世界',
+        ]);
+        expect(translated.first.startMs, 100);
+        expect(translated.last.endMs, 1800);
+        final dual = parseSrt(await File(result.dualPath!).readAsString());
+        expect(dual.first.text, '语音识别可以转写字幕\nWhisper can transcribe');
+      } finally {
+        await temp.delete(recursive: true);
+      }
+    });
+
+    test('pipeline keeps unpolished translations and warns when prompt stage fails', () async {
+      final temp = await Directory.systemTemp.createTemp(
+        'lumareel_prompt_fallback_test_',
+      );
+      try {
+        final video = p.join(temp.path, 'demo.mp4');
+        await File(video).writeAsBytes([0]);
+        final originalPath = p.join(temp.path, 'demo.lumareel.srt');
+        const segments = [
+          SubtitleSegment(startMs: 100, endMs: 900, text: 'Hello'),
+          SubtitleSegment(startMs: 1000, endMs: 1800, text: 'World'),
+        ];
+        await File(originalPath).writeAsString(formatSrt(segments));
+        final pipeline = SubtitlePipeline(
+          translator: _MapTranslator(['译文一', '译文二']),
+          targetLanguage: '简体中文',
+          useTranslation: true,
+          profile: const SubtitleOptimizationProfile(
+            id: 'private.promptfail',
+            name: '提示词回退测试',
+            postTranslateUserPrompt: '让对白更口语化。',
+          ),
+          promptOptimizer: _FakePromptOptimizer(
+            error: const FormatException('mock timeout'),
+          ),
+        );
+        final result = await pipeline.translateAndExport(
+          SubtitleRecognitionResult(
+            originalPath: originalPath,
+            segments: segments,
+          ),
+          video,
+        );
+        expect(
+          parseSrt(await File(result.translatedPath!).readAsString())
+              .map((cue) => cue.text)
+              .toList(),
+          ['译文一', '译文二'],
+        );
+        expect(result.warnings, hasLength(1));
+        expect(result.warnings.first, contains('译后提示词润色失败'));
+        expect(result.warnings.first, contains('mock timeout'));
+      } finally {
+        await temp.delete(recursive: true);
+      }
+    });
+
+    test(
+      'pipeline reports partial prompt fallback counts as warnings',
+      () async {
+        final temp = await Directory.systemTemp.createTemp(
+          'lumareel_prompt_partial_test_',
+        );
+        try {
+          final video = p.join(temp.path, 'demo.mp4');
+          await File(video).writeAsBytes([0]);
+          final originalPath = p.join(temp.path, 'demo.lumareel.srt');
+          const segments = [
+            SubtitleSegment(startMs: 100, endMs: 900, text: 'Hello'),
+          ];
+          await File(originalPath).writeAsString(formatSrt(segments));
+          final pipeline = SubtitlePipeline(
+            translator: _MapTranslator(['译文一']),
+            targetLanguage: '简体中文',
+            useTranslation: true,
+            profile: const SubtitleOptimizationProfile(
+              id: 'private.promptpartial',
+              name: '提示词部分回退测试',
+              postTranslateUserPrompt: '让对白更口语化。',
+            ),
+            promptOptimizer: _FakePromptOptimizer(fallbackCount: 1),
+          );
+          final result = await pipeline.translateAndExport(
+            SubtitleRecognitionResult(
+              originalPath: originalPath,
+              segments: segments,
+            ),
+            video,
+          );
+          expect(result.warnings, hasLength(1));
+          expect(result.warnings.first, contains('译后润色有 1 行未通过校验'));
+        } finally {
+          await temp.delete(recursive: true);
+        }
+      },
+    );
+
+    test(
+      'pipeline proofs source lines before writing the original SRT',
+      () async {
+        final appData = Platform.environment['APPDATA'];
+        final ffmpeg = appData == null
+            ? ''
+            : p.join(
+                appData,
+                'com.lumareel',
+                'lumareel',
+                'tools',
+                'ffmpeg.exe',
+              );
+        if (ffmpeg.isEmpty || !File(ffmpeg).existsSync()) {
+          markTestSkipped('ffmpeg tool not installed on this machine');
+          return;
+        }
+        final temp = await Directory.systemTemp.createTemp(
+          'lumareel_prompt_recognize_test_',
+        );
+        try {
+          final video = p.join(temp.path, 'demo.mp4');
+          final make = await Process.run(ffmpeg, [
+            '-hide_banner',
+            '-loglevel',
+            'error',
+            '-y',
+            '-f',
+            'lavfi',
+            '-i',
+            'color=c=black:s=64x64:d=1',
+            '-f',
+            'lavfi',
+            '-i',
+            'sine=frequency=440:duration=1',
+            '-shortest',
+            video,
+          ]);
+          expect(make.exitCode, 0, reason: make.stderr.toString());
+          final optimizer = _FakePromptOptimizer(
+            transform: (stage, texts, sources) => ['你好呀', '世界啊'],
+          );
+          final stages = <SubtitleStage>[];
+          final pipeline = SubtitlePipeline(
+            ffmpegPath: ffmpeg,
+            asr: _FakeAsr(),
+            profile: const SubtitleOptimizationProfile(
+              id: 'private.recognize',
+              name: '识别校对测试',
+              recognizeUserPrompt: '修正识别错误并补全标点。',
+            ),
+            promptOptimizer: optimizer,
+          );
+          final result = await pipeline.recognize(
+            video,
+            onStage: (stage, _) => stages.add(stage),
+          );
+          expect(stages, contains(SubtitleStage.optimizing));
+          expect(optimizer.lastStage, SubtitlePromptStage.recognize);
+          expect(optimizer.lastUserPrompt, '修正识别错误并补全标点。');
+          expect(optimizer.lastTexts, ['你好', '世界']);
+          expect(optimizer.lastSources, isEmpty);
+          expect(optimizer.lastTargetLanguage, '');
+          expect(result.warnings, isEmpty);
+          final original = parseSrt(
+            await File(result.originalPath).readAsString(),
+          );
+          expect(original.map((cue) => cue.text).toList(), ['你好呀', '世界啊']);
+          expect(original.first.startMs, 100);
+          expect(original.last.endMs, 1800);
+        } finally {
+          await temp.delete(recursive: true);
+        }
+      },
+    );
+
+    test(
+      'pipeline keeps source lines and warns when recognize prompt fails',
+      () async {
+        final appData = Platform.environment['APPDATA'];
+        final ffmpeg = appData == null
+            ? ''
+            : p.join(
+                appData,
+                'com.lumareel',
+                'lumareel',
+                'tools',
+                'ffmpeg.exe',
+              );
+        if (ffmpeg.isEmpty || !File(ffmpeg).existsSync()) {
+          markTestSkipped('ffmpeg tool not installed on this machine');
+          return;
+        }
+        final temp = await Directory.systemTemp.createTemp(
+          'lumareel_prompt_recognize_fail_test_',
+        );
+        try {
+          final video = p.join(temp.path, 'demo.mp4');
+          final make = await Process.run(ffmpeg, [
+            '-hide_banner',
+            '-loglevel',
+            'error',
+            '-y',
+            '-f',
+            'lavfi',
+            '-i',
+            'color=c=black:s=64x64:d=1',
+            '-f',
+            'lavfi',
+            '-i',
+            'sine=frequency=440:duration=1',
+            '-shortest',
+            video,
+          ]);
+          expect(make.exitCode, 0, reason: make.stderr.toString());
+          final pipeline = SubtitlePipeline(
+            ffmpegPath: ffmpeg,
+            asr: _FakeAsr(),
+            profile: const SubtitleOptimizationProfile(
+              id: 'private.recognizefail',
+              name: '识别校对回退测试',
+              recognizeUserPrompt: '修正识别错误。',
+            ),
+            promptOptimizer: _FakePromptOptimizer(
+              error: const FormatException('mock proofread failure'),
+            ),
+          );
+          final result = await pipeline.recognize(video);
+          final original = parseSrt(
+            await File(result.originalPath).readAsString(),
+          );
+          expect(original.map((cue) => cue.text).toList(), ['你好', '世界']);
+          expect(result.warnings, hasLength(1));
+          expect(result.warnings.first, contains('识别后提示词校对失败'));
+          expect(result.warnings.first, contains('mock proofread failure'));
+        } finally {
+          await temp.delete(recursive: true);
+        }
+      },
+    );
   });
 
   group('playback loop mode', () {
@@ -2934,14 +3559,16 @@ void main() {
       expect(PlaybackLoopMode.off.next, PlaybackLoopMode.list);
       expect(PlaybackLoopMode.list.next, PlaybackLoopMode.single);
       expect(PlaybackLoopMode.single.next, PlaybackLoopMode.off);
-      expect(
-        PlaybackLoopMode.values.map((mode) => mode.label).toList(),
-        ['不循环', '列表循环', '单视频循环'],
-      );
-      expect(
-        PlaybackLoopMode.values.map((mode) => mode.shortLabel).toList(),
-        ['不循环', '列表', '单视频'],
-      );
+      expect(PlaybackLoopMode.values.map((mode) => mode.label).toList(), [
+        '不循环',
+        '列表循环',
+        '单视频循环',
+      ]);
+      expect(PlaybackLoopMode.values.map((mode) => mode.shortLabel).toList(), [
+        '不循环',
+        '列表',
+        '单视频',
+      ]);
       expect(PlaybackLoopMode.single.description, contains('重播'));
     });
   });
@@ -3120,7 +3747,6 @@ void main() {
       expect(oneLineBottom - highBottom, greaterThan(200));
     });
   });
-
 }
 
 class _FakeAsr implements AsrProvider {
@@ -3153,9 +3779,7 @@ class _CloudFakeAsr implements AsrProvider {
   @override
   Future<List<SubtitleSegment>> transcribe(String audioPath) async {
     audioSeen = audioPath;
-    return const [
-      SubtitleSegment(startMs: 0, endMs: 1000, text: '云端口播'),
-    ];
+    return const [SubtitleSegment(startMs: 0, endMs: 1000, text: '云端口播')];
   }
 }
 
@@ -3174,4 +3798,73 @@ class _FakeTranslator implements TranslationProvider {
     required String targetLanguage,
     String? promptSuffix,
   }) async => texts.map((text) => '翻译：$text').toList();
+}
+
+class _MapTranslator implements TranslationProvider {
+  _MapTranslator(this.results);
+
+  final List<String> results;
+
+  @override
+  String get id => 'fake-map-mt';
+  @override
+  String get displayName => 'Map Translator';
+  @override
+  bool get isLocal => true;
+  @override
+  bool get isAvailable => true;
+  @override
+  Future<List<String>> translate(
+    List<String> texts, {
+    required String targetLanguage,
+    String? promptSuffix,
+  }) async => List<String>.from(results);
+}
+
+class _FakePromptOptimizer implements SubtitlePromptOptimizer {
+  _FakePromptOptimizer({this.transform, this.fallbackCount = 0, this.error});
+
+  final List<String> Function(
+    SubtitlePromptStage stage,
+    List<String> texts,
+    List<String> sources,
+  )?
+  transform;
+  final int fallbackCount;
+  final Object? error;
+
+  SubtitlePromptStage? lastStage;
+  List<String>? lastTexts;
+  List<String>? lastSources;
+  String? lastTargetLanguage;
+  String? lastUserPrompt;
+  String? lastSceneContext;
+  List<SubtitleTermRemap>? lastTerms;
+
+  @override
+  Future<SubtitlePromptOptimizationResult> optimizeLines({
+    required SubtitlePromptStage stage,
+    required List<String> texts,
+    required String targetLanguage,
+    required String userPrompt,
+    String sceneContext = '',
+    List<String> sources = const [],
+    List<SubtitleTermRemap> terms = const [],
+  }) async {
+    lastStage = stage;
+    lastTexts = List<String>.from(texts);
+    lastSources = List<String>.from(sources);
+    lastTargetLanguage = targetLanguage;
+    lastUserPrompt = userPrompt;
+    lastSceneContext = sceneContext;
+    lastTerms = List<SubtitleTermRemap>.from(terms);
+    if (error != null) throw error!;
+    final revised = transform == null
+        ? List<String>.from(texts)
+        : transform!(stage, texts, sources);
+    return SubtitlePromptOptimizationResult(
+      lines: revised,
+      fallbackCount: fallbackCount,
+    );
+  }
 }
