@@ -1,0 +1,45 @@
+{
+  "version": 2,
+  "id": "av.fantasy-roleplay",
+  "name": "AV 奇幻/Cosplay/角色扮演",
+  "description": "奇幻/角色扮演/Cosplay 题材包：统一设定名词、称号、种族/职业名与口癖，保留中二、仪式感与角色扮演语气，不做现实化改写或设定科普。关键词为示例，请按自己的文件名习惯增删。",
+  "match": {
+    "filenameKeywords": [
+      "fantasy",
+      "roleplay",
+      "role-play",
+      "cosplay",
+      "costume",
+      "ファンタジー",
+      "コスプレ",
+      "ロールプレイ",
+      "奇幻",
+      "幻想",
+      "角色扮演",
+      "異世界",
+      "异世界",
+      "魔法",
+      "勇者",
+      "판타지",
+      "코스프레"
+    ],
+    "priority": 50
+  },
+  "stages": {
+    "recognize": {
+      "stripPatterns": [],
+      "dropPatterns": [],
+      "noisePhrases": [],
+      "sourceReplacements": [],
+      "userPrompt": "奇幻/角色扮演对白校对：保留设定名词、称号、种族/职业名、魔法/技能名与角色口癖；专名按词表或固定写法统一，不确定时保留原文，不要按现实语境改写；不要把中二、夸张或仪式感的台词压成日常口语。"
+    },
+    "translate": {
+      "promptSuffix": "奇幻/角色扮演/变装题材：保留设定感、称号、咒语/技能名与角色口癖；译文自然可懂，但不要把中二、夸张或仪式感的台词全部日常化；专名遵循术语表，设定词首现可保留原词；不要改世界观。",
+      "glossary": []
+    },
+    "postTranslate": {
+      "translationReplacements": [],
+      "userPrompt": "核对称号、种族/职业名、技能/魔法名、角色口癖是否统一；保留角色扮演的语气和仪式感，不添加设定解释或旁白；夸张台词不要改成网络流行语；不把变装/角色扮演误译成现实身份。"
+    }
+  }
+}

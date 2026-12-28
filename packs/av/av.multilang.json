@@ -1,0 +1,54 @@
+{
+  "version": 2,
+  "id": "av.multilang",
+  "name": "AV 多语言混说（可选）",
+  "description": "多语言混说/语码转换补充包（可选）：保留原文语言分布，只翻译需要翻译的片段，不把多语言统一成一种，不猜译；不限定源语言或目标语言。建议与 av.dialogue-consistent、av.names-actors 叠加。关键词为示例，请按自己的文件名习惯增删。",
+  "match": {
+    "filenameKeywords": [
+      "multilingual",
+      "multi-language",
+      "multi language",
+      "polyglot",
+      "interpreter",
+      "interpretation",
+      "language barrier",
+      "translator",
+      "多语言",
+      "多語言",
+      "多语",
+      "多語",
+      "多语种",
+      "多語種",
+      "口译",
+      "口譯",
+      "通译",
+      "通譯",
+      "翻译官",
+      "翻譯官",
+      "异国",
+      "異國",
+      "外国",
+      "外國",
+      "다국어",
+      "통역"
+    ],
+    "priority": 42
+  },
+  "stages": {
+    "recognize": {
+      "stripPatterns": [],
+      "dropPatterns": [],
+      "noisePhrases": [],
+      "sourceReplacements": [],
+      "userPrompt": "多语言混说/语码转换场景校对：保持原文原有的语言分布与语码转换，不要把多语言统一成一种语言；只修正高置信错听、专名与标点；非目标语言片段、专名或无法判断的片段保留原样，不要音译或猜译；行数不变。"
+    },
+    "translate": {
+      "promptSuffix": "源文可能夹杂多种语言：仅翻译需要翻译的部分，保留原文已有的目标语言片段与专名，不重复翻译；保持语码转换、语气与说话人风格；无法判断的语言片段保留原文，不要猜译；不要在译文中添加“外语”等标签。",
+      "glossary": []
+    },
+    "postTranslate": {
+      "translationReplacements": [],
+      "userPrompt": "检查多语言混说是否被错误统一成单一语言或重复翻译；保留原文已有的目标语言片段；同一人名/术语在不同语言中保持统一；无法判断的片段保留原样而不是臆造；不添加语言标签、注释或原文没有的解释。"
+    }
+  }
+}

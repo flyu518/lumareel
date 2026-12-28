@@ -83,6 +83,7 @@ class PlayerPage extends StatefulWidget {
 
   final LumareelController controller;
   final bool minimal;
+
   /// Optional visibility controller for the bottom controls (used by the
   /// fullscreen/minimal mode to hide its chrome while the mouse is away).
   final ValueListenable<bool>? chromeVisible;
@@ -377,9 +378,17 @@ class _Stage extends StatelessWidget {
                         : c.loopEditing
                         ? 82.0
                         : (c.loopAms != null ? 34.0 : 0.0);
+                    final displayMetrics = subtitleDisplayMetrics(
+                      baseFontSize: c.subtitleFontSize,
+                      stageWidth: constraints.maxWidth,
+                      stageHeight: constraints.maxHeight,
+                      mode: minimal
+                          ? SubtitleDisplayMode.fullscreen
+                          : SubtitleDisplayMode.windowed,
+                    );
                     final topReserve = math.max(
                       64.0,
-                      c.subtitleFontSize * 2.5,
+                      displayMetrics.fontSize * 2.5,
                     );
                     Widget buildLayer(bool controlsVisible) {
                       final bottom = subtitleBottomOffset(
@@ -396,11 +405,16 @@ class _Stage extends StatelessWidget {
                         child: AnimatedPadding(
                           duration: const Duration(milliseconds: 160),
                           curve: Curves.easeOutCubic,
-                          padding: EdgeInsets.fromLTRB(36, 0, 36, bottom),
+                          padding: EdgeInsets.fromLTRB(
+                            displayMetrics.horizontalPadding,
+                            0,
+                            displayMetrics.horizontalPadding,
+                            bottom,
+                          ),
                           child: SubtitleOverlay(
                             key: const ValueKey('player-subtitle-overlay'),
                             cue: cue,
-                            fontSize: c.subtitleFontSize,
+                            fontSize: displayMetrics.fontSize,
                             outline: c.subtitleOutline,
                           ),
                         ),
@@ -468,12 +482,7 @@ class _Stage extends StatelessWidget {
             ),
 
           if (media != null)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: _buildControls(c),
-            ),
+            Positioned(left: 0, right: 0, bottom: 0, child: _buildControls(c)),
         ],
       ),
     );
@@ -676,6 +685,7 @@ class WatchDownloadChip extends StatelessWidget {
 
   final DownloadTask task;
   final Duration duration;
+
   /// True when the player is streaming the remote URL being downloaded, so
   /// completion will switch playback to the local file at the same position.
   final bool followingRemote;
@@ -730,9 +740,7 @@ class WatchDownloadChip extends StatelessWidget {
     if (isCurrentRemoteDownload) {
       tip.write(' · 完成后自动切换到本地文件，并保持播放位置');
     } else if (cachedLabel != null) {
-      tip.write(
-        ' · 约可看到 $cachedLabel / ${_clockLabel(durationMs)}',
-      );
+      tip.write(' · 约可看到 $cachedLabel / ${_clockLabel(durationMs)}');
     }
     return Tooltip(
       message: tip.toString(),
@@ -859,10 +867,7 @@ class _MessageBanner extends StatelessWidget {
               child: onAction == null
                   ? Text(
                       message,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: LColors.text,
-                      ),
+                      style: const TextStyle(fontSize: 12, color: LColors.text),
                       overflow: TextOverflow.ellipsis,
                     )
                   : Tooltip(
@@ -1458,10 +1463,7 @@ class _FileCard extends StatelessWidget {
                     value: listNames.isEmpty ? '未加入' : listNames,
                   ),
                   if (dialogMode && !media.isRemote)
-                    _MetaRow(
-                      label: '路径',
-                      value: media.path,
-                    ),
+                    _MetaRow(label: '路径', value: media.path),
                 ],
               ),
             ),
@@ -1506,11 +1508,7 @@ class _SourceAddressPanel extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(
-                Icons.link_rounded,
-                size: 14,
-                color: LColors.accent,
-              ),
+              const Icon(Icons.link_rounded, size: 14, color: LColors.accent),
               const SizedBox(width: 5),
               Text(
                 label,
@@ -2001,9 +1999,7 @@ class _SegmentInlineEditorBar extends StatelessWidget {
     final outro = c.segmentDraftOutroDurationMs
         .clamp(0, total > 0 ? total : 0)
         .toInt();
-    final outroStart = total > 0
-        ? math.max(intro, total - outro).toInt()
-        : 0;
+    final outroStart = total > 0 ? math.max(intro, total - outro).toInt() : 0;
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
       decoration: BoxDecoration(
@@ -2110,15 +2106,13 @@ class _SegmentInlineEditorBar extends StatelessWidget {
               _SegmentDraftToggle(
                 label: '跳过片头',
                 value: c.segmentDraftSkipIntro,
-                onChanged: (value) =>
-                    c.updateSegmentDraft(skipIntro: value),
+                onChanged: (value) => c.updateSegmentDraft(skipIntro: value),
               ),
               const SizedBox(width: 5),
               _SegmentDraftToggle(
                 label: '跳过片尾',
                 value: c.segmentDraftSkipOutro,
-                onChanged: (value) =>
-                    c.updateSegmentDraft(skipOutro: value),
+                onChanged: (value) => c.updateSegmentDraft(skipOutro: value),
               ),
               const SizedBox(width: 8),
               const Icon(
@@ -2306,9 +2300,7 @@ class _LoopChip extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(6),
             border: Border.all(
-              color: active
-                  ? color.withValues(alpha: 0.32)
-                  : LColors.line,
+              color: active ? color.withValues(alpha: 0.32) : LColors.line,
             ),
           ),
           child: Text(
@@ -2443,7 +2435,9 @@ class _PlayerSidePanel extends StatelessWidget {
                       Text(
                         series?.title ??
                             (showingRemoteEpisodes &&
-                                    (c.remoteSeriesTitle ?? '').trim().isNotEmpty
+                                    (c.remoteSeriesTitle ?? '')
+                                        .trim()
+                                        .isNotEmpty
                                 ? c.remoteSeriesTitle!.trim()
                                 : media.title),
                         maxLines: 2,
@@ -2797,8 +2791,7 @@ class _RemoteEpisodeSelectorState extends State<_RemoteEpisodeSelector> {
   int _groupIndex = 0;
   String _lastCurrentKey = '';
 
-  int get _groupCount =>
-      (widget.episodes.length + _pageSize - 1) ~/ _pageSize;
+  int get _groupCount => (widget.episodes.length + _pageSize - 1) ~/ _pageSize;
 
   @override
   void initState() {
@@ -2817,7 +2810,9 @@ class _RemoteEpisodeSelectorState extends State<_RemoteEpisodeSelector> {
 
   String _currentKey() {
     final c = widget.controller;
-    return normalizeDownloadUrl(c.currentRemoteSourceUrl ?? c.current?.path ?? '');
+    return normalizeDownloadUrl(
+      c.currentRemoteSourceUrl ?? c.current?.path ?? '',
+    );
   }
 
   void _syncToCurrent({bool force = false}) {
@@ -2912,8 +2907,7 @@ class _RemoteEpisodeSelectorState extends State<_RemoteEpisodeSelector> {
             itemCount: groupEpisodes.length,
             itemBuilder: (context, index) {
               final episode = groupEpisodes[index];
-              final active =
-                  normalizeDownloadUrl(episode.url) == currentKey;
+              final active = normalizeDownloadUrl(episode.url) == currentKey;
               return Tooltip(
                 message: '第 ${episode.number} 集',
                 child: Material(
@@ -2983,7 +2977,9 @@ class _SidePanelItem extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 3),
       child: Material(
-        color: isCurrent ? LColors.accent.withValues(alpha: 0.10) : Colors.transparent,
+        color: isCurrent
+            ? LColors.accent.withValues(alpha: 0.10)
+            : Colors.transparent,
         borderRadius: BorderRadius.circular(10),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -3069,7 +3065,9 @@ class _SidePanelItem extends StatelessWidget {
                           fontWeight: isCurrent
                               ? FontWeight.w600
                               : FontWeight.w500,
-                          color: isCurrent ? LColors.text : const Color(0xFFE3E5DE),
+                          color: isCurrent
+                              ? LColors.text
+                              : const Color(0xFFE3E5DE),
                         ),
                       ),
                       const SizedBox(height: 2),
@@ -3077,7 +3075,10 @@ class _SidePanelItem extends StatelessWidget {
                         item.durationMs > 0
                             ? '${item.isRemote ? '远程 · ' : ''}${watched || item.lastPositionMs > 1000 ? '已看 ${(item.progress * 100).round()}% · ' : ''}${_clockLabel(item.durationMs)}'
                             : '${item.isRemote ? '远程 · ' : ''}时长读取中',
-                        style: const TextStyle(fontSize: 10.5, color: LColors.muted2),
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          color: LColors.muted2,
+                        ),
                       ),
                     ],
                   ),
@@ -3293,7 +3294,7 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
                   _clockLabel(shownPosition.inMilliseconds),
                   style: const TextStyle(
                     fontSize: 10,
-                  color: Color(0xD9FFFFFF),
+                    color: Color(0xD9FFFFFF),
                     fontFeatures: [FontFeature.tabularFigures()],
                   ),
                 ),
@@ -3387,9 +3388,7 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
                 onTap: c.toggleMute,
                 size: 28,
                 iconSize: 16,
-                color: c.volumeMuted
-                    ? LColors.accent
-                    : const Color(0xE6FFFFFF),
+                color: c.volumeMuted ? LColors.accent : const Color(0xE6FFFFFF),
               ),
               SizedBox(
                 width: 56,
@@ -3462,13 +3461,13 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
                 onLongPressCancel: () => unawaited(c.endSpeedHold()),
                 child: MouseRegion(
                   cursor: SystemMouseCursors.click,
-                child: media != null
-                    ? _VideoHost(
-                        key: ValueKey(
-                          '${c.current?.path}|${c.videoSurfaceRevision}',
-                        ),
-                        controller: c,
-                      )
+                  child: media != null
+                      ? _VideoHost(
+                          key: ValueKey(
+                            '${c.current?.path}|${c.videoSurfaceRevision}',
+                          ),
+                          controller: c,
+                        )
                       : const ColoredBox(
                           color: Color(0xFF0D0E11),
                           child: Center(
@@ -3501,9 +3500,12 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
                   child: IgnorePointer(
                     child: LayoutBuilder(
                       builder: (context, constraints) {
-                        final miniFont = c.subtitleFontSize
-                            .clamp(12.0, 20.0)
-                            .toDouble();
+                        final displayMetrics = subtitleDisplayMetrics(
+                          baseFontSize: c.subtitleFontSize,
+                          stageWidth: constraints.maxWidth,
+                          stageHeight: constraints.maxHeight,
+                          mode: SubtitleDisplayMode.mini,
+                        );
                         final bottom = subtitleBottomOffset(
                           stageWidth: constraints.maxWidth,
                           stageHeight: constraints.maxHeight,
@@ -3511,7 +3513,10 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
                           controlsVisible: _controlsVisible,
                           videoAspectRatio: c.videoAspectRatio,
                           controlsClearance: 108,
-                          topReserve: math.max(40.0, miniFont * 2.5),
+                          topReserve: math.max(
+                            40.0,
+                            displayMetrics.fontSize * 2.5,
+                          ),
                           bottomGapFraction: 0.03,
                           minBottomGap: 10,
                         );
@@ -3520,11 +3525,16 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
                           child: AnimatedPadding(
                             duration: const Duration(milliseconds: 180),
                             curve: Curves.easeOutCubic,
-                            padding: EdgeInsets.fromLTRB(14, 0, 14, bottom),
+                            padding: EdgeInsets.fromLTRB(
+                              displayMetrics.horizontalPadding,
+                              0,
+                              displayMetrics.horizontalPadding,
+                              bottom,
+                            ),
                             child: SubtitleOverlay(
                               key: const ValueKey('mini-subtitle-overlay'),
                               cue: cue,
-                              fontSize: miniFont,
+                              fontSize: displayMetrics.fontSize,
                               outline: c.subtitleOutline,
                             ),
                           ),
@@ -3633,9 +3643,7 @@ class _MiniPlaybackNotice extends StatelessWidget {
     final c = controller;
     final ended = c.playbackEnded;
     final title = ended ? '已播放完毕' : '睡眠定时已到';
-    final detail = ended
-        ? '当前视频已播放完毕，未自动播放下一集'
-        : '已暂停播放，可继续观看';
+    final detail = ended ? '当前视频已播放完毕，未自动播放下一集' : '已暂停播放，可继续观看';
     return ColoredBox(
       color: const Color(0xA6000000),
       child: Center(
@@ -3838,9 +3846,7 @@ class _SegmentInlineTimelineState extends State<_SegmentInlineTimeline> {
     if (total <= 0 || width <= 0) return;
     final ratio = (dx / width).clamp(0.0, 1.0).toDouble();
     unawaited(
-      widget.controller.seekTo(
-        Duration(milliseconds: (ratio * total).round()),
-      ),
+      widget.controller.seekTo(Duration(milliseconds: (ratio * total).round())),
     );
   }
 
@@ -3849,11 +3855,7 @@ class _SegmentInlineTimelineState extends State<_SegmentInlineTimeline> {
     if (total <= 0) return;
     if (handle == _SegmentInlineHandle.intro) {
       final ms = _introEnd();
-      _showPreview(
-        ms: ms,
-        ratio: ms / total,
-        label: '片头前 ${_clockLabel(ms)}',
-      );
+      _showPreview(ms: ms, ratio: ms / total, label: '片头前 ${_clockLabel(ms)}');
     } else {
       final ms = _outroStart();
       final outro = widget.controller.segmentDraftOutroDurationMs
@@ -3912,11 +3914,7 @@ class _SegmentInlineTimelineState extends State<_SegmentInlineTimeline> {
     _showHandlePreview(handle);
   }
 
-  void _handleDragUpdate(
-    _SegmentInlineHandle handle,
-    double dx,
-    double width,
-  ) {
+  void _handleDragUpdate(_SegmentInlineHandle handle, double dx, double width) {
     if (_dragging != handle) return;
     final c = widget.controller;
     final total = _totalMs;
@@ -4182,9 +4180,7 @@ class _SegmentInlineTimelineState extends State<_SegmentInlineTimeline> {
                         decoration: BoxDecoration(
                           color: LColors.accent,
                           shape: BoxShape.circle,
-                          border: Border.all(
-                            color: const Color(0x33000000),
-                          ),
+                          border: Border.all(color: const Color(0x33000000)),
                           boxShadow: const [
                             BoxShadow(color: Color(0x446FBAFF), blurRadius: 8),
                           ],

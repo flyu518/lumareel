@@ -1,0 +1,48 @@
+{
+  "version": 2,
+  "id": "av.amateur-live",
+  "name": "AV 业余感/直播/自拍",
+  "description": "业余感/直播/自拍/Vlog 风格包：保留即兴、碎片化、直接对镜头说话的口语感；额外清理“LIVE / 直播中 / 配信中 / 即将开始”等整行叠层标签。建议与 av.cleanup-base 叠加，由基座处理订阅/水印/片尾提示。关键词为示例，请按自己的文件名习惯增删。",
+  "match": {
+    "filenameKeywords": [
+      "amateur",
+      "livestream",
+      "live-stream",
+      "live stream",
+      "streamer",
+      "streaming",
+      "webcam",
+      "vlog",
+      "素人",
+      "直播",
+      "生放送",
+      "配信",
+      "自撮り",
+      "自拍",
+      "アマチュア",
+      "스트리밍",
+      "아마추어"
+    ],
+    "priority": 50
+  },
+  "stages": {
+    "recognize": {
+      "stripPatterns": [],
+      "dropPatterns": [
+        "^(?:[●🔴]\\s*)?(?:[lL][iI][vV][eE]|直播中|正在直播|配信中|生放送中)\\s*[!！.。…]*$",
+        "^(?:[sS][tT][aA][rR][tT][iI][nN][gG]\\s+[sS][oO][oO][nN]|開始まもなく|まもなく開始|即将开始|即將開始|开始倒计时|開始倒計時)\\s*[!！.。…]*$"
+      ],
+      "noisePhrases": [],
+      "sourceReplacements": [],
+      "userPrompt": "直播/自拍/业余感对白校对：保留即兴感、短句、重复、犹豫、自我修正与直接称呼；不要补成完整书面句，不要删掉有意义的笑声、轻叹与停顿；只修正高置信错听、平台提示与标点（平台叠层由规则清理）。"
+    },
+    "translate": {
+      "promptSuffix": "直播/自拍/业余感对白：自然、即时、口语化，保留短句、重复、停顿和直接对观众说话的语感；不要把碎片句补成书面长句；平台叠层/订阅提示不要翻进正文；称呼与第二人称自然。",
+      "glossary": []
+    },
+    "postTranslate": {
+      "translationReplacements": [],
+      "userPrompt": "润色时保留说话人的即兴感、停顿、笑意与自我修正；不要把口语磨成书面语，也不要为了简洁删掉信息；核对称呼与直接称呼是否自然；不添加解说、旁白或平台提示。"
+    }
+  }
+}

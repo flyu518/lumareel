@@ -1,0 +1,47 @@
+{
+  "version": 2,
+  "id": "av.power-play",
+  "name": "AV 权力关系/命令与服从",
+  "description": "权力关系/上下级题材包：处理命令、请求、敬称与服从/反抗关系，强调语气层级和称呼一致，不软化、不强化、不说教；当前无说话人分离，仍靠文本线索。关键词为示例，请按自己的文件名习惯增删。",
+  "match": {
+    "filenameKeywords": [
+      "power-play",
+      "power play",
+      "powerplay",
+      "dominance",
+      "dominant",
+      "boss",
+      "支配",
+      "权力",
+      "權力",
+      "命令",
+      "服从",
+      "服從",
+      "调教",
+      "調教",
+      "上司",
+      "上下级",
+      "上下級",
+      "권력",
+      "복종"
+    ],
+    "priority": 50
+  },
+  "stages": {
+    "recognize": {
+      "stripPatterns": [],
+      "dropPatterns": [],
+      "noisePhrases": [],
+      "sourceReplacements": [],
+      "userPrompt": "权力关系/上下级对白校对：注意敬称、命令形、请求与服从语气的区别；不要把命令句误改为普通陈述或反过来；保留称谓层级与说话人的姿态；只做高置信纠错与标点修正。"
+    },
+    "translate": {
+      "promptSuffix": "权力关系/上下级对白：区分命令、请求、服从、试探与反抗的语气；敬称与称呼层级随关系和场合变化，不把命令全部软化或把服从写得卑微；不要淡化或强化原文的权力关系。",
+      "glossary": []
+    },
+    "postTranslate": {
+      "translationReplacements": [],
+      "userPrompt": "核对命令、请求、服从与反抗的语气是否与原文关系一致；同一对角色间的称呼和敬称层级保持稳定；目标语言没有对应敬语时用自然措辞、用词正式度或称呼体现，不加注、不说教；不要美化或妖魔化任何一方。"
+    }
+  }
+}

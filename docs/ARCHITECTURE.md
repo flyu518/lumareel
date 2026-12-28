@@ -27,6 +27,7 @@ theme.dart               设计 token 与全局主题
   subtitle_profile_store.dart 私人场景优化 JSON 配置加载、校验、提示词保存与目录脚手架
   subtitle_pipeline.dart  ffmpeg 抽音 → ASR → 翻译 → SRT 导出流水线
   subtitle_layout.dart   字幕底部锚定 / 画面黑边内缩 / 位置迁移纯函数
+  subtitle_audio.dart    字幕识别抽音增强（关闭 / 轻量 / 人声优先）ffmpeg 滤镜配置
   playback_loop_mode.dart 三态循环枚举（不循环 / 列表循环 / 单视频循环）与文案
   recording.dart         ffmpeg 录制片段参数构建（MP4/GIF、字幕烧录）与安全文件名
   subtitle_timing.dart   字幕延迟换算与延迟标签格式化
@@ -204,6 +205,15 @@ packaging/               便携版说明模板
   - 新建：`subtitle_profile_store.dart` 新增 `createSubtitleProfileWithPrompts()`，生成 `private.prompts-<时间戳>.json`（version 2，可带名称、`match.filenameKeywords`、识别校对 / 翻译附加要求 / 译后润色三项提示词），校验后写入并返回 id；控制器新增 `createSubtitleProfileForPrompts()`，创建后刷新配置并自动选用。`_PromptEditDialog` 支持新建 / 编辑两种模式（新建含配置名称、关键词、三项提示词；至少一项提示词，否则显示错误；内容过长时弹窗内部滚动）；`showSubtitlePromptEditorDialog()` 对内置或未命中自动匹配的配置打开新建弹窗，对已有私人配置直接编辑。
   - 入口：`studio_page.dart` 优化配置行新增「编辑提示词」按钮，未启用提示词时显示「提示词：未启用」；`subtitle_profile_dialog.dart` 顶部新增「新建提示词配置」主按钮，空态提示与说明文案同步更新。`main.dart` 新增 `--ui-shot subtitle-prompt-edit` 截图分支。
   - 验证：`flutter analyze` 0；`test/core_test.dart` 共 109 项（新增直接新建提示词配置、关键词匹配、文件回读与连续创建 id 唯一性测试）；`--ui-shot studio / subtitle-profiles / subtitle-prompt-edit / subtitle-profile-guide`（空配置目录）确认入口、新建弹窗与说明；主程序版本号 0.37.13+51。
+
+- 0.37.14 多包叠加、识别 / 翻译一致性、响应式字幕、音频增强、本地并行与 AV 私有包：
+  - 响应式字幕：`subtitle_layout.dart` 新增 `SubtitleDisplayMode` / `SubtitleDisplayMetrics` / `subtitleDisplayMetrics()`：普通窗口按 1440×810 参考比在 1.0–1.15× 缩放；极简全屏 1.16–1.50× 且边距 48–120；迷你窗按宽度 0.40–0.62×、字号 10.5–18、边距 8–14。`player_page.dart` 主舞台与迷你小窗都改为使用该结果（替换固定 26px / 36px 与 mini clamp 12–20 / 14 边距），`topReserve` 使用展示字号；保留底部锚定与双语副行逻辑。
+  - 翻译一致性：`TranslationProvider.translate()` 新增 `List<SubtitleTermRemap> glossary`（默认空）；`OpenAiCompatibleTranslationProvider.translate()` 在任务开始时用 `_recurringTranslationTerms()` 扫描完整原文（拉丁大写专名、缩写、多词名、重复词与引号内 CJK 术语，排除用户 glossary 与停用词，最多 16 项），并为每批构造 `_translationBatchGuidance()`：追加用户术语优先、全片术语/人名统一、上一批最后 2 行原文/译文参考（仅串行）到系统提示；`_previousTranslationContext()` 限制长度；并行模式不传上一批上下文。管线把 `activeProfile.termRemaps` 作为 `glossary` 传入，并在译后继续应用 `termRemaps`。
+  - 多包叠加：`SubtitleOptimizationProfile` 组合由 `composeSubtitleProfiles()`（subtitle_filter.dart）完成：内置清理最先；自动匹配 `matchSubtitleProfilesByFilename()` 返回全部命中并按 priority 降序（同优先级按目录顺序）；手动启用包按 `subtitleProfileIds` 顺序追加；strip/drop/replacements 按序、noise 合并、glossary 同源冲突后包生效并把旧目标并入 aliases（diagnostics 提示）、prompt 带【包名】合并去重。控制器新增 `subtitleProfileIds`、`setSubtitleProfiles()`、`toggleSubtitleProfile()`、`subtitleProfilesForPath()`、`subtitleProfileDiagnosticsForPath()`，兼容并迁移旧 `subtitleProfile` 设置；`SubtitleProfileDialog` 支持多选 / 取消 / 仅用默认清理与叠加提示；`StudioPage` 显示已叠加包与冲突数。`cleanSubtitleText()` 用 `replaceAllMapped` 展开 `$1` / `${1}` 反向引用。
+  - 音频增强与纯发声过滤：新增 `subtitle_audio.dart`（`off / light / voice` 与滤镜链），`SubtitlePipeline.audioEnhanceMode` 在 ffmpeg 抽音时添加 `-af`（voice: highpass 100 + lowpass 7500 + afftdn + 4:1 acompressor + alimiter latency=1；light: highpass 80 + lowpass 8000 + 3:1 压缩限幅）；默认 controller 为 `voice`，设置页三档可选。`WhisperCppAsrProvider` 使用 `whisperCliArgs()` 加 `--suppress-nst`，可选 `LUMAREEL_WHISPER_VAD_MODEL` → `--vad -vm ... -vt 0.5`；`cleanSubtitleText()` 新增保守 `_isPureVocalizationNoise()` 过滤纯喘息/拟声/重复发声行（保留短对白）。
+  - 本地速度：`LocalLlamaServer.parallelSlots` / `buildLocalLlamaArgs()` 支持 1–4 slots（>1 时 `-c 4096*slots -np N --cont-batching`）；`OpenAiCompatibleTranslationProvider.batchConcurrency` 支持并行发送独立批次并按下标重组（并行时无上一批上下文）；控制器新增 `localTranslationConcurrency` / `localPromptOptimizationEnabled` 设置与 `setLocalTranslationConcurrency()` / `setLocalPromptOptimizationEnabled()`；`SubtitlePipeline.promptStagesEnabled` 在本地关闭提示词优化时静默跳过校对/润色并不写入任务标签。设置页新增并行批次与本地提示词优化开关。
+  - 私有包与路线图：`packs/av/` 19 个通用 v2 包（A 4 + B 10 + C 5）、`packs/README.md`、`packs/templates/term-overlay.example.json`、`docs/TRANSBUB_OPTIMIZATION.md`、`docs/PLAYER_IMPROVEMENTS.md`；本次不改影调实现。
+  - 验证：`flutter analyze` 0；`test/core_test.dart` 共 121 项（含多包组合 / 多关键词匹配 / 19 包加载、响应式字号与迷你长行换行、翻译一致性多批 mock、并行批次顺序、llama-server 参数、Whisper 参数、音频滤镜、纯发声过滤、反向引用）。本地真实模型（自动叠加 2 包 + 音频 voice + 关闭本地提示词优化）3/3 完成约 18.4 秒；mock chat + 叠加 2 包 + 提示词开启 9 请求、约 8 秒；服务器基准 4×8 行串行 21.15 秒 vs 2 slots 并行 16.9 秒；`--ui-shot studio / subtitle-profiles / subtitle-profile-guide / translation-settings` 确认界面；主程序版本号 0.37.14+52。
 
 ## 2. 能力提供方（Provider）与可选组件包（Pack）
 

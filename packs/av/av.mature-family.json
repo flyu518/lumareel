@@ -1,0 +1,55 @@
+{
+  "version": 2,
+  "id": "av.mature-family",
+  "name": "AV 家庭/成熟关系（可选）",
+  "description": "家庭/成熟关系题材补充包（可选）：强化亲属称谓、长辈晚辈语气与关系一致性，避免关系错译、说教和猎奇化；建议与 av.names-actors、av.dialogue-consistent 叠加。关键词为示例，请按自己的文件名习惯增删。",
+  "match": {
+    "filenameKeywords": [
+      "stepmom",
+      "stepmother",
+      "stepdad",
+      "stepfather",
+      "mother-in-law",
+      "father-in-law",
+      "in-law",
+      "housewife",
+      "熟女",
+      "人妻",
+      "義母",
+      "義父",
+      "继母",
+      "繼母",
+      "继父",
+      "繼父",
+      "岳母",
+      "岳父",
+      "公公",
+      "婆婆",
+      "儿媳",
+      "兒媳",
+      "女婿",
+      "家族",
+      "家庭",
+      "親子",
+      "婆媳"
+    ],
+    "priority": 46
+  },
+  "stages": {
+    "recognize": {
+      "stripPatterns": [],
+      "dropPatterns": [],
+      "noisePhrases": [],
+      "sourceReplacements": [],
+      "userPrompt": "家庭/成熟关系题材对白校对：保留亲属称谓、长辈/晚辈/平辈差异与家庭关系线索；不要误改人名、亲属关系或代词；只做高置信错听、专名与标点修正；不确定的称谓保留原文。"
+    },
+    "translate": {
+      "promptSuffix": "家庭/成熟关系题材：准确处理亲属称谓、长辈晚辈语气与家庭关系；称呼随关系和场合变化，不要泛化成普通称呼；不要擅自增加或改变亲属关系；对敏感关系保持忠实、克制、不说教；保留原文语气与信息。",
+      "glossary": []
+    },
+    "postTranslate": {
+      "translationReplacements": [],
+      "userPrompt": "核对亲属称谓、代词、关系与语气是否与原文一致；不要添加原文没有的关系设定、道德评判或剧情解释；不要把长辈/晚辈的敬称层级拉平；不要把敏感关系猎奇化或洗白；只做最小修正。"
+    }
+  }
+}

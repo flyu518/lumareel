@@ -1,0 +1,45 @@
+{
+  "version": 2,
+  "id": "av.same-sex",
+  "name": "AV 同性/百合/耽美（可选）",
+  "description": "同性/百合/耽美向补充包（可选）：在通用题材包之上补充称呼、代词与反刻板化的翻译口径；不替代题材包，建议与 av.romance、av.drama、av.dialogue-consistent 叠加。关键词为示例，请按自己的文件名习惯增删。",
+  "match": {
+    "filenameKeywords": [
+      "same-sex",
+      "same sex",
+      "lesbian",
+      "yuri",
+      "yaoi",
+      "gay",
+      "同性",
+      "百合",
+      "女同",
+      "男同",
+      "レズビアン",
+      "レズ",
+      "ゲイ",
+      "ホモ",
+      "백합",
+      "레즈비언",
+      "게이"
+    ],
+    "priority": 46
+  },
+  "stages": {
+    "recognize": {
+      "stripPatterns": [],
+      "dropPatterns": [],
+      "noisePhrases": [],
+      "sourceReplacements": [],
+      "userPrompt": "同性/百合/耽美向对白校对：保留角色自称、称呼、亲疏与关系阶段；不要用刻板印象改写语气（例如把所有角色都写成某种固定腔调）；不要误改人名、性别代词或亲属称谓；只做高置信错听、专名与标点修正。"
+    },
+    "translate": {
+      "promptSuffix": "同性/百合/耽美向对白：自然呈现关系与情感，不猎奇、不矮化、不套用性别刻板腔调；称呼、自称、亲疏与敬称随关系阶段变化；不擅自添加性取向标签或关系说明；语气与直白度跟随原文。",
+      "glossary": []
+    },
+    "postTranslate": {
+      "translationReplacements": [],
+      "userPrompt": "核对称呼、代词、关系阶段与语气是否一致；不要因题材而加道德评判、猎奇描写或刻板化改写；不要把含蓄表达改成直白标签；不添加原文没有的性别、关系说明。"
+    }
+  }
+}

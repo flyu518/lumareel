@@ -42,6 +42,7 @@ import 'services/secret_store.dart';
 import 'services/series_parser.dart';
 import 'services/subtitle_pipeline.dart';
 import 'services/subtitle_filter.dart';
+import 'services/subtitle_audio.dart';
 import 'services/subtitle_layout.dart';
 import 'services/subtitle_mode.dart';
 import 'services/subtitle_parser.dart';
@@ -155,6 +156,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
   double subtitleFontSize = 26;
   double subtitlePosition = defaultSubtitlePosition;
   bool subtitleOutline = true;
+  SubtitleAudioEnhanceMode subtitleAudioEnhanceMode =
+      SubtitleAudioEnhanceMode.voice;
 
   /// Built-in cleanup plus private scene profiles loaded from
   /// `<app support>/subtitle_profiles/*.json`.
@@ -162,7 +165,18 @@ class LumareelController extends ChangeNotifier with TrayListener {
     subtitleDefaultProfile,
   ];
   List<String> subtitleProfileIssues = const [];
+
+  /// Legacy/primary selector kept in sync with [subtitleProfileIds]. New code
+  /// uses the ordered multi-pack list so packs can be stacked.
   String subtitleProfileId = subtitleProfileAutoId;
+
+  /// Ordered enabled optimization packs. Special value [subtitleProfileAutoId]
+  /// enables filename auto-matching; all filename matches are stacked in
+  /// priority order and any other explicitly enabled packs follow in order.
+  List<String> subtitleProfileIds = const [subtitleProfileAutoId];
+
+  bool isSubtitleProfileEnabled(String id) => subtitleProfileIds.contains(id);
+
   SubtitleOptimizationProfile _subtitleProfileById(String id) {
     for (final profile in subtitleProfiles) {
       if (profile.id == id) return profile;
@@ -170,25 +184,55 @@ class LumareelController extends ChangeNotifier with TrayListener {
     return subtitleDefaultProfile;
   }
 
-  /// Resolves the optimization profile for [mediaPath] under the current
-  /// selection. `auto` picks the highest-priority filename keyword match;
-  /// otherwise the manually selected profile is used.
-  SubtitleOptimizationProfile subtitleProfileForPath(String mediaPath) {
-    if (subtitleProfileId == subtitleProfileAutoId) {
-      return matchSubtitleProfileByFilename(subtitleProfiles, mediaPath) ??
-          subtitleDefaultProfile;
+  /// Resolves the ordered non-builtin optimization packs for [mediaPath].
+  /// Auto matching contributes every matching keyword profile (priority
+  /// descending, then catalog order); explicit packs follow in selection
+  /// order. The always-on built-in cleanup is applied separately by the
+  /// subtitle filter and is not repeated here.
+  List<SubtitleOptimizationProfile> subtitleProfilesForPath(String mediaPath) {
+    final selected = subtitleProfileIds;
+    final stack = <SubtitleOptimizationProfile>[];
+    final seen = <String>{};
+    void add(SubtitleOptimizationProfile profile) {
+      if (profile.builtin) return;
+      if (seen.add(profile.id)) stack.add(profile);
     }
-    return _subtitleProfileById(subtitleProfileId);
+
+    if (selected.contains(subtitleProfileAutoId)) {
+      for (final profile in matchSubtitleProfilesByFilename(
+        subtitleProfiles,
+        mediaPath,
+      )) {
+        add(profile);
+      }
+    }
+    for (final id in selected) {
+      if (id == subtitleProfileAutoId) continue;
+      add(_subtitleProfileById(id));
+    }
+    return stack;
+  }
+
+  /// Conflict diagnostics from composing the packs selected for [mediaPath].
+  List<String> subtitleProfileDiagnosticsForPath(String mediaPath) {
+    final diagnostics = <String>[];
+    composeSubtitleProfiles(
+      subtitleProfilesForPath(mediaPath),
+      diagnostics: diagnostics,
+    );
+    return diagnostics;
+  }
+
+  /// Resolves the effective optimization profile for [mediaPath] by composing
+  /// all enabled packs; falls back to built-in cleanup when none apply.
+  SubtitleOptimizationProfile subtitleProfileForPath(String mediaPath) {
+    final stack = subtitleProfilesForPath(mediaPath);
+    if (stack.isEmpty) return subtitleDefaultProfile;
+    return composeSubtitleProfiles(stack);
   }
 
   SubtitleOptimizationProfile get activeSubtitleProfile {
-    if (subtitleProfileId == subtitleProfileAutoId) {
-      final media = current;
-      return media == null
-          ? subtitleDefaultProfile
-          : subtitleProfileForPath(media.path);
-    }
-    return _subtitleProfileById(subtitleProfileId);
+    return subtitleProfileForPath(current?.path ?? '');
   }
 
   /// Video picture dimensions reported by the player (used to keep subtitles
@@ -320,6 +364,10 @@ class LumareelController extends ChangeNotifier with TrayListener {
   /// llama-server + translation GGUF translates offline. Turning this off falls
   /// back to the OpenAI-compatible cloud configuration below.
   bool localTranslationEnabled = true;
+  int localTranslationConcurrency = 1;
+  bool localPromptOptimizationEnabled = true;
+  bool get promptStagesForCurrentEngineEnabled =>
+      !localTranslationEnabled || localPromptOptimizationEnabled;
   bool localTesting = false;
   bool? localTestOk;
   String? localTestMessage;
@@ -783,11 +831,36 @@ class LumareelController extends ChangeNotifier with TrayListener {
       layoutVersion: settings['subtitlePositionVersion'],
     );
     subtitleOutline = settings['subtitleOutline'] as bool? ?? true;
+    final savedAudioEnhance =
+        settings['subtitleAudioEnhanceMode'] ??
+        Platform.environment['LUMAREEL_SUBTITLE_AUDIO_ENHANCE'];
+    subtitleAudioEnhanceMode = savedAudioEnhance == null
+        ? SubtitleAudioEnhanceMode.voice
+        : subtitleAudioEnhanceModeFromSetting(savedAudioEnhance);
     final savedSubtitleProfile = (settings['subtitleProfile'] as String? ?? '')
         .trim();
-    subtitleProfileId = savedSubtitleProfile.isEmpty
+    final rawSubtitleProfileIds = settings['subtitleProfileIds'];
+    final loadedSubtitleProfileIds = <String>[];
+    if (rawSubtitleProfileIds is List) {
+      for (final item in rawSubtitleProfileIds) {
+        if (item is! String) continue;
+        final id = item.trim();
+        if (id.isNotEmpty && !loadedSubtitleProfileIds.contains(id)) {
+          loadedSubtitleProfileIds.add(id);
+        }
+      }
+    }
+    if (loadedSubtitleProfileIds.isEmpty) {
+      loadedSubtitleProfileIds.add(
+        savedSubtitleProfile.isEmpty
+            ? subtitleProfileAutoId
+            : savedSubtitleProfile,
+      );
+    }
+    subtitleProfileIds = loadedSubtitleProfileIds;
+    subtitleProfileId = subtitleProfileIds.contains(subtitleProfileAutoId)
         ? subtitleProfileAutoId
-        : savedSubtitleProfile;
+        : subtitleProfileIds.first;
     final savedLibraryFilter = settings['libraryFilter'] as String?;
     libraryFilter = libraryFilterKeys.contains(savedLibraryFilter)
         ? savedLibraryFilter!
@@ -816,15 +889,38 @@ class LumareelController extends ChangeNotifier with TrayListener {
     cloudAsrModel = savedAsrModel.isEmpty ? 'whisper-1' : savedAsrModel;
     localTranslationEnabled =
         (settings['localTranslationEnabled'] as bool?) ?? true;
+    final envConcurrency = int.tryParse(
+      (Platform.environment['LUMAREEL_LOCAL_TRANSLATION_CONCURRENCY'] ?? '')
+          .trim(),
+    );
+    final savedConcurrency =
+        (settings['localTranslationConcurrency'] as num?)?.toInt() ??
+        envConcurrency ??
+        1;
+    localTranslationConcurrency = savedConcurrency.clamp(1, 4).toInt();
+    _localLlamaServer.parallelSlots = localTranslationConcurrency;
+    localPromptOptimizationEnabled =
+        (settings['localPromptOptimizationEnabled'] as bool?) ?? true;
     await _loadCloudApiKey();
     localTranslationAssets = await _localLlamaServer.refreshAssets();
     final profileCatalog = await loadSubtitleProfileCatalog();
     subtitleProfiles = profileCatalog.profiles;
     subtitleProfileIssues = profileCatalog.issues;
-    if (subtitleProfileId != subtitleProfileAutoId &&
-        !subtitleProfiles.any((profile) => profile.id == subtitleProfileId)) {
-      subtitleProfileId = subtitleProfileAutoId;
+    final validSubtitleProfileIds = <String>[];
+    for (final id in subtitleProfileIds) {
+      if (id == subtitleProfileAutoId ||
+          subtitleProfiles.any((profile) => profile.id == id)) {
+        if (!validSubtitleProfileIds.contains(id)) {
+          validSubtitleProfileIds.add(id);
+        }
+      }
     }
+    subtitleProfileIds = validSubtitleProfileIds.isEmpty
+        ? const [subtitleProfileAutoId]
+        : validSubtitleProfileIds;
+    subtitleProfileId = subtitleProfileIds.contains(subtitleProfileAutoId)
+        ? subtitleProfileAutoId
+        : subtitleProfileIds.first;
 
     _bindStreams();
     try {
@@ -2966,6 +3062,16 @@ class LumareelController extends ChangeNotifier with TrayListener {
     _setNotice(value ? '字幕描边已开启' : '字幕描边已关闭');
   }
 
+  Future<void> setSubtitleAudioEnhanceMode(
+    SubtitleAudioEnhanceMode mode,
+  ) async {
+    if (subtitleAudioEnhanceMode == mode) return;
+    subtitleAudioEnhanceMode = mode;
+    _notify();
+    await _saveSettings();
+    _setNotice('字幕识别音频增强：${subtitleAudioEnhanceLabel(mode)}');
+  }
+
   // ---------------------------------------------------------------------------
   // Bookmarks
   // ---------------------------------------------------------------------------
@@ -4991,6 +5097,35 @@ class LumareelController extends ChangeNotifier with TrayListener {
     _setNotice(value ? '已启用本地翻译，字幕翻译将使用本机模型' : '已关闭本地翻译，改用云端配置 / 仅原文');
   }
 
+  /// Number of local translation batches sent in parallel (1/2/4). The local
+  /// llama-server must have matching slots; changing restarts it when idle.
+  Future<void> setLocalTranslationConcurrency(int value) async {
+    final next = value.clamp(1, 4).toInt();
+    if (localTranslationConcurrency == next) return;
+    localTranslationConcurrency = next;
+    _localLlamaServer.parallelSlots = next;
+    await _saveSettings();
+    final idle = !_subtitleTranslating && !_subtitleRecognizing;
+    if (idle) {
+      try {
+        await _localLlamaServer.stop();
+      } catch (_) {}
+    }
+    _notify();
+    _setNotice(idle ? '本地翻译并行批次：$next（下次本地翻译生效）' : '本地翻译并行批次：$next（当前任务结束后生效）');
+  }
+
+  /// Whether local prompt stages (source proofreading / post-translation
+  /// polish) run. Cloud translation is unaffected. Turning this off keeps
+  /// translation + deterministic rules only and can make local jobs much faster.
+  Future<void> setLocalPromptOptimizationEnabled(bool value) async {
+    if (localPromptOptimizationEnabled == value) return;
+    localPromptOptimizationEnabled = value;
+    await _saveSettings();
+    _notify();
+    _setNotice(value ? '本地提示词优化已开启（识别校对 / 译后润色）' : '本地提示词优化已关闭（仅翻译与规则清理，速度更快）');
+  }
+
   /// Switches the recognition engine between local Whisper and the
   /// OpenAI-compatible cloud ASR endpoint. Cloud ASR is only allowed when the
   /// cloud API key and an ASR model are configured.
@@ -5039,6 +5174,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
       baseUrl: '${_localLlamaServer.baseUrl}/v1',
       model: _localLlamaServer.modelAlias ?? 'hymt',
       local: true,
+      batchConcurrency: localTranslationConcurrency,
     );
   }
 
@@ -5138,17 +5274,50 @@ class LumareelController extends ChangeNotifier with TrayListener {
   /// Switches the active private optimization profile for subtitle filtering /
   /// translation and re-applies it to the current subtitle track.
   Future<void> setSubtitleProfile(String id) async {
-    if (subtitleProfileId == id) return;
-    if (id != subtitleProfileAutoId &&
-        !subtitleProfiles.any((profile) => profile.id == id)) {
-      return;
+    await setSubtitleProfiles([id]);
+  }
+
+  /// Replaces the ordered enabled-pack selection. Built-in cleanup always runs
+  /// first; selected private packs are composed in order after any auto-match
+  /// results. Empty input falls back to built-in cleanup only.
+  Future<void> setSubtitleProfiles(List<String> ids) async {
+    final normalized = <String>[];
+    for (final raw in ids) {
+      final id = raw.trim();
+      if (id.isEmpty || normalized.contains(id)) continue;
+      if (id != subtitleProfileAutoId &&
+          !subtitleProfiles.any((profile) => profile.id == id)) {
+        continue;
+      }
+      normalized.add(id);
     }
-    subtitleProfileId = id;
+    if (normalized.isEmpty) normalized.add(subtitleDefaultProfileId);
+    if (listEquals(normalized, subtitleProfileIds)) return;
+    subtitleProfileIds = normalized;
+    subtitleProfileId = normalized.contains(subtitleProfileAutoId)
+        ? subtitleProfileAutoId
+        : normalized.first;
     await _saveSettings();
     final media = current;
     if (media != null) await _loadSubtitleFor(media);
     _notify();
-    _setNotice('字幕优化配置：${activeSubtitleProfile.name}');
+    final active = activeSubtitleProfile;
+    _setNotice(active.builtin ? '字幕优化配置：默认清理' : '字幕优化配置：${active.name}');
+  }
+
+  Future<void> toggleSubtitleProfile(String id) async {
+    if (id != subtitleProfileAutoId &&
+        !subtitleProfiles.any((profile) => profile.id == id)) {
+      return;
+    }
+    final next = List<String>.from(subtitleProfileIds);
+    if (next.contains(id)) {
+      next.remove(id);
+    } else {
+      next.add(id);
+    }
+    if (next.isEmpty) next.add(subtitleDefaultProfileId);
+    await setSubtitleProfiles(next);
   }
 
   /// Re-reads private JSON profiles from disk (after the user edits them).
@@ -5156,10 +5325,26 @@ class LumareelController extends ChangeNotifier with TrayListener {
     final catalog = await loadSubtitleProfileCatalog();
     subtitleProfiles = catalog.profiles;
     subtitleProfileIssues = catalog.issues;
-    if (subtitleProfileId != subtitleProfileAutoId &&
-        !subtitleProfiles.any((profile) => profile.id == subtitleProfileId)) {
-      subtitleProfileId = subtitleProfileAutoId;
+    final validIds = <String>[];
+    for (final id in subtitleProfileIds) {
+      if (id == subtitleProfileAutoId ||
+          subtitleProfiles.any((profile) => profile.id == id)) {
+        if (!validIds.contains(id)) validIds.add(id);
+      }
+    }
+    final nextIds = validIds.isEmpty
+        ? <String>[subtitleProfileAutoId]
+        : validIds;
+    if (!listEquals(nextIds, subtitleProfileIds)) {
+      subtitleProfileIds = nextIds;
+      subtitleProfileId = nextIds.contains(subtitleProfileAutoId)
+          ? subtitleProfileAutoId
+          : nextIds.first;
       await _saveSettings();
+    } else {
+      subtitleProfileId = nextIds.contains(subtitleProfileAutoId)
+          ? subtitleProfileAutoId
+          : nextIds.first;
     }
     final media = current;
     if (media != null) await _loadSubtitleFor(media);
@@ -5218,8 +5403,12 @@ class LumareelController extends ChangeNotifier with TrayListener {
       postTranslateUserPrompt: postTranslateUserPrompt,
     );
     await reloadSubtitleProfiles(announce: false);
-    await setSubtitleProfile(id);
-    _setNotice('已创建并选用提示词配置：${name.trim().isEmpty ? '我的提示词配置' : name.trim()}');
+    final next = <String>[
+      ...subtitleProfileIds.where((existing) => existing != id),
+      id,
+    ];
+    await setSubtitleProfiles(next);
+    _setNotice('已创建并启用提示词配置：${name.trim().isEmpty ? '我的提示词配置' : name.trim()}');
     return id;
   }
 
@@ -5247,7 +5436,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
       translatorModel: _plannedTranslatorLabel(needsTranslation),
       optimizationProfile: _subtitleOptimizationLabel(
         profile,
-        promptStagesActive: needsTranslation,
+        promptStagesActive:
+            needsTranslation && promptStagesForCurrentEngineEnabled,
       ),
       createdAt: now,
       updatedAt: now,
@@ -5392,7 +5582,10 @@ class LumareelController extends ChangeNotifier with TrayListener {
       final taskProfile = subtitleProfileForPath(task.mediaPath);
       task.optimizationProfile = _subtitleOptimizationLabel(
         taskProfile,
-        promptStagesActive: task.useTranslation && translationReady,
+        promptStagesActive:
+            task.useTranslation &&
+            translationReady &&
+            promptStagesForCurrentEngineEnabled,
       );
       SubtitleRecognitionResult? recognized = _recognizedSubtasks[task.id];
       if (recognized != null && !await File(recognized.originalPath).exists()) {
@@ -5456,6 +5649,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
         SubtitlePromptOptimizer? promptOptimizer;
         if (task.useTranslation &&
             translationReady &&
+            promptStagesForCurrentEngineEnabled &&
             taskProfile.recognizeUserPrompt.trim().isNotEmpty) {
           try {
             promptOptimizer = localTranslationEnabled
@@ -5470,6 +5664,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
           asr: recognizer,
           profile: taskProfile,
           promptOptimizer: promptOptimizer,
+          promptStagesEnabled: promptStagesForCurrentEngineEnabled,
+          audioEnhanceMode: subtitleAudioEnhanceMode,
         );
         recognized = await pipeline.recognize(
           task.mediaPath,
@@ -5533,7 +5729,10 @@ class LumareelController extends ChangeNotifier with TrayListener {
       final taskProfile = subtitleProfileForPath(task.mediaPath);
       task.optimizationProfile = _subtitleOptimizationLabel(
         taskProfile,
-        promptStagesActive: task.useTranslation && translationReady,
+        promptStagesActive:
+            task.useTranslation &&
+            translationReady &&
+            promptStagesForCurrentEngineEnabled,
       );
       var recognized = _recognizedSubtasks[task.id];
       if (recognized == null) {
@@ -5603,6 +5802,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
         promptOptimizer: translator is SubtitlePromptOptimizer
             ? translator as SubtitlePromptOptimizer
             : null,
+        promptStagesEnabled: promptStagesForCurrentEngineEnabled,
       );
       final result = await pipeline.translateAndExport(
         recognized,
@@ -6071,7 +6271,9 @@ class LumareelController extends ChangeNotifier with TrayListener {
         'subtitlePosition': subtitlePosition,
         'subtitlePositionVersion': subtitlePositionLayoutVersion,
         'subtitleOutline': subtitleOutline,
+        'subtitleAudioEnhanceMode': subtitleAudioEnhanceMode.name,
         'subtitleProfile': subtitleProfileId,
+        'subtitleProfileIds': subtitleProfileIds,
         'minimizeToTray': minimizeToTray,
         'closeToTray': closeToTray,
         'downloadConcurrency': downloadConcurrency,
@@ -6082,6 +6284,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
         'cloudAsrBaseUrl': cloudAsrBaseUrl,
         'cloudAsrModel': cloudAsrModel,
         'localTranslationEnabled': localTranslationEnabled,
+        'localTranslationConcurrency': localTranslationConcurrency,
+        'localPromptOptimizationEnabled': localPromptOptimizationEnabled,
         'libraryFilter': libraryFilter,
         'libraryDurationFilter': libraryDurationFilter,
         'librarySort': librarySort,

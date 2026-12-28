@@ -39,13 +39,18 @@ abstract class TranslationProvider {
     List<String> texts, {
     required String targetLanguage,
     String? promptSuffix,
+    List<SubtitleTermRemap> glossary = const [],
   });
 }
 
 /// Local whisper.cpp adapter. Looks for whisper-cli.exe / main.exe and a
 /// ggml-*.bin model in the Lumareel tools directory.
 class WhisperCppAsrProvider implements AsrProvider {
-  WhisperCppAsrProvider({required this.executable, required this.modelPath});
+  WhisperCppAsrProvider({
+    required this.executable,
+    required this.modelPath,
+    this.vadModelPath,
+  });
 
   @override
   String get id => 'whisper.cpp';
@@ -56,6 +61,7 @@ class WhisperCppAsrProvider implements AsrProvider {
 
   final String executable;
   final String modelPath;
+  final String? vadModelPath;
 
   static Future<WhisperCppAsrProvider?> discover() async {
     String? exe;
@@ -112,20 +118,22 @@ class WhisperCppAsrProvider implements AsrProvider {
     final tempDir = await Directory.systemTemp.createTemp('lumareel_whisper_');
     final outBase = p.join(tempDir.path, 'out');
     try {
+      final vadEnv =
+          (vadModelPath ??
+                  Platform.environment['LUMAREEL_WHISPER_VAD_MODEL'] ??
+                  '')
+              .trim();
+      final vad = vadEnv.isNotEmpty && await File(vadEnv).exists()
+          ? vadEnv
+          : null;
       final result = await Process.run(
         executable,
-        [
-          '-m',
-          modelPath,
-          '-f',
-          audioPath,
-          '-l',
-          'auto',
-          '-osrt',
-          '-of',
-          outBase,
-          '-np',
-        ],
+        whisperCliArgs(
+          modelPath: modelPath,
+          audioPath: audioPath,
+          outBase: outBase,
+          vadModelPath: vad,
+        ),
         stdoutEncoding: utf8,
         stderrEncoding: utf8,
       ).timeout(const Duration(minutes: 10));
@@ -153,6 +161,282 @@ class WhisperCppAsrProvider implements AsrProvider {
       } catch (_) {}
     }
   }
+}
+
+/// Builds whisper.cpp CLI arguments. `--suppress-nst` asks whisper.cpp to drop
+/// non-speech tokens (moans, breathing annotations, music markers); an optional
+/// VAD model can be supplied without changing the default behavior.
+List<String> whisperCliArgs({
+  required String modelPath,
+  required String audioPath,
+  required String outBase,
+  String? vadModelPath,
+}) {
+  final args = <String>[
+    '-m',
+    modelPath,
+    '-f',
+    audioPath,
+    '-l',
+    'auto',
+    '-osrt',
+    '-of',
+    outBase,
+    '-np',
+    '--suppress-nst',
+  ];
+  final vad = (vadModelPath ?? '').trim();
+  if (vad.isNotEmpty) {
+    args.addAll(['--vad', '-vm', vad, '-vt', '0.5']);
+  }
+  return args;
+}
+
+const Set<String> _translationTermStopWords = {
+  'the',
+  'this',
+  'that',
+  'these',
+  'those',
+  'there',
+  'here',
+  'and',
+  'but',
+  'or',
+  'so',
+  'if',
+  'when',
+  'where',
+  'what',
+  'who',
+  'why',
+  'how',
+  'i',
+  'you',
+  'he',
+  'she',
+  'it',
+  'we',
+  'they',
+  'me',
+  'him',
+  'her',
+  'us',
+  'them',
+  'my',
+  'your',
+  'his',
+  'its',
+  'our',
+  'their',
+  'yes',
+  'no',
+  'okay',
+  'ok',
+  'oh',
+  'ah',
+  'well',
+  'now',
+  'then',
+  'just',
+  'really',
+  'please',
+  'thank',
+  'thanks',
+  'hello',
+  'hey',
+  'wait',
+  'stop',
+  'come',
+  'go',
+  'good',
+  'great',
+  'fine',
+  'sure',
+  'maybe',
+  'sorry',
+  'whats',
+  "what's",
+  "i'm",
+  "it's",
+  "that's",
+  "don't",
+  "can't",
+  "won't",
+  "isn't",
+  "aren't",
+  "didn't",
+  "doesn't",
+  'mr',
+  'mrs',
+  'ms',
+  'miss',
+  'is',
+  'are',
+  'was',
+  'were',
+  'be',
+  'been',
+  'am',
+  'do',
+  'does',
+  'did',
+  'have',
+  'has',
+  'had',
+  'will',
+  'would',
+  'can',
+  'could',
+  'should',
+  'may',
+  'might',
+  'not',
+  'all',
+  'any',
+  'some',
+  'one',
+  'two',
+  'three',
+  'first',
+  'last',
+  'let',
+  'lets',
+  "let's",
+  'get',
+  'got',
+  'make',
+  'made',
+  'see',
+  'look',
+  'know',
+  'think',
+  'want',
+  'need',
+  'right',
+  'like',
+  'time',
+  'man',
+  'woman',
+  'boy',
+  'girl',
+};
+
+String _clipTranslationContext(String value, {int maxLength = 90}) {
+  final compact = value.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (compact.length <= maxLength) return compact;
+  return '${compact.substring(0, maxLength)}…';
+}
+
+/// Finds high-confidence recurring proper names / technical terms in the whole
+/// subtitle so each translation batch can receive the same compact term list.
+/// User-glossary terms are excluded (they are injected separately with their
+/// fixed targets). CJK terms in quotes are also supported when repeated;
+/// otherwise CJK names should be supplied via the profile glossary.
+List<String> _recurringTranslationTerms(
+  List<String> texts,
+  List<SubtitleTermRemap> glossary,
+) {
+  final userKeys = <String>{};
+  for (final remap in glossary) {
+    for (final term in remap.sourceTerms) {
+      final key = term.trim().toLowerCase();
+      if (key.isNotEmpty) userKeys.add(key);
+    }
+  }
+  final counts = <String, int>{};
+  final display = <String, String>{};
+  final proper = RegExp(
+    r"\b[A-Z][A-Za-z0-9'’.-]*(?:\s+[A-Z][A-Za-z0-9'’.-]*)?\b",
+  );
+  final quoted = RegExp(r'[「『“]([^」』”]{2,12})[」』”]');
+  for (final text in texts) {
+    final seenInLine = <String>{};
+    void record(String raw) {
+      var term = raw.trim();
+      term = term.replaceAll(RegExp(r"[.'’]+$"), '').trim();
+      if (term.isEmpty || term.length < 2) return;
+      final words = term.split(RegExp(r'\s+'));
+      if (words.every(
+        (word) => _translationTermStopWords.contains(word.toLowerCase()),
+      )) {
+        return;
+      }
+      if (words.length == 1 &&
+          _translationTermStopWords.contains(words.first.toLowerCase())) {
+        return;
+      }
+      final key = term.toLowerCase();
+      if (userKeys.contains(key) || !seenInLine.add(key)) return;
+      counts[key] = (counts[key] ?? 0) + 1;
+      display.putIfAbsent(key, () => term);
+    }
+
+    for (final match in proper.allMatches(text)) {
+      record(match.group(0)!);
+    }
+    for (final match in quoted.allMatches(text)) {
+      record(match.group(1)!);
+    }
+  }
+  final entries = counts.entries.where((entry) {
+    final term = display[entry.key]!;
+    return entry.value >= 2 || term.contains(' ');
+  }).toList()..sort((a, b) => b.value.compareTo(a.value));
+  return [for (final entry in entries.take(16)) display[entry.key]!];
+}
+
+List<String> _previousTranslationContext(
+  List<String> source,
+  List<String> translated,
+) {
+  if (source.length != translated.length || source.isEmpty) return const [];
+  final start = source.length > 2 ? source.length - 2 : 0;
+  final pairs = <String>[];
+  for (var i = start; i < source.length; i++) {
+    final from = _clipTranslationContext(source[i]);
+    final to = _clipTranslationContext(translated[i]);
+    if (from.isNotEmpty && to.isNotEmpty) pairs.add('$from => $to');
+  }
+  return pairs;
+}
+
+String _translationBatchGuidance({
+  required String? promptSuffix,
+  required List<SubtitleTermRemap> glossary,
+  required List<String> recurringTerms,
+  required List<String> previousContext,
+}) {
+  final parts = <String>[];
+  final base = (promptSuffix ?? '').trim();
+  if (base.isNotEmpty) parts.add(base);
+  final missingTerms = <String>[];
+  for (final remap in glossary) {
+    final target = remap.target.trim();
+    if (target.isEmpty || remap.sourceTerms.isEmpty) continue;
+    if (base.contains(target)) continue;
+    missingTerms.add('${remap.sourceTerms.join(' / ')} => $target');
+  }
+  if (missingTerms.isNotEmpty) parts.add('术语：${missingTerms.join('；')}。');
+  final consistency = <String>[];
+  if (glossary.isNotEmpty) {
+    consistency.add('用户术语表优先，遇到相关原词必须使用指定译名。');
+  }
+  if (missingTerms.isNotEmpty) {
+    consistency.add('用户术语表优先：${missingTerms.join('；')}。');
+  }
+  if (recurringTerms.isNotEmpty) {
+    consistency.add(
+      '全片专名/术语：${recurringTerms.join('、')}；全片应使用一致译名，遇到重复出现沿用同一译法。',
+    );
+  }
+  if (previousContext.isNotEmpty) {
+    consistency.add('前文参考（保持术语、人名、称呼一致，不要照抄内容）：${previousContext.join('；')}。');
+  }
+  if (consistency.isNotEmpty) {
+    parts.add('【全片一致性要求】${consistency.join(' ')}');
+  }
+  return parts.join('\n');
 }
 
 /// Cloud speech recognition through an OpenAI-compatible
@@ -406,6 +690,7 @@ class NoTranslationProvider implements TranslationProvider {
     List<String> texts, {
     required String targetLanguage,
     String? promptSuffix,
+    List<SubtitleTermRemap> glossary = const [],
   }) async => texts;
 }
 
@@ -430,6 +715,7 @@ class OpenAiCompatibleTranslationProvider
     required this.baseUrl,
     required this.model,
     this.local = false,
+    this.batchConcurrency = 1,
   });
 
   @override
@@ -447,6 +733,11 @@ class OpenAiCompatibleTranslationProvider
   final String baseUrl;
   final String model;
   final bool local;
+
+  /// Number of independent translation batches sent concurrently. Safe default
+  /// is 1; local playback can opt into 2/4 when llama-server is started with
+  /// matching parallel slots, cloud endpoints can do the same if desired.
+  final int batchConcurrency;
 
   factory OpenAiCompatibleTranslationProvider.fromEnvironment() {
     final env = Platform.environment;
@@ -537,6 +828,7 @@ class OpenAiCompatibleTranslationProvider
     List<String> texts, {
     required String targetLanguage,
     String? promptSuffix,
+    List<SubtitleTermRemap> glossary = const [],
   }) async {
     if (!isAvailable) {
       throw FormatException(local ? '本地翻译服务未就绪。' : '未配置云端翻译 API 密钥。');
@@ -551,7 +843,8 @@ class OpenAiCompatibleTranslationProvider
       // Local 4B translation models are much more reliable with small batches.
       final batchLimit = local ? 8 : 40;
       final maxChars = local ? 900 : 3600;
-      final results = <String>[];
+      final recurringTerms = _recurringTranslationTerms(texts, glossary);
+      final batches = <List<String>>[];
       var index = 0;
       while (index < texts.length) {
         final batch = <String>[];
@@ -563,17 +856,60 @@ class OpenAiCompatibleTranslationProvider
           chars += item.length;
           index++;
         }
-        results.addAll(
-          await _translateBatch(
+        batches.add(batch);
+      }
+      final concurrency = batchConcurrency.clamp(1, 4);
+      if (concurrency <= 1 || batches.length <= 1) {
+        final results = <String>[];
+        var previousContext = <String>[];
+        for (final batch in batches) {
+          final batchPromptSuffix = _translationBatchGuidance(
+            promptSuffix: promptSuffix,
+            glossary: glossary,
+            recurringTerms: recurringTerms,
+            previousContext: previousContext,
+          );
+          final batchResults = await _translateBatch(
             client,
             endpoint,
             batch,
             targetLanguage,
-            promptSuffix: promptSuffix,
-          ),
-        );
+            promptSuffix: batchPromptSuffix,
+          );
+          results.addAll(batchResults);
+          previousContext = _previousTranslationContext(batch, batchResults);
+        }
+        return results;
       }
-      return results;
+      // Parallel batches: each batch is independent and reassembled by index;
+      // prior-batch context is not available, so consistency relies on the
+      // shared global term list + user glossary (and post-pass term remaps).
+      final batchResults = List<List<String>?>.filled(batches.length, null);
+      var nextBatch = 0;
+      Future<void> worker() async {
+        while (true) {
+          final batchIndex = nextBatch++;
+          if (batchIndex >= batches.length) return;
+          final batchPromptSuffix = _translationBatchGuidance(
+            promptSuffix: promptSuffix,
+            glossary: glossary,
+            recurringTerms: recurringTerms,
+            previousContext: const [],
+          );
+          batchResults[batchIndex] = await _translateBatch(
+            client,
+            endpoint,
+            batches[batchIndex],
+            targetLanguage,
+            promptSuffix: batchPromptSuffix,
+          );
+        }
+      }
+
+      await Future.wait([
+        for (var i = 0; i < concurrency && i < batches.length; i++) worker(),
+      ]);
+      return [for (final result in batchResults) ...result ?? const <String>[]];
     } finally {
       client.close(force: true);
     }

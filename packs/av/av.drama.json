@@ -1,0 +1,34 @@
+{
+  "version": 2,
+  "id": "av.drama",
+  "name": "AV 剧情/叙事向",
+  "description": "剧情/叙事向 AV 包：面向有故事线、对白推动情节的作品；强调潜台词、情绪层次与自然口语，避免解释过度、把含蓄话说透或改成夸张网络腔。关键词为示例，请按自己的文件名习惯增删。",
+  "match": {
+    "filenameKeywords": [
+      "drama",
+      "剧情",
+      "劇情",
+      "ドラマ",
+      "ストーリー",
+      "드라마"
+    ],
+    "priority": 50
+  },
+  "stages": {
+    "recognize": {
+      "stripPatterns": [],
+      "dropPatterns": [],
+      "noisePhrases": [],
+      "sourceReplacements": [],
+      "userPrompt": "剧情/叙事向对白校对：优先修正错听、同音错字与标点；保留叙述与对白的停顿、含蓄和情绪层次；不要把省略、回避或含糊的话补成直白解释；不要改行数或说话顺序。"
+    },
+    "translate": {
+      "promptSuffix": "剧情/叙事对白要自然、克制、有层次；保留对话中的潜台词、情绪转折与人物关系，不要过度解释或改成夸张网络腔，也不要把含蓄表达译得比原文更直白。",
+      "glossary": []
+    },
+    "postTranslate": {
+      "translationReplacements": [],
+      "userPrompt": "润色时核对潜台词、情绪和人物关系是否准确；保持台词简洁自然，不添加剧情解释、旁白或价值评判；不要把人物的话润色成书面总结；称呼按关系变化，不强行统一。"
+    }
+  }
+}

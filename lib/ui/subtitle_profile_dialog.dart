@@ -38,7 +38,12 @@ Future<bool> showSubtitlePromptEditorDialog(
 }) async {
   final resolved =
       profile ?? controller.subtitleProfileForPath(mediaPath ?? '');
-  final target = resolved.builtin ? null : resolved;
+  final stack = profile != null
+      ? [profile]
+      : controller.subtitleProfilesForPath(mediaPath ?? '');
+  // Only edit a real, single private profile. A composite/built-in result
+  // opens the create dialog instead of trying to save to a synthetic id.
+  final target = stack.length == 1 && !resolved.builtin ? resolved : null;
   final saved = await showDialog<bool>(
     context: context,
     builder: (_) => _PromptEditDialog(controller: controller, profile: target),
@@ -74,9 +79,15 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
   String _errorText(Object exception) =>
       exception.toString().replaceFirst('SubtitleProfileException: ', '');
 
-  Future<void> _select(String id) async {
+  Future<void> _toggle(String id) async {
     if (_busy) return;
-    await controller.setSubtitleProfile(id);
+    await controller.toggleSubtitleProfile(id);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _useDefaultOnly() async {
+    if (_busy) return;
+    await controller.setSubtitleProfiles([subtitleDefaultProfileId]);
     if (mounted) setState(() {});
   }
 
@@ -99,8 +110,12 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
       if (file == null) return;
       final importedId = await importSubtitleProfile(file.path);
       await controller.reloadSubtitleProfiles(announce: false);
-      await controller.setSubtitleProfile(importedId);
-      _showMessage('已导入并选用优化配置：$importedId');
+      final next = <String>[
+        ...controller.subtitleProfileIds.where((id) => id != importedId),
+        importedId,
+      ];
+      await controller.setSubtitleProfiles(next);
+      _showMessage('已导入并启用优化配置：$importedId（可在管理中与其他包叠加）');
     } catch (exception) {
       _showMessage('导入失败：${_errorText(exception)}', error: true);
     } finally {
@@ -225,9 +240,25 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
             final profiles = controller.subtitleProfiles;
             final mediaPath =
                 widget.mediaPath ?? controller.current?.path ?? '';
-            final resolved = controller.subtitleProfileForPath(mediaPath);
-            final isAuto =
-                controller.subtitleProfileId == subtitleProfileAutoId;
+            final resolvedProfiles = controller.subtitleProfilesForPath(
+              mediaPath,
+            );
+            final diagnostics = controller.subtitleProfileDiagnosticsForPath(
+              mediaPath,
+            );
+            final autoMatches = matchSubtitleProfilesByFilename(
+              profiles,
+              mediaPath,
+            );
+            final isAuto = controller.subtitleProfileIds.contains(
+              subtitleProfileAutoId,
+            );
+            final defaultOnly =
+                controller.subtitleProfileIds.length == 1 &&
+                controller.subtitleProfileIds.first == subtitleDefaultProfileId;
+            final resolvedNames = resolvedProfiles
+                .map((profile) => profile.name)
+                .join(' + ');
             final issues = controller.subtitleProfileIssues;
             return Padding(
               padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
@@ -265,7 +296,7 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    '一个场景一个 JSON，文件内按识别 / 翻译 / 译后三阶段配置。自动匹配按文件名关键词选场景，未命中用默认清理；手动选择某个配置则始终优先。配置只包含正则、文本与提示词，不执行代码。提示词阶段由固定系统提示词保证行数 / 顺序 / 时间轴，私人配置可自定义用户提示词；跟随当前翻译引擎运行。',
+                    '一个场景一个 JSON，文件内按识别 / 翻译 / 译后三阶段配置。可勾选多个包叠加：内置清理始终最先，自动匹配命中的包按 priority 降序叠加，手动启用的包按顺序追加；未命中回退默认清理。配置只包含正则、文本与提示词，不执行代码；提示词阶段由固定系统提示词保证行数 / 顺序 / 时间轴，并跟随当前翻译引擎。',
                     style: TextStyle(
                       fontSize: 11.5,
                       color: LColors.muted2,
@@ -370,11 +401,12 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
                         const SizedBox(width: 7),
                         Expanded(
                           child: Text(
-                            isAuto
-                                ? (resolved.builtin
-                                      ? '当前模式：自动匹配（未命中关键词 → 默认清理）'
-                                      : '当前模式：自动匹配 → ${resolved.name}')
-                                : '当前模式：手动选择「${resolved.name}」',
+                            resolvedProfiles.isEmpty
+                                ? (isAuto
+                                      ? '已启用：自动匹配（未命中关键词 → 仅默认清理）'
+                                      : '已启用：仅默认清理')
+                                : '已启用：$resolvedNames'
+                                      '${resolvedProfiles.length > 1 ? '（${resolvedProfiles.length} 个包叠加）' : ''}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -384,7 +416,9 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
                           ),
                         ),
                         Text(
-                          '优化配置 ${controller.subtitleProfileId == subtitleProfileAutoId ? '自动匹配' : controller.subtitleProfileId}',
+                          resolvedProfiles.isEmpty
+                              ? '默认清理'
+                              : '${resolvedProfiles.length} 个包${isAuto ? ' + 自动匹配' : ''}',
                           style: const TextStyle(
                             fontSize: 10.5,
                             color: LColors.muted2,
@@ -409,6 +443,22 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
                       ),
                     ),
                   ],
+                  if (diagnostics.isNotEmpty) ...[
+                    const SizedBox(height: 7),
+                    Tooltip(
+                      message: diagnostics.join('\n'),
+                      child: Text(
+                        '叠加提示（${diagnostics.length}）：${diagnostics.first}'
+                        '${diagnostics.length > 1 ? '（另有 ${diagnostics.length - 1} 条）' : ''}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: LColors.amber,
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 10),
                   Expanded(
                     child: ListView(
@@ -416,25 +466,25 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
                       children: [
                         _AutoMatchCard(
                           selected: isAuto,
-                          resolved: resolved,
-                          onUse: () => _select(subtitleProfileAutoId),
+                          autoMatches: autoMatches,
+                          onUse: () => _toggle(subtitleProfileAutoId),
                         ),
                         const SizedBox(height: 8),
                         for (final profile in profiles) ...[
                           if (profile.builtin)
                             _BuiltinProfileCard(
                               profile: profile,
-                              selected:
-                                  controller.subtitleProfileId == profile.id,
-                              onUse: () => _select(profile.id),
+                              selected: defaultOnly,
+                              onUse: _useDefaultOnly,
                             )
                           else
                             _PrivateProfileCard(
                               profile: profile,
-                              selected:
-                                  controller.subtitleProfileId == profile.id,
+                              selected: controller.subtitleProfileIds.contains(
+                                profile.id,
+                              ),
                               busy: _busy,
-                              onUse: () => _select(profile.id),
+                              onUse: () => _toggle(profile.id),
                               onExport: () => _exportProfile(profile),
                               onDelete: () => _deleteProfile(profile),
                               onEditPrompts: () => _editPrompts(profile),
@@ -460,7 +510,7 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
                     children: [
                       const Expanded(
                         child: Text(
-                          '自动匹配按文件名（不含目录）小写包含关键词；同优先级按配置文件名排序。修改 JSON 后点刷新。',
+                          '可同时启用多个包叠加；自动匹配按文件名（不含目录）小写包含关键词，命中多个时按 priority 降序全部叠加，同优先级按配置文件名排序。修改 JSON 后点刷新。',
                           style: TextStyle(
                             fontSize: 10.5,
                             color: LColors.muted2,
@@ -489,12 +539,12 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
 class _AutoMatchCard extends StatelessWidget {
   const _AutoMatchCard({
     required this.selected,
-    required this.resolved,
+    required this.autoMatches,
     required this.onUse,
   });
 
   final bool selected;
-  final SubtitleOptimizationProfile resolved;
+  final List<SubtitleOptimizationProfile> autoMatches;
   final VoidCallback onUse;
 
   @override
@@ -526,13 +576,13 @@ class _AutoMatchCard extends StatelessWidget {
                     LTag(label: '推荐', color: LColors.accent, dot: true),
                     if (selected) ...[
                       const SizedBox(width: 6),
-                      const LTag(label: '当前使用', color: LColors.mint, dot: true),
+                      const LTag(label: '已启用', color: LColors.mint, dot: true),
                     ],
                   ],
                 ),
                 const SizedBox(height: 4),
                 const Text(
-                  '按媒体文件名包含关键词自动选择私人配置；多个命中取 priority 最大者，未命中回退内置「默认清理」。',
+                  '按媒体文件名关键词自动选择私人配置；命中多个时按 priority 降序全部叠加，未命中回退内置「默认清理」。可与其他包叠加。',
                   style: TextStyle(
                     fontSize: 11.5,
                     color: LColors.muted2,
@@ -541,23 +591,21 @@ class _AutoMatchCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 5),
                 Text(
-                  resolved.builtin
+                  autoMatches.isEmpty
                       ? '当前视频：未命中关键词 → 默认清理'
-                      : '当前视频匹配：${resolved.name}（${resolved.id}）',
+                      : '当前视频匹配：${autoMatches.map((profile) => profile.name).join(' + ')}',
                   style: const TextStyle(fontSize: 11.5, color: LColors.muted),
                 ),
               ],
             ),
           ),
           const SizedBox(width: 8),
-          selected
-              ? const SizedBox(width: 80)
-              : LButton(
-                  label: '使用自动匹配',
-                  height: 28,
-                  kind: LButtonKind.quiet,
-                  onTap: onUse,
-                ),
+          LButton(
+            label: selected ? '取消启用' : '启用',
+            height: 28,
+            kind: LButtonKind.quiet,
+            onTap: onUse,
+          ),
         ],
       ),
     );
@@ -604,7 +652,11 @@ class _BuiltinProfileCard extends StatelessWidget {
                     const LTag(label: '内置', color: LColors.muted),
                     if (selected) ...[
                       const SizedBox(width: 6),
-                      const LTag(label: '当前使用', color: LColors.mint, dot: true),
+                      const LTag(
+                        label: '仅默认清理',
+                        color: LColors.mint,
+                        dot: true,
+                      ),
                     ],
                   ],
                 ),
@@ -629,7 +681,7 @@ class _BuiltinProfileCard extends StatelessWidget {
           selected
               ? const SizedBox(width: 60)
               : LButton(
-                  label: '使用',
+                  label: '仅用默认清理',
                   height: 28,
                   kind: LButtonKind.quiet,
                   onTap: onUse,
@@ -693,7 +745,7 @@ class _PrivateProfileCard extends StatelessWidget {
                     const LTag(label: '私人', color: LColors.accent),
                     if (selected) ...[
                       const SizedBox(width: 6),
-                      const LTag(label: '当前使用', color: LColors.mint, dot: true),
+                      const LTag(label: '已启用', color: LColors.mint, dot: true),
                     ],
                   ],
                 ),
@@ -738,15 +790,12 @@ class _PrivateProfileCard extends StatelessWidget {
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              if (selected)
-                const LTag(label: '当前使用', color: LColors.mint, dot: true)
-              else
-                LButton(
-                  label: '使用',
-                  height: 28,
-                  kind: LButtonKind.quiet,
-                  onTap: busy ? null : onUse,
-                ),
+              LButton(
+                label: selected ? '取消启用' : '启用',
+                height: 28,
+                kind: LButtonKind.quiet,
+                onTap: busy ? null : onUse,
+              ),
               const SizedBox(height: 4),
               Wrap(
                 spacing: 4,
@@ -953,7 +1002,7 @@ class _SubtitleProfileGuideDialogState
                       const SizedBox(height: 10),
                       const _GuideRow(
                         field: 'match.filenameKeywords / priority',
-                        body: '自动匹配场景：媒体文件名（basename）小写包含任一关键词即命中；多个命中取 priority 最大者，未命中回退默认清理。',
+                        body: '自动匹配场景：媒体文件名（basename）小写包含任一关键词即命中；命中多个时按 priority 降序全部叠加，未命中回退默认清理。',
                       ),
                       const _GuideRow(
                         field: 'stages.recognize',
@@ -978,6 +1027,10 @@ class _SubtitleProfileGuideDialogState
                       const _GuideRow(
                         field: '提示词阶段何时运行',
                         body: '跟随当前翻译引擎（本地 llama-server 或云端 API）；仅需要翻译的任务会运行提示词阶段，云端会额外计费。识别后校对只在重新识别时运行，复用已识别原文不会重新校对；仅识别原文任务不运行提示词阶段。模型输出不合格 / 失败时，对应行会保留优化前文本并在任务完成提示中说明回退。不用手写 JSON：字幕工坊优化配置行点「编辑提示词」，或在管理优化配置点「新建提示词配置」。',
+                      ),
+                      const _GuideRow(
+                        field: '多包叠加与冲突',
+                        body: '可同时启用多个包：内置清理始终最先；自动匹配命中的包按 priority 降序叠加（同优先级按文件名顺序），手动启用的包再按顺序追加。strip / drop / replacements 按启用顺序执行，noisePhrases 合并；glossary 合并，同一源词冲突时后启用的包生效（旧目标会并入 aliases，并在顶部显示叠加提示）；prompt 会带【包名】合并且相同文本去重。冲突请直接修改对应包 JSON。',
                       ),
                       const _GuideRow(
                         field: '规则写法',

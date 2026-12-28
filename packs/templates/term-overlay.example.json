@@ -1,0 +1,46 @@
+{
+  "version": 2,
+  "id": "private.av.term-overlay",
+  "name": "私人术语覆盖模板（复制改名后使用）",
+  "description": "可选模板：复制本文件到私人配置目录，改成自己的文件名与唯一 id（不要以 builtin. 开头），替换所有【占位】条目后使用。source 可列多语言写法、缩写与别名；target 与 aliases 必须使用当前目标语言的标准写法。不要把真实站点名、演员真名、私人词表或露骨词表提交到公开仓库。",
+  "match": {
+    "filenameKeywords": [],
+    "priority": 10
+  },
+  "stages": {
+    "recognize": {
+      "stripPatterns": [],
+      "dropPatterns": [],
+      "noisePhrases": [],
+      "sourceReplacements": [],
+      "userPrompt": ""
+    },
+    "translate": {
+      "promptSuffix": "",
+      "glossary": [
+        {
+          "source": [
+            "【占位】源语言术语",
+            "【占位】术语别名",
+            "【占位】其他语言写法"
+          ],
+          "target": "【占位】目标语言标准译名",
+          "aliases": [
+            "【占位】目标语言常见误译"
+          ]
+        },
+        {
+          "source": [
+            "【占位】源语言简称"
+          ],
+          "target": "【占位】另一条目标语言标准译名",
+          "aliases": []
+        }
+      ]
+    },
+    "postTranslate": {
+      "translationReplacements": [],
+      "userPrompt": ""
+    }
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "version": 2,
+  "id": "av.romance",
+  "name": "AV 恋爱/情感向",
+  "description": "恋爱/情感向 AV 包：强调细腻、含蓄、有分寸的口语表达，保留犹豫、停顿与暧昧，不甜腻、不直白化；可单独使用，也可与 av.dialogue-consistent、av.names-actors 叠加。关键词为示例，请按自己的文件名习惯增删。",
+  "match": {
+    "filenameKeywords": [
+      "romance",
+      "romantic",
+      "恋愛",
+      "恋爱",
+      "戀愛",
+      "純愛",
+      "纯爱",
+      "ラブストーリー",
+      "ラブ",
+      "로맨스"
+    ],
+    "priority": 50
+  },
+  "stages": {
+    "recognize": {
+      "stripPatterns": [],
+      "dropPatterns": [],
+      "noisePhrases": [],
+      "sourceReplacements": [],
+      "userPrompt": "恋爱/情感向对白校对：保留犹豫、害羞、试探、停顿与未尽之言；不要把所有短句补完整，不要删掉有意义的轻叹、轻笑与停顿；只修正高置信错听、专名与标点。"
+    },
+    "translate": {
+      "promptSuffix": "恋爱/情感对白要自然、细腻、有分寸；保留试探、害羞、期待和暧昧的语气，不要油腻、浮夸或写成甜宠套话；亲密称呼与敬称随关系和场合变化，不擅自升级或降级。",
+      "glossary": []
+    },
+    "postTranslate": {
+      "translationReplacements": [],
+      "userPrompt": "润色时保留含蓄、停顿与情绪起伏；不要把含蓄的话改成直白告白，也不要堆砌甜腻语气词；核对称呼、敬称与关系阶段是否一致；不添加旁白或心理描写。"
+    }
+  }
+}

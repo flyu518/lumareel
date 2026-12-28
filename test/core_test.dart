@@ -16,6 +16,7 @@ import 'package:lumareel/models/subtitle_task.dart';
 import 'package:lumareel/services/lumareel_database.dart';
 import 'package:lumareel/services/library_filter.dart';
 import 'package:lumareel/services/loop_range.dart';
+import 'package:lumareel/services/local_translation.dart';
 import 'package:lumareel/services/download_utils.dart';
 import 'package:lumareel/services/media_cover.dart'
     show displayedProgressFrameMs, progressFrameMsFor;
@@ -32,6 +33,7 @@ import 'package:lumareel/services/sleep_timer.dart';
 import 'package:lumareel/services/subtitle_formatter.dart';
 import 'package:lumareel/services/subtitle_filter.dart';
 import 'package:lumareel/services/subtitle_layout.dart';
+import 'package:lumareel/services/subtitle_audio.dart';
 import 'package:lumareel/services/subtitle_mode.dart';
 import 'package:lumareel/services/subtitle_pipeline.dart';
 import 'package:lumareel/services/subtitle_parser.dart';
@@ -2554,6 +2556,207 @@ void main() {
     });
   });
 
+  group('translation consistency and audio preparation', () {
+    test('builds local llama-server args with optional parallel slots', () {
+      final single = buildLocalLlamaArgs(
+        modelPath: 'model.gguf',
+        port: 48800,
+        ngl: 99,
+        isTranslateGemma: true,
+      );
+      expect(single, containsAll(['-c', '4096', '-ngl', '99']));
+      expect(single, isNot(contains('-np')));
+      expect(single, contains('--no-jinja'));
+      final parallel = buildLocalLlamaArgs(
+        modelPath: 'model.gguf',
+        port: 48800,
+        ngl: 99,
+        parallelSlots: 2,
+        isTranslateGemma: true,
+      );
+      expect(parallel, containsAll(['-np', '2', '--cont-batching']));
+      expect(parallel, containsAll(['-c', '8192']));
+      final four = buildLocalLlamaArgs(
+        modelPath: 'model.gguf',
+        port: 48800,
+        ngl: 40,
+        parallelSlots: 4,
+      );
+      expect(four, containsAll(['-np', '4', '--cont-batching']));
+      expect(four, containsAll(['-c', '16384']));
+    });
+
+    test(
+      'builds Whisper args with non-speech suppression and optional VAD',
+      () {
+        final base = whisperCliArgs(
+          modelPath: 'ggml-tiny.bin',
+          audioPath: 'audio.wav',
+          outBase: 'out',
+        );
+        expect(base, contains('--suppress-nst'));
+        expect(base, isNot(contains('--vad')));
+        final withVad = whisperCliArgs(
+          modelPath: 'ggml-tiny.bin',
+          audioPath: 'audio.wav',
+          outBase: 'out',
+          vadModelPath: 'vad.bin',
+        );
+        expect(withVad, contains('--vad'));
+        expect(withVad, contains('-vm'));
+        expect(withVad, contains('vad.bin'));
+      },
+    );
+
+    test('builds audio enhancement filter chains for off / light / voice', () {
+      expect(subtitleAudioFilterChain(SubtitleAudioEnhanceMode.off), '');
+      final light = subtitleAudioFilterChain(SubtitleAudioEnhanceMode.light);
+      expect(light, contains('highpass=f=80'));
+      expect(light, contains('acompressor'));
+      expect(light, contains('alimiter'));
+      expect(light, isNot(contains('afftdn')));
+      final voice = subtitleAudioFilterChain(SubtitleAudioEnhanceMode.voice);
+      expect(voice, contains('highpass=f=100'));
+      expect(voice, contains('afftdn'));
+      expect(voice, contains('acompressor'));
+      expect(
+        subtitleAudioEnhanceModeFromSetting('voice'),
+        SubtitleAudioEnhanceMode.voice,
+      );
+      expect(
+        subtitleAudioEnhanceModeFromSetting('off'),
+        SubtitleAudioEnhanceMode.off,
+      );
+      expect(subtitleAudioEnhanceLabel(SubtitleAudioEnhanceMode.voice), '人声优先');
+    });
+
+    test(
+      'injects whole-subtitle terms and prior context into translation batches',
+      () async {
+        final previousOverrides = HttpOverrides.current;
+        HttpOverrides.global = null;
+        final systems = <String>[];
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        server.listen((request) async {
+          final body = await utf8.decoder.bind(request).join();
+          final payload = jsonDecode(body) as Map<String, dynamic>;
+          final messages = payload['messages'] as List;
+          systems.add(messages.first['content'] as String);
+          final user = messages.last['content'] as String;
+          final items = (jsonDecode(user) as List).cast<String>();
+          request.response.headers.contentType = ContentType.json;
+          request.response.write(
+            jsonEncode({
+              'choices': [
+                {
+                  'message': {
+                    'content': jsonEncode([
+                      for (final item in items) '译:$item',
+                    ]),
+                  },
+                },
+              ],
+            }),
+          );
+          await request.response.close();
+        });
+        try {
+          final provider = OpenAiCompatibleTranslationProvider(
+            apiKey: '',
+            baseUrl: 'http://127.0.0.1:${server.port}/v1',
+            model: 'hymt',
+            local: true,
+          );
+          final texts = <String>[
+            for (var i = 1; i <= 10; i++)
+              i.isEven ? 'Line $i Kaito and Mika' : 'Line $i Kaito',
+          ];
+          final results = await provider.translate(
+            texts,
+            targetLanguage: '简体中文',
+            promptSuffix: '翻译要求：自然口语。术语：Mika => 米卡。',
+            glossary: const [
+              SubtitleTermRemap(
+                sourceTerms: ['Mika'],
+                target: '米卡',
+                aliases: ['Mika'],
+              ),
+            ],
+          );
+          expect(results, hasLength(10));
+          expect(results.first, '译:Line 1 Kaito');
+          expect(results.last, '译:Line 10 Kaito and Mika');
+          expect(systems, hasLength(2));
+          expect(systems.every((system) => system.contains('全片一致性要求')), isTrue);
+          expect(systems.every((system) => system.contains('Kaito')), isTrue);
+          expect(systems.every((system) => system.contains('用户术语表优先')), isTrue);
+          expect(systems[0], isNot(contains('前文参考')));
+          expect(systems[1], contains('前文参考'));
+          expect(systems[1], contains('Line 8'));
+        } finally {
+          HttpOverrides.global = previousOverrides;
+          await server.close(force: true);
+        }
+      },
+    );
+
+    test(
+      'reassembles parallel translation batches in original order',
+      () async {
+        final previousOverrides = HttpOverrides.current;
+        HttpOverrides.global = null;
+        var requestCount = 0;
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        server.listen((request) async {
+          requestCount++;
+          final body = await utf8.decoder.bind(request).join();
+          final payload = jsonDecode(body) as Map<String, dynamic>;
+          final user = (payload['messages'] as List).last['content'] as String;
+          final items = (jsonDecode(user) as List).cast<String>();
+          if (items.first.contains('Line 1 ')) {
+            await Future<void>.delayed(const Duration(milliseconds: 250));
+          } else {
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+          }
+          request.response.headers.contentType = ContentType.json;
+          request.response.write(
+            jsonEncode({
+              'choices': [
+                {
+                  'message': {
+                    'content': jsonEncode([
+                      for (final item in items) 'T:$item',
+                    ]),
+                  },
+                },
+              ],
+            }),
+          );
+          await request.response.close();
+        });
+        try {
+          final provider = OpenAiCompatibleTranslationProvider(
+            apiKey: '',
+            baseUrl: 'http://127.0.0.1:${server.port}/v1',
+            model: 'hymt',
+            local: true,
+            batchConcurrency: 2,
+          );
+          final texts = [for (var i = 1; i <= 16; i++) 'Line $i text'];
+          final results = await provider.translate(
+            texts,
+            targetLanguage: '简体中文',
+          );
+          expect(requestCount, 2);
+          expect(results, [for (final text in texts) 'T:$text']);
+        } finally {
+          HttpOverrides.global = previousOverrides;
+          await server.close(force: true);
+        }
+      },
+    );
+  });
+
   group('cloud ASR provider', () {
     test('sends multipart audio and parses verbose_json segments', () async {
       final previousOverrides = HttpOverrides.current;
@@ -2701,6 +2904,43 @@ void main() {
       expect(cues, hasLength(1));
       expect(cues.first.text, 'Hello');
       expect(cues.first.startMs, 1000);
+    });
+
+    test('drops pure moan and panting lines while keeping short dialogue', () {
+      expect(cleanSubtitleText('Ahh... ahh...'), '');
+      expect(cleanSubtitleText('Hmm...'), '');
+      expect(cleanSubtitleText('あぁ…あぁ…'), '');
+      expect(cleanSubtitleText('はぁはぁ'), '');
+      expect(cleanSubtitleText('啊……啊……'), '');
+      expect(cleanSubtitleText('Ah, I see.'), 'Ah, I see.');
+      expect(cleanSubtitleText('No, no!'), 'No, no!');
+      expect(cleanSubtitleText('Oh my god'), 'Oh my god');
+      expect(cleanSubtitleText('啊？'), '啊？');
+      expect(cleanSubtitleText('嗯。'), '嗯。');
+      expect(cleanSubtitleText('うん、そうだよ'), 'うん、そうだよ');
+      expect(cleanSubtitleText('あん'), 'あん');
+    });
+
+    test(r'expands $1 / ${1} backreferences in replacement rules', () {
+      final profile = SubtitleOptimizationProfile(
+        id: 'private.backref',
+        name: '反向引用测试',
+        sourceReplacements: [
+          SubtitleReplacement(
+            pattern: RegExp(r'(\w+)-(\w+)'),
+            replacement: r'$2 $1',
+          ),
+          SubtitleReplacement(
+            pattern: RegExp(r'num_(\d+)'),
+            replacement: r'<${1}>',
+          ),
+        ],
+      );
+      expect(
+        cleanSubtitleText('sub-title test', profile: profile),
+        'title sub test',
+      );
+      expect(cleanSubtitleText('num_7', profile: profile), '<7>');
     });
   });
 
@@ -3113,9 +3353,200 @@ void main() {
       expect(stages['translate']['promptSuffix'], isNotEmpty);
       expect(stages['postTranslate']['userPrompt'], isNotEmpty);
     });
+
+    test(
+      'loads all shipped AV packs and composes a stacked selection',
+      () async {
+        final catalog = await loadSubtitleProfileCatalog(
+          directory: Directory('packs/av'),
+        );
+        expect(catalog.issues, isEmpty);
+        final privatePacks = catalog.profiles
+            .where((profile) => !profile.builtin)
+            .toList();
+        expect(privatePacks, hasLength(19));
+        const expectedIds = {
+          'av.cleanup-base',
+          'av.dialogue-consistent',
+          'av.names-actors',
+          'av.bilingual',
+          'av.drama',
+          'av.romance',
+          'av.taboo',
+          'av.power-play',
+          'av.fantasy-roleplay',
+          'av.amateur-live',
+          'av.interview-bts',
+          'av.ensemble',
+          'av.anime-cg',
+          'av.heavy',
+          'av.same-sex',
+          'av.vintage',
+          'av.mature-family',
+          'av.fansub-style',
+          'av.multilang',
+        };
+        expect(privatePacks.map((profile) => profile.id).toSet(), expectedIds);
+        final stacked = composeSubtitleProfiles(
+          privatePacks.where(
+            (profile) =>
+                profile.id == 'av.cleanup-base' ||
+                profile.id == 'av.drama' ||
+                profile.id == 'av.names-actors',
+          ),
+        );
+        expect(stacked.id, contains('av.cleanup-base'));
+        expect(
+          stacked.stripPatterns.isNotEmpty ||
+              stacked.dropPatterns.isNotEmpty ||
+              stacked.noisePhrases.isNotEmpty,
+          isTrue,
+        );
+        expect(stacked.translationPromptSuffix, isNotEmpty);
+        expect(stacked.recognizeUserPrompt, isNotEmpty);
+        expect(stacked.postTranslateUserPrompt, isNotEmpty);
+      },
+    );
   });
 
   group('subtitle prompt optimizer', () {
+    test('composes stacked profiles with ordered rules and glossary conflict diagnostics', () {
+      final first = SubtitleOptimizationProfile(
+        id: 'private.one',
+        name: '包一',
+        description: '场景一',
+        filenameKeywords: const ['drama'],
+        priority: 5,
+        stripPatterns: [RegExp('A')],
+        dropPatterns: [RegExp('DROP1')],
+        noisePhrases: const {'noise1'},
+        sourceReplacements: [
+          SubtitleReplacement(pattern: RegExp('x'), replacement: 'y'),
+        ],
+        translationReplacements: [
+          SubtitleReplacement(pattern: RegExp('t1'), replacement: 'T1'),
+        ],
+        translationPromptSuffix: '自然口语',
+        recognizeUserPrompt: '校对一',
+        postTranslateUserPrompt: '润色一',
+        termRemaps: const [
+          SubtitleTermRemap(
+            sourceTerms: ['Hero'],
+            target: '英雄',
+            aliases: ['勇者'],
+          ),
+        ],
+      );
+      final second = SubtitleOptimizationProfile(
+        id: 'private.two',
+        name: '包二',
+        description: '场景二',
+        filenameKeywords: const ['drama', 'action'],
+        priority: 9,
+        stripPatterns: [RegExp('B')],
+        noisePhrases: const {'noise1', 'noise2'},
+        sourceReplacements: [
+          SubtitleReplacement(pattern: RegExp('x'), replacement: 'z'),
+        ],
+        translationPromptSuffix: '更紧凑',
+        recognizeUserPrompt: '校对二',
+        postTranslateUserPrompt: '润色二',
+        termRemaps: const [
+          SubtitleTermRemap(
+            sourceTerms: ['Hero'],
+            target: '主角',
+            aliases: ['主人'],
+          ),
+        ],
+      );
+      final diagnostics = <String>[];
+      final merged = composeSubtitleProfiles([
+        first,
+        second,
+      ], diagnostics: diagnostics);
+      expect(merged.id, 'composite:private.one+private.two');
+      expect(merged.name, '包一 + 包二');
+      expect(merged.stripPatterns.map((pattern) => pattern.pattern), [
+        'A',
+        'B',
+      ]);
+      expect(merged.dropPatterns.map((pattern) => pattern.pattern), ['DROP1']);
+      expect(merged.noisePhrases, {'noise1', 'noise2'});
+      expect(merged.sourceReplacements, hasLength(2));
+      expect(merged.termRemaps, hasLength(2));
+      expect(merged.translationPromptSuffix, contains('【包一】自然口语'));
+      expect(merged.translationPromptSuffix, contains('【包二】更紧凑'));
+      expect(merged.recognizeUserPrompt, contains('【包一】校对一'));
+      expect(merged.recognizeUserPrompt, contains('【包二】校对二'));
+      expect(merged.postTranslateUserPrompt, contains('【包一】润色一'));
+      expect(merged.postTranslateUserPrompt, contains('【包二】润色二'));
+      expect(
+        diagnostics.any(
+          (line) => line.contains('术语冲突') && line.contains('Hero'),
+        ),
+        isTrue,
+      );
+      expect(diagnostics.any((line) => line.contains('替换冲突')), isTrue);
+      var text = applySubtitleTermRemaps('勇者', 'Hero', merged.termRemaps);
+      expect(text, '主角');
+      final guidance = subtitleTranslationGuidance(merged);
+      expect(guidance, contains('【包一】自然口语'));
+      expect(guidance, contains('【包二】更紧凑'));
+      expect(guidance, contains('Hero => 主角'));
+
+      expect(composeSubtitleProfiles([first]).id, 'private.one');
+      expect(
+        composeSubtitleProfiles([subtitleDefaultProfile]).id,
+        subtitleDefaultProfileId,
+      );
+    });
+
+    test('returns every filename-matched pack in priority order', () {
+      final profiles = [
+        SubtitleOptimizationProfile(
+          id: 'private.low',
+          name: '低优先级',
+          filenameKeywords: const ['drama'],
+          priority: 1,
+        ),
+        SubtitleOptimizationProfile(
+          id: 'private.high',
+          name: '高优先级',
+          filenameKeywords: const ['drama', 'action'],
+          priority: 20,
+        ),
+        SubtitleOptimizationProfile(
+          id: 'private.tie',
+          name: '同优先级',
+          filenameKeywords: const ['action'],
+          priority: 20,
+        ),
+        SubtitleOptimizationProfile(
+          id: 'private.none',
+          name: '不命中',
+          filenameKeywords: const ['comedy'],
+          priority: 99,
+        ),
+      ];
+      final matches = matchSubtitleProfilesByFilename(
+        profiles,
+        'My_Drama_Action_01.mp4',
+      );
+      expect(matches.map((profile) => profile.id).toList(), [
+        'private.high',
+        'private.tie',
+        'private.low',
+      ]);
+      expect(
+        matchSubtitleProfileByFilename(profiles, 'My_Drama_Action_01.mp4')?.id,
+        'private.high',
+      );
+      expect(
+        matchSubtitleProfilesByFilename(profiles, 'unrelated.mp4'),
+        isEmpty,
+      );
+    });
+
     test('builds fixed system constraints and custom user prompts', () {
       final recognizeSystem = buildSubtitleOptimizerSystemPrompt(
         stage: SubtitlePromptStage.recognize,
@@ -3733,6 +4164,114 @@ void main() {
       );
     });
 
+    test('computes responsive subtitle metrics for windowed, fullscreen and mini stages', () {
+      final windowed = subtitleDisplayMetrics(
+        baseFontSize: 26,
+        stageWidth: 1100,
+        stageHeight: 620,
+      );
+      final fullscreen = subtitleDisplayMetrics(
+        baseFontSize: 26,
+        stageWidth: 1920,
+        stageHeight: 1080,
+        mode: SubtitleDisplayMode.fullscreen,
+      );
+      final mini = subtitleDisplayMetrics(
+        baseFontSize: 26,
+        stageWidth: 440,
+        stageHeight: 280,
+        mode: SubtitleDisplayMode.mini,
+      );
+      final miniMin = subtitleDisplayMetrics(
+        baseFontSize: 26,
+        stageWidth: 320,
+        stageHeight: 180,
+        mode: SubtitleDisplayMode.mini,
+      );
+      expect(windowed.fontSize, closeTo(26, 0.01));
+      expect(fullscreen.fontSize, closeTo(26 * 1920 / 1440, 0.1));
+      expect(fullscreen.fontSize, greaterThan(windowed.fontSize));
+      expect(
+        fullscreen.horizontalPadding,
+        greaterThan(windowed.horizontalPadding),
+      );
+      expect(mini.fontSize, closeTo(13, 0.1));
+      expect(mini.fontSize, lessThan(16));
+      expect(mini.horizontalPadding, lessThan(windowed.horizontalPadding));
+      expect(miniMin.fontSize, closeTo(10.5, 0.01));
+      final miniLarge = subtitleDisplayMetrics(
+        baseFontSize: 44,
+        stageWidth: 600,
+        stageHeight: 350,
+        mode: SubtitleDisplayMode.mini,
+      );
+      expect(miniLarge.fontSize, closeTo(18, 0.01));
+      final full4k = subtitleDisplayMetrics(
+        baseFontSize: 26,
+        stageWidth: 3840,
+        stageHeight: 2160,
+        mode: SubtitleDisplayMode.fullscreen,
+      );
+      expect(full4k.fontSize, closeTo(26 * 1.5, 0.01));
+    });
+
+    testWidgets(
+      'wraps a long subtitle line in the mini window without overflow',
+      (tester) async {
+        final metrics = subtitleDisplayMetrics(
+          baseFontSize: 26,
+          stageWidth: 440,
+          stageHeight: 280,
+          mode: SubtitleDisplayMode.mini,
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 440,
+                height: 280,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: metrics.horizontalPadding,
+                  ),
+                  child: SubtitleOverlay(
+                    key: const ValueKey('mini-long-subtitle'),
+                    cue: const SubtitleCue(
+                      startMs: 0,
+                      endMs: 1000,
+                      text: '这是一句很长很长的中文字幕，用来确认迷你小窗中会自动换行而不会撑破窗口或产生溢出错误。',
+                    ),
+                    fontSize: metrics.fontSize,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        final textWidgets = tester.widgetList<Text>(
+          find.descendant(
+            of: find.byKey(const ValueKey('mini-long-subtitle')),
+            matching: find.byType(Text),
+          ),
+        );
+        expect(textWidgets, isNotEmpty);
+        for (final text in textWidgets) {
+          final painter = TextPainter(
+            text: TextSpan(text: text.data, style: text.style),
+            textDirection: TextDirection.ltr,
+          )..layout(maxWidth: 440 - metrics.horizontalPadding * 2);
+          expect(
+            painter.width,
+            lessThanOrEqualTo(440 - metrics.horizontalPadding * 2),
+          );
+          painter.dispose();
+        }
+      },
+    );
+
     testWidgets('keeps the subtitle bottom edge fixed across cue heights', (
       tester,
     ) async {
@@ -3854,6 +4393,7 @@ class _FakeTranslator implements TranslationProvider {
     List<String> texts, {
     required String targetLanguage,
     String? promptSuffix,
+    List<SubtitleTermRemap> glossary = const [],
   }) async => texts.map((text) => '翻译：$text').toList();
 }
 
@@ -3875,6 +4415,7 @@ class _MapTranslator implements TranslationProvider {
     List<String> texts, {
     required String targetLanguage,
     String? promptSuffix,
+    List<SubtitleTermRemap> glossary = const [],
   }) async => List<String>.from(results);
 }
 

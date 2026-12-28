@@ -369,18 +369,20 @@ SubtitleOptimizationProfile? _parseProfile(
   );
 }
 
-/// Picks the highest-priority user profile whose filename keywords occur in
-/// the media filename (case-insensitive). Returns null when no profile matches
-/// (the caller then uses the built-in cleanup profile). Ties keep the first
-/// profile in catalog order, which is sorted by JSON file name.
-SubtitleOptimizationProfile? matchSubtitleProfileByFilename(
+/// Returns every user profile whose filename keywords occur in the media
+/// filename (case-insensitive), ordered by priority (higher first) and then by
+/// catalog order (JSON file name). Used for multi-pack auto matching; an empty
+/// list means the caller falls back to the built-in cleanup profile.
+List<SubtitleOptimizationProfile> matchSubtitleProfilesByFilename(
   Iterable<SubtitleOptimizationProfile> profiles,
   String mediaPath,
 ) {
   final name = p.basename(mediaPath).toLowerCase();
-  if (name.isEmpty) return null;
-  SubtitleOptimizationProfile? best;
+  if (name.isEmpty) return const [];
+  final matches = <(int, SubtitleOptimizationProfile)>[];
+  var index = 0;
   for (final profile in profiles) {
+    final order = index++;
     if (profile.builtin || profile.filenameKeywords.isEmpty) continue;
     var matched = false;
     for (final keyword in profile.filenameKeywords) {
@@ -391,9 +393,25 @@ SubtitleOptimizationProfile? matchSubtitleProfileByFilename(
       }
     }
     if (!matched) continue;
-    if (best == null || profile.priority > best.priority) best = profile;
+    matches.add((order, profile));
   }
-  return best;
+  matches.sort((a, b) {
+    final byPriority = b.$2.priority.compareTo(a.$2.priority);
+    return byPriority != 0 ? byPriority : a.$1.compareTo(b.$1);
+  });
+  return [for (final entry in matches) entry.$2];
+}
+
+/// Picks the highest-priority user profile whose filename keywords occur in
+/// the media filename (case-insensitive). Returns null when no profile matches
+/// (the caller then uses the built-in cleanup profile). Ties keep the first
+/// profile in catalog order, which is sorted by JSON file name.
+SubtitleOptimizationProfile? matchSubtitleProfileByFilename(
+  Iterable<SubtitleOptimizationProfile> profiles,
+  String mediaPath,
+) {
+  final matches = matchSubtitleProfilesByFilename(profiles, mediaPath);
+  return matches.isEmpty ? null : matches.first;
 }
 
 /// Copies an imported JSON profile into the private profile directory after

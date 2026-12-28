@@ -1,0 +1,40 @@
+{
+  "version": 2,
+  "id": "av.fansub-style",
+  "name": "AV 粉丝字幕风格（可选，纯文本）",
+  "description": "粉丝字幕风格包（可选，仅文本风格）：强调简洁、口语、术语统一与适度保留语气，不包含也不生成 ASS 特效、样式或排版渲染；双关与梗优先自然还原，不加长注释。不会改变 Lumareel 的导出格式。关键词为示例，请按自己的文件名习惯增删。",
+  "match": {
+    "filenameKeywords": [
+      "fansub",
+      "fansubbed",
+      "softsub",
+      "hardsub",
+      "字幕组",
+      "字幕組",
+      "汉化",
+      "漢化",
+      "精校",
+      "双语字幕",
+      "雙語字幕",
+      "dual subtitle"
+    ],
+    "priority": 44
+  },
+  "stages": {
+    "recognize": {
+      "stripPatterns": [],
+      "dropPatterns": [],
+      "noisePhrases": [],
+      "sourceReplacements": [],
+      "userPrompt": "粉丝字幕风格校对：保留原作口语、拟声、语气词与角色口癖的辨识度；只修正高置信错听、专名与标点；不要为了“字幕组味”添油加醋、加注释或改台词；不要改变语言或增删行。"
+    },
+    "translate": {
+      "promptSuffix": "粉丝字幕风格（纯文本）：译文简洁、口语、有节奏，适度保留语气词、拟声与角色口癖，但不堆砌、不抢戏；专名与术语统一；双关与梗优先自然还原，不写长注释；不要输出 ASS 特效标签、颜色、位置或样式代码，也不要双语混排。",
+      "glossary": []
+    },
+    "postTranslate": {
+      "translationReplacements": [],
+      "userPrompt": "以纯文本粉丝字幕风格润色：语句短促自然，保留情绪与角色辨识度，避免翻译腔、解释性长句和堆砌语气词；不要添加注释、颜文字、特效标签、颜色/位置代码或字幕样式指令；不改变行数，不添加原文没有的信息。"
+    }
+  }
+}

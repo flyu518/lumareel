@@ -118,6 +118,184 @@ const String subtitleDefaultProfileId = 'builtin.default';
 /// [SubtitleOptimizationProfile.filenameKeywords] match the media filename.
 const String subtitleProfileAutoId = 'auto';
 
+/// Merges an ordered list of private optimization profiles into one effective
+/// profile. The built-in cleanup always runs separately and is not repeated
+/// here. A single profile is returned unchanged so existing behavior stays
+/// identical; multiple profiles are combined in order:
+/// - strip / drop / replacement rules run in profile order;
+/// - noise phrases are unioned;
+/// - glossary conflicts keep the later pack's target (the earlier target is
+///   added as an alias so the post-pass can replace it) and are reported in
+///   [diagnostics];
+/// - prompts are merged in order, labelled by pack name and de-duplicated.
+SubtitleOptimizationProfile composeSubtitleProfiles(
+  Iterable<SubtitleOptimizationProfile> profiles, {
+  List<String>? diagnostics,
+}) {
+  final ordered = <SubtitleOptimizationProfile>[];
+  final seenIds = <String>{};
+  for (final profile in profiles) {
+    if (profile.builtin) continue;
+    if (!seenIds.add(profile.id)) continue;
+    ordered.add(profile);
+  }
+  if (ordered.isEmpty) return subtitleDefaultProfile;
+  if (ordered.length == 1) return ordered.first;
+
+  final strip = <RegExp>[];
+  final stripSeen = <String>{};
+  final drop = <RegExp>[];
+  final dropSeen = <String>{};
+  final noise = <String>{};
+  final keywords = <String>[];
+  final keywordSeen = <String>{};
+  final descriptions = <String>[];
+  final termRemaps = <SubtitleTermRemap>[];
+  final sourceReplacements = <SubtitleReplacement>[];
+  final translationReplacements = <SubtitleReplacement>[];
+  final sourceReplacementSeen = <String, String>{};
+  final translationReplacementSeen = <String, String>{};
+  final suffixes = <String>[];
+  final suffixSeen = <String>{};
+  final recognizePrompts = <String>[];
+  final recognizeSeen = <String>{};
+  final postPrompts = <String>[];
+  final postSeen = <String>{};
+  var maxPriority = 0;
+
+  String patternKey(RegExp pattern) =>
+      '${pattern.pattern}|${pattern.isCaseSensitive}|${pattern.isMultiLine}|${pattern.isDotAll}';
+
+  void addReplacement(
+    List<SubtitleReplacement> target,
+    Map<String, String> seen,
+    SubtitleReplacement rule,
+    String field,
+    String packName,
+  ) {
+    final key = patternKey(rule.pattern);
+    final previous = seen[key];
+    if (previous != null && previous != rule.replacement) {
+      diagnostics?.add(
+        '替换冲突（$field）：模式「${rule.pattern.pattern}」在不同包中替换结果不同；按启用顺序依次执行，后启用的「$packName」更晚生效。',
+      );
+    }
+    seen[key] = rule.replacement;
+    target.add(rule);
+  }
+
+  for (final profile in ordered) {
+    if (profile.priority > maxPriority) maxPriority = profile.priority;
+    final description = profile.description.trim();
+    if (description.isNotEmpty) {
+      descriptions.add('${profile.name}：$description');
+    }
+    for (final pattern in profile.stripPatterns) {
+      if (stripSeen.add(patternKey(pattern))) strip.add(pattern);
+    }
+    for (final pattern in profile.dropPatterns) {
+      if (dropSeen.add(patternKey(pattern))) drop.add(pattern);
+    }
+    noise.addAll(profile.noisePhrases);
+    for (final keyword in profile.filenameKeywords) {
+      final normalized = keyword.trim().toLowerCase();
+      if (normalized.isNotEmpty && keywordSeen.add(normalized)) {
+        keywords.add(normalized);
+      }
+    }
+    for (final rule in profile.sourceReplacements) {
+      addReplacement(
+        sourceReplacements,
+        sourceReplacementSeen,
+        rule,
+        'sourceReplacements',
+        profile.name,
+      );
+    }
+    for (final rule in profile.translationReplacements) {
+      addReplacement(
+        translationReplacements,
+        translationReplacementSeen,
+        rule,
+        'translationReplacements',
+        profile.name,
+      );
+    }
+    for (final remap in profile.termRemaps) {
+      final target = remap.target.trim();
+      if (target.isEmpty || remap.sourceTerms.isEmpty) continue;
+      final aliases = <String>{...remap.aliases};
+      for (final existing in termRemaps) {
+        final existingTarget = existing.target.trim();
+        if (existingTarget == target) continue;
+        final overlap = <String>[];
+        for (final existingTerm in existing.sourceTerms) {
+          final normalized = existingTerm.trim().toLowerCase();
+          if (normalized.isEmpty) continue;
+          if (remap.sourceTerms.any(
+            (term) => term.trim().toLowerCase() == normalized,
+          )) {
+            overlap.add(existingTerm);
+          }
+        }
+        if (overlap.isEmpty) continue;
+        if (existingTarget.isNotEmpty) aliases.add(existingTarget);
+        diagnostics?.add(
+          '术语冲突：${overlap.join(' / ')} 在较早启用的包中译为「$existingTarget」，在「${profile.name}」中译为「$target」；以后者为准。',
+        );
+      }
+      final merged = SubtitleTermRemap(
+        sourceTerms: remap.sourceTerms,
+        target: target,
+        aliases: aliases
+            .map((alias) => alias.trim())
+            .where((alias) => alias.isNotEmpty && alias != target)
+            .toList(),
+      );
+      final duplicate = termRemaps.any((existing) {
+        if (existing.target.trim() != target) return false;
+        if (existing.sourceTerms.length != remap.sourceTerms.length) {
+          return false;
+        }
+        final left = existing.sourceTerms.map((e) => e.trim()).toSet();
+        final right = remap.sourceTerms.map((e) => e.trim()).toSet();
+        return left.length == right.length && left.containsAll(right);
+      });
+      if (!duplicate) termRemaps.add(merged);
+    }
+    final suffix = profile.translationPromptSuffix.trim();
+    if (suffix.isNotEmpty && suffixSeen.add(suffix)) {
+      suffixes.add('【${profile.name}】$suffix');
+    }
+    final recognize = profile.recognizeUserPrompt.trim();
+    if (recognize.isNotEmpty && recognizeSeen.add(recognize)) {
+      recognizePrompts.add('【${profile.name}】$recognize');
+    }
+    final post = profile.postTranslateUserPrompt.trim();
+    if (post.isNotEmpty && postSeen.add(post)) {
+      postPrompts.add('【${profile.name}】$post');
+    }
+  }
+  final names = ordered.map((profile) => profile.name).join(' + ');
+  final ids = ordered.map((profile) => profile.id).join('+');
+  return SubtitleOptimizationProfile(
+    id: 'composite:$ids',
+    name: names,
+    description: descriptions.join('；'),
+    filenameKeywords: keywords,
+    priority: maxPriority,
+    stripPatterns: strip,
+    dropPatterns: drop,
+    noisePhrases: noise,
+    sourceReplacements: sourceReplacements,
+    translationReplacements: translationReplacements,
+    translationPromptSuffix: suffixes.join('\n'),
+    recognizeUserPrompt: recognizePrompts.join('\n'),
+    postTranslateUserPrompt: postPrompts.join('\n'),
+    termRemaps: termRemaps,
+  );
+}
+
 /// The always-on base cleanup. It is also listed as the default selectable
 /// profile; user profiles add their rules on top of this pass.
 const SubtitleOptimizationProfile subtitleDefaultProfile =
@@ -170,6 +348,194 @@ final RegExp _spaceBeforeCjkPunctuation = RegExp(r'\s+([，。！？；：、])'
 final RegExp _speechCharPattern = RegExp(
   r'[A-Za-z0-9\u00C0-\u02AF\u0370-\u052F\u0590-\u06FF\u0900-\u09FF\u0E00-\u0E7F\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]',
 );
+final RegExp _vocalizationPunctuation = RegExp(
+  r'''[\s.,!?;:…~～\-—、。，！？；：·「」『』“”"'()（）\[\]【】♪♫♬♩]+''',
+);
+final RegExp _vocalizationLatinPattern = RegExp(
+  r'^(?:a+h+|o+h+|u+h+|e+h+|m+|n+g*h*|h+a+h*|h+u+h*|u+n+g+h*|u+g+h+|a+g+h+|h+y+u+|(?:ha)+h*)$',
+);
+final Set<String> _vocalizationLatinTokens = {
+  'ah',
+  'aah',
+  'ahh',
+  'ahhh',
+  'oh',
+  'ooh',
+  'ohh',
+  'ohhh',
+  'uh',
+  'uhh',
+  'uhhh',
+  'hmm',
+  'hmmm',
+  'hm',
+  'mmm',
+  'mm',
+  'hn',
+  'hnn',
+  'ng',
+  'ngh',
+  'ugh',
+  'ungh',
+  'agh',
+  'argh',
+  'eh',
+  'ehh',
+  'ehhh',
+  'ha',
+  'haa',
+  'haah',
+  'hah',
+  'hahh',
+  'huh',
+  'huhh',
+  'huu',
+  'hyu',
+  'nya',
+  'nyu',
+  'nyo',
+  'chuu',
+  'kuu',
+  'suu',
+  'fuu',
+  'guh',
+  'uhn',
+  'aan',
+  'aann',
+  'aau',
+  'aaah',
+  'oou',
+  'uuh',
+};
+const Set<String> _vocalizationCjkChars = {
+  'あ',
+  'ぁ',
+  'ん',
+  'っ',
+  'は',
+  'ふ',
+  'う',
+  'ぅ',
+  'お',
+  'ぉ',
+  'え',
+  'ぇ',
+  'く',
+  'す',
+  'ひ',
+  'ち',
+  'ゅ',
+  'ア',
+  'ァ',
+  'ン',
+  'ッ',
+  'ハ',
+  'フ',
+  'ウ',
+  'ゥ',
+  'オ',
+  'ォ',
+  'エ',
+  'ェ',
+  'ク',
+  'ス',
+  'ヒ',
+  'チ',
+  'ュ',
+  'ー',
+  '啊',
+  '嗯',
+  '唔',
+  '哈',
+  '呼',
+  '呜',
+  '嘶',
+  '哦',
+  '噢',
+  '呃',
+  '额',
+  '唉',
+  '아',
+  '앙',
+  '음',
+  '흐',
+  '하',
+  '으',
+};
+const Set<String> _vocalizationCjkExceptions = {
+  'うん',
+  'ウン',
+  'うんうん',
+  'ウンウン',
+  'あん',
+  'アン',
+};
+const Set<String> _vocalizationProlongedCjk = {
+  'ぁ',
+  'ぃ',
+  'ぅ',
+  'ぇ',
+  'ぉ',
+  'ー',
+  'ァ',
+  'ィ',
+  'ゥ',
+  'ェ',
+  'ォ',
+  'ャ',
+  'ュ',
+  'ョ',
+};
+
+bool _isVocalizationToken(String token) {
+  if (token.isEmpty) return false;
+  if (_vocalizationLatinTokens.contains(token)) return true;
+  if (_vocalizationCjkExceptions.contains(token)) return false;
+  final runes = token.runes.map(String.fromCharCode).toList();
+  if (runes.every(_vocalizationCjkChars.contains)) {
+    // A single CJK vocalisation token is allowed when it is the whole line
+    // (e.g. "啊？" / "嗯。"); the caller decides whether a single-token line is
+    // clearly extended/repeated before dropping it.
+    return true;
+  }
+  if (token.length < 3) return false;
+  if (RegExp(r'^([a-z])\1{2,}$').hasMatch(token)) return true;
+  return _vocalizationLatinPattern.hasMatch(token);
+}
+
+/// Conservative detector for lines made up only of moans / breathing /
+/// screaming / laughter-like vocalisations. Short ambiguous interjections
+/// (`啊`, `嗯`, `ah`, `oh`) are kept; a single extended token (`ahh`, `mmm`,
+/// `はぁ`) or two or more pure vocalisation tokens are dropped.
+bool _isPureVocalizationNoise(String text) {
+  final normalized = text
+      .toLowerCase()
+      .replaceAll(_vocalizationPunctuation, ' ')
+      .trim();
+  if (normalized.isEmpty) return false;
+  final tokens = normalized.split(RegExp(r'\s+'));
+  if (tokens.isEmpty) return false;
+  if (!tokens.every(_isVocalizationToken)) return false;
+  if (tokens.length >= 2) return true;
+  final single = tokens.first;
+  if (_vocalizationCjkExceptions.contains(single)) return false;
+  if (single.length >= 3 &&
+      (_vocalizationLatinTokens.contains(single) ||
+          _vocalizationLatinPattern.hasMatch(single) ||
+          RegExp(r'^([a-z])\1{2,}$').hasMatch(single))) {
+    return true;
+  }
+  final runes = single.runes.map(String.fromCharCode).toList();
+  if (runes.isNotEmpty && runes.every(_vocalizationCjkChars.contains)) {
+    final counts = <String, int>{};
+    for (final rune in runes) {
+      counts[rune] = (counts[rune] ?? 0) + 1;
+    }
+    final prolonged = runes.any(_vocalizationProlongedCjk.contains);
+    return prolonged || counts.values.any((count) => count >= 2);
+  }
+  return false;
+}
 
 /// Cleans one subtitle segment / line:
 /// - removes bracketed / parenthesized annotations (`[音乐]`, `(applause)`, …);
@@ -215,7 +581,11 @@ String cleanSubtitleText(
             ? profile.translationReplacements
             : profile.sourceReplacements;
         for (final rule in replacements) {
-          text = text.replaceAll(rule.pattern, rule.replacement);
+          text = _replaceWithBackreferences(
+            text,
+            rule.pattern,
+            rule.replacement,
+          );
         }
       }
     }
@@ -231,9 +601,31 @@ String cleanSubtitleText(
     if (profile != null && profile.noisePhrases.contains(normalized)) {
       continue;
     }
+    if (_isPureVocalizationNoise(text)) continue;
     cleanedLines.add(text);
   }
   return cleanedLines.join('\n');
+}
+
+String _replaceWithBackreferences(
+  String input,
+  RegExp pattern,
+  String replacement,
+) {
+  if (!replacement.contains(r'$')) {
+    return input.replaceAll(pattern, replacement);
+  }
+  return input.replaceAllMapped(pattern, (match) {
+    return replacement.replaceAllMapped(RegExp(r'\$\{(\d+)\}|\$(\d+)'), (
+      token,
+    ) {
+      final index = int.tryParse(token.group(1) ?? token.group(2) ?? '');
+      if (index == null || index < 0 || index > match.groupCount) {
+        return token.group(0)!;
+      }
+      return match.group(index) ?? '';
+    });
+  });
 }
 
 /// Cleans ASR segments and drops cues that contained only noise / annotations.

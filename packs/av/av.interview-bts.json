@@ -1,0 +1,48 @@
+{
+  "version": 2,
+  "id": "av.interview-bts",
+  "name": "AV 访谈/幕后/花絮",
+  "description": "访谈/幕后/花絮/纪录片风格包：保留问答口气、第一人称与现场感，避免书面化、合并问答或强加说话人标签；当前无说话人分离，仅依文本线索。关键词为示例，请按自己的文件名习惯增删。",
+  "match": {
+    "filenameKeywords": [
+      "interview",
+      "behind the scenes",
+      "behind-the-scenes",
+      "making-of",
+      "making of",
+      "backstage",
+      "documentary",
+      "インタビュー",
+      "メイキング",
+      "舞台裏",
+      "采访",
+      "採訪",
+      "访谈",
+      "訪談",
+      "花絮",
+      "幕后",
+      "幕後",
+      "纪录片",
+      "紀錄片",
+      "인터뷰"
+    ],
+    "priority": 50
+  },
+  "stages": {
+    "recognize": {
+      "stripPatterns": [],
+      "dropPatterns": [],
+      "noisePhrases": [],
+      "sourceReplacements": [],
+      "userPrompt": "访谈/花絮/幕后对白校对：保留问答关系、第一人称、停顿、迟疑与自我修正；不要把口语改成书面语，不要合并提问与回答，不要添加说话人标签；只修正高置信错听、专名、职务与标点。"
+    },
+    "translate": {
+      "promptSuffix": "访谈/花絮/幕后：自然口语、保留问答语气、停顿与情绪；问句简短，回答保留口语的犹豫和自我修正；不要把访谈腔译成书面文章；职务、作品名、专名按术语表统一；不添加说话人标签。",
+      "glossary": []
+    },
+    "postTranslate": {
+      "translationReplacements": [],
+      "userPrompt": "检查问答对应关系、人称与时态；保持口语短句，不要把回答润色成总结；保留迟疑、笑意与语气词；核对职务、作品名、专名；不添加原文没有的背景说明或说话人标签。"
+    }
+  }
+}

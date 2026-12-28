@@ -1,0 +1,66 @@
+{
+  "version": 2,
+  "id": "av.ensemble",
+  "name": "AV 多人/群像对白",
+  "description": "多人/群像/合演题材包：当前没有说话人分离，只能靠称呼、敬称、自称、问答配对与上下文线索保持指代一致，避免把不同角色台词合并或拉平语气；额外清理人群嘈杂/交叠谈话等整行标签。建议与 av.names-actors、av.dialogue-consistent 叠加。关键词为示例，请按自己的文件名习惯增删。",
+  "match": {
+    "filenameKeywords": [
+      "ensemble",
+      "group",
+      "party",
+      "gathering",
+      "合演",
+      "共演",
+      "群像",
+      "多人",
+      "群体",
+      "群體",
+      "组合",
+      "組合",
+      "派对",
+      "派對",
+      "宴会",
+      "宴會",
+      "合宿",
+      "集训",
+      "集訓",
+      "グループ",
+      "多人数"
+    ],
+    "priority": 50
+  },
+  "stages": {
+    "recognize": {
+      "stripPatterns": [],
+      "dropPatterns": [],
+      "noisePhrases": [
+        "background chatter",
+        "overlapping chatter",
+        "indistinct chatter",
+        "crowd noise",
+        "multiple voices",
+        "people talking",
+        "群演声",
+        "人群声",
+        "嘈杂声",
+        "背景嘈杂声",
+        "交叠的谈话声",
+        "ざわめき",
+        "雑踏",
+        "周囲の話し声",
+        "군중 소리",
+        "웅성거림"
+      ],
+      "sourceReplacements": [],
+      "userPrompt": "多人/群像对白校对：当前没有说话人分离，只能依据敬称、自称、称呼、问答配对与上下文线索校对；不要凭空添加说话人标签或姓名，不要把不同人的台词合并；称呼与指代拿不准时保留原文；只修正高置信错听与标点。"
+    },
+    "translate": {
+      "promptSuffix": "多人/群像对白：只依据文本线索处理称呼与指代；不同角色对同一人的称呼可以不同（敬称、亲疏、立场），不要全局统一成一种；不要把相邻不同人的台词合成一句，也不要添加说话人标签；指代不明时保留原文的指代方式。",
+      "glossary": []
+    },
+    "postTranslate": {
+      "translationReplacements": [],
+      "userPrompt": "核对多人对话中的称呼、敬称、自称与指代是否与上下文一致；不要凭猜测改写谁在说话；不要添加说话人标签或旁白；不要把不同角色的语气拉平；发现指代错误时只做有把握的最小修正。"
+    }
+  }
+}

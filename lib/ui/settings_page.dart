@@ -6,7 +6,7 @@ import 'package:path/path.dart' as p;
 import '../app_controller.dart';
 import '../services/playback_loop_mode.dart';
 import '../services/providers.dart';
-import '../services/subtitle_filter.dart';
+import '../services/subtitle_audio.dart';
 import '../services/ytdlp_service.dart';
 import '../theme.dart';
 import 'subtitle_profile_dialog.dart';
@@ -381,6 +381,48 @@ class _SettingsPageState extends State<SettingsPage> {
                               ),
                             ],
                           ],
+                          if (c.localTranslationEnabled) ...[
+                            const Divider(height: 20, color: LColors.line),
+                            _SettingRow(
+                              title: '本地翻译并行批次',
+                              subtitle: '默认 1；2 / 4 仅对多批较长字幕可能提速，需要 llama-server 并行槽位，显存/内存占用会增加；下次本地翻译任务生效（已实测后默认值见说明）',
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  for (final value in const [1, 2, 4]) ...[
+                                    _SettingPill(
+                                      label: '$value',
+                                      selected:
+                                          c.localTranslationConcurrency ==
+                                          value,
+                                      onTap: () async {
+                                        await c.setLocalTranslationConcurrency(
+                                          value,
+                                        );
+                                        if (mounted) setState(() {});
+                                      },
+                                    ),
+                                    if (value != 4) const SizedBox(width: 5),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            _SettingRow(
+                              title: '本地提示词优化',
+                              subtitle: '开启时本地翻译会运行识别校对 / 译后润色，质量更好但耗时明显增加；关闭后只做翻译与规则清理，速度更快；云端翻译不受影响',
+                              trailing: Switch.adaptive(
+                                value: c.localPromptOptimizationEnabled,
+                                activeTrackColor: LColors.accent,
+                                activeThumbColor: LColors.onAccent,
+                                onChanged: (value) async {
+                                  await c.setLocalPromptOptimizationEnabled(
+                                    value,
+                                  );
+                                  if (mounted) setState(() {});
+                                },
+                              ),
+                            ),
+                          ],
                           if (c.localTestMessage != null) ...[
                             const SizedBox(height: 7),
                             Text(
@@ -688,11 +730,36 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            '当前：${widget.controller.subtitleProfileId == subtitleProfileAutoId ? '自动匹配场景（按文件名）' : '手动选择 ${widget.controller.subtitleProfileId}'} · ${widget.controller.subtitleProfiles.length} 个配置。一个场景一个 JSON，按识别 / 翻译 / 译后三阶段配置；支持按文件名关键词自动匹配、手动切换、导入 / 导出与删除。私人配置可填写「识别后校对」和「译后润色」的用户提示词：系统提示词固定要求等长同序 JSON 数组、不增删行、不改时间轴；提示词阶段跟随当前翻译引擎，云端会额外计费，失败时保留优化前文本。',
+                            '当前启用：${c.activeSubtitleProfile.name} · ${c.subtitleProfiles.length} 个配置。一个场景一个 JSON，按识别 / 翻译 / 译后三阶段配置；支持多包叠加（内置清理最先，自动匹配命中的包按 priority 降序叠加，手动包按顺序追加）、按文件名关键词自动匹配、导入 / 导出与删除。私人配置可填写「识别后校对」和「译后润色」的用户提示词：系统提示词固定要求等长同序 JSON 数组、不增删行、不改时间轴；提示词阶段跟随当前翻译引擎，云端会额外计费，失败时保留优化前文本。',
                             style: const TextStyle(
                               fontSize: 11.5,
                               color: LColors.muted2,
                               height: 1.55,
+                            ),
+                          ),
+                          const Divider(height: 20, color: LColors.line),
+                          _SettingRow(
+                            title: '字幕识别音频增强',
+                            subtitle: '抽音时降噪、动态压缩与峰值限制，尽量保留说话、压低喘息/叫声；只影响字幕识别输入，不改原视频。默认「人声优先」；可关闭或改「轻量」；无法真正分离重叠人声',
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                for (final mode
+                                    in SubtitleAudioEnhanceMode.values) ...[
+                                  _SettingPill(
+                                    label: subtitleAudioEnhanceLabel(mode),
+                                    selected:
+                                        c.subtitleAudioEnhanceMode == mode,
+                                    onTap: () async {
+                                      await c.setSubtitleAudioEnhanceMode(mode);
+                                      if (mounted) setState(() {});
+                                    },
+                                  ),
+                                  if (mode !=
+                                      SubtitleAudioEnhanceMode.values.last)
+                                    const SizedBox(width: 5),
+                                ],
+                              ],
                             ),
                           ),
                         ],
@@ -1207,7 +1274,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const SizedBox(height: 10),
                           const _InfoLine(
                             label: '版本',
-                            value: '0.37.13 · 提示词优化与直接新建 / 编辑提示词配置',
+                            value: '0.37.14 · 字幕多包叠加、翻译一致性、本地并行与音频增强',
                           ),
                           const _InfoLine(
                             label: 'Flutter',

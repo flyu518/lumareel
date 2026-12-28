@@ -63,18 +63,25 @@ class _StudioPageState extends State<StudioPage> {
                   library.any((item) => item.path == c.current!.path)
               ? library.firstWhere((item) => item.path == c.current!.path)
               : library.first);
-    final isAutoProfile = c.subtitleProfileId == subtitleProfileAutoId;
+    final isAutoProfile = c.subtitleProfileIds.contains(subtitleProfileAutoId);
+    final resolvedProfiles = c.subtitleProfilesForPath(selected?.path ?? '');
     final resolvedProfile = c.subtitleProfileForPath(selected?.path ?? '');
+    final profileDiagnostics = c.subtitleProfileDiagnosticsForPath(
+      selected?.path ?? '',
+    );
     final localAvailable = c.localTranslationAssets != null;
     final cloudAvailable = c.cloudTranslationReady;
     final resolvedNote = resolvedProfile.description.trim().isNotEmpty
         ? resolvedProfile.description.trim()
         : (resolvedProfile.builtin ? '' : '私人配置 · ${resolvedProfile.id}');
-    final profileNote = isAutoProfile
-        ? (resolvedProfile.builtin
-              ? '自动匹配：未命中文件名关键词，使用「${resolvedProfile.name}」${resolvedNote.isEmpty ? '' : ' · $resolvedNote'}'
-              : '自动匹配为「${resolvedProfile.name}」${resolvedNote.isEmpty ? '' : '：$resolvedNote'}')
-        : resolvedNote;
+    final profileNote = resolvedProfiles.isEmpty
+        ? (isAutoProfile ? '自动匹配：未命中关键词 → 默认清理' : '手动选择：默认清理')
+        : '${isAutoProfile ? '自动匹配' : '手动选择'} → '
+              '${resolvedProfiles.length > 1 ? '已叠加 ${resolvedProfiles.length} 个包：' : ''}'
+              '${resolvedProfiles.map((profile) => profile.name).join(' + ')}';
+    final profileTooltip = resolvedNote.isEmpty
+        ? profileNote
+        : '$profileNote\n$resolvedNote';
     final promptStages = <String>[
       if (resolvedProfile.recognizeUserPrompt.trim().isNotEmpty) '识别校对',
       if (resolvedProfile.postTranslateUserPrompt.trim().isNotEmpty) '译后润色',
@@ -422,22 +429,27 @@ class _StudioPageState extends State<StudioPage> {
                   Expanded(
                     child: Tooltip(
                       message: c.subtitleProfileIssues.isEmpty
-                          ? '$profileNote$promptNote'
+                          ? [
+                              profileTooltip,
+                              if (promptStages.isNotEmpty)
+                                '提示词：${promptStages.join(' + ')}',
+                              if (profileDiagnostics.isNotEmpty)
+                                ...profileDiagnostics,
+                            ].join('\n')
                           : c.subtitleProfileIssues.join('\n'),
                       child: Text(
                         c.subtitleProfileIssues.isEmpty
-                            ? (isAutoProfile
-                                  ? (resolvedProfile.builtin
-                                        ? '自动匹配：未命中关键词 → 默认清理$promptNote'
-                                        : '自动匹配 → ${resolvedProfile.name}$promptNote')
-                                  : '手动选择：${resolvedProfile.name}$promptNote')
+                            ? '$profileNote$promptNote'
+                                  '${profileDiagnostics.isEmpty ? '' : ' · 冲突提示 ${profileDiagnostics.length}'}'
                             : '配置问题：${c.subtitleProfileIssues.first}'
                                   '${c.subtitleProfileIssues.length > 1 ? '（另有 ${c.subtitleProfileIssues.length - 1} 条）' : ''}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 11.5,
-                          color: c.subtitleProfileIssues.isEmpty
+                          color:
+                              c.subtitleProfileIssues.isEmpty &&
+                                  profileDiagnostics.isEmpty
                               ? LColors.muted
                               : LColors.amber,
                         ),
@@ -451,9 +463,13 @@ class _StudioPageState extends State<StudioPage> {
                     icon: Icons.edit_note_rounded,
                     height: 28,
                     kind: LButtonKind.quiet,
-                    tooltip: promptStages.isEmpty
-                        ? '当前配置没有启用提示词；点击新建一个可用的私人提示词配置'
-                        : '编辑当前配置的翻译附加要求、识别后校对与译后润色提示词',
+                    tooltip:
+                        resolvedProfiles.length == 1 &&
+                            !resolvedProfiles.first.builtin
+                        ? '编辑当前配置的翻译附加要求、识别后校对与译后润色提示词'
+                        : (resolvedProfiles.length > 1
+                              ? '当前叠加了多个包；点击新建提示词配置，或到「管理优化配置」逐个编辑已有包'
+                              : '当前配置没有启用提示词；点击新建一个可用的私人提示词配置'),
                     onTap: () async {
                       await showSubtitlePromptEditorDialog(
                         context,

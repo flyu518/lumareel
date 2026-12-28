@@ -1,0 +1,27 @@
+{
+  "version": 2,
+  "id": "av.bilingual",
+  "name": "AV 双语与保留原文风格",
+  "description": "双语/保留原文风格包：只影响译文语气与必要处保留源语言关键词的方式，不改变 Lumareel 的单语/双语输出模式，也不自动生成双语文件；不绑定任何源语言或目标语言。若应用已经把原文与译文分列显示，译文不应再整句重复原文。关键词留空，默认仅手动叠加。",
+  "match": {
+    "filenameKeywords": [],
+    "priority": 60
+  },
+  "stages": {
+    "recognize": {
+      "stripPatterns": [],
+      "dropPatterns": [],
+      "noisePhrases": [],
+      "sourceReplacements": [],
+      "userPrompt": "双语/保留原文风格下的识别校对：保留源语言用词、称谓、敬称、语气与停顿；只修正高置信错听与标点，不把原文改写成更书面的版本，也不要为了译文排版而增删原文。"
+    },
+    "translate": {
+      "promptSuffix": "译文用于双语显示：简洁自然，不重复整句原文，也不要添加“原文”“译文”等标签或换行；难译的双关、称谓或专名可在必要处保留源语言原词（加括号），但不要堆砌。",
+      "glossary": []
+    },
+    "postTranslate": {
+      "translationReplacements": [],
+      "userPrompt": "双语显示润色：检查译文是否简洁、可与原文并列阅读；保留必要保留的源语言关键词，不要整句照抄原文或加入标签、颜色、排版符号；不要解释或添加原文没有的信息。"
+    }
+  }
+}

@@ -7,6 +7,7 @@ import 'providers.dart';
 import 'subtitle_filter.dart';
 import 'subtitle_formatter.dart';
 import 'subtitle_parser.dart';
+import 'subtitle_audio.dart';
 
 /// Output of the recognition half of the subtitle pipeline: the original SRT
 /// has already been written next to the video, and timed segments are kept in
@@ -91,6 +92,8 @@ class SubtitlePipeline {
     this.useTranslation = false,
     this.profile,
     this.promptOptimizer,
+    this.promptStagesEnabled = true,
+    this.audioEnhanceMode = SubtitleAudioEnhanceMode.off,
   });
 
   final String ffmpegPath;
@@ -100,6 +103,11 @@ class SubtitlePipeline {
   final bool useTranslation;
   final SubtitleOptimizationProfile? profile;
   final SubtitlePromptOptimizer? promptOptimizer;
+
+  /// When false, configured prompt stages are skipped silently (used when the
+  /// user disables local prompt optimization for speed; cloud tasks keep true).
+  final bool promptStagesEnabled;
+  final SubtitleAudioEnhanceMode audioEnhanceMode;
 
   /// Extracts 16 kHz mono audio, transcribes it and writes the original SRT.
   /// The temporary WAV is deleted before returning; the original SRT is kept so
@@ -125,6 +133,7 @@ class SubtitlePipeline {
     final audio = p.join(work.path, cloudAudio ? 'audio.mp3' : 'audio.wav');
     try {
       onStage?.call(SubtitleStage.extracting, 0.06);
+      final audioFilter = subtitleAudioFilterChain(audioEnhanceMode);
       final extract = await Process.run(ffmpegPath, [
         '-hide_banner',
         '-loglevel',
@@ -137,6 +146,7 @@ class SubtitlePipeline {
         '1',
         '-ar',
         '16000',
+        if (audioFilter.isNotEmpty) ...['-af', audioFilter],
         '-c:a',
         cloudAudio ? 'libmp3lame' : 'pcm_s16le',
         if (cloudAudio) ...['-b:a', '32k'],
@@ -155,7 +165,7 @@ class SubtitlePipeline {
       }
       final warnings = <String>[];
       final recognizePrompt = profile?.recognizeUserPrompt.trim() ?? '';
-      if (recognizePrompt.isNotEmpty) {
+      if (promptStagesEnabled && recognizePrompt.isNotEmpty) {
         final optimizer = promptOptimizer;
         if (optimizer == null) {
           warnings.add('未找到可用的提示词模型，识别后校对已跳过。');
@@ -247,6 +257,7 @@ class SubtitlePipeline {
         originalTexts,
         targetLanguage: targetLanguage,
         promptSuffix: subtitleTranslationGuidance(profile),
+        glossary: activeProfile?.termRemaps ?? const [],
       );
       if (rawTranslations.length != originalTexts.length) {
         throw const FormatException('翻译返回的条目数量与原文不一致。');
@@ -271,7 +282,9 @@ class SubtitlePipeline {
       }
     }
 
-    final postPrompt = activeProfile?.postTranslateUserPrompt.trim() ?? '';
+    final postPrompt = promptStagesEnabled
+        ? (activeProfile?.postTranslateUserPrompt.trim() ?? '')
+        : '';
     if (translations != null && postPrompt.isNotEmpty) {
       final optimizer = promptOptimizer;
       if (optimizer == null) {

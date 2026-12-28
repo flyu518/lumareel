@@ -1,0 +1,27 @@
+{
+  "version": 2,
+  "id": "av.dialogue-consistent",
+  "name": "AV 跨行一致性（术语/称呼/人名）",
+  "description": "跨行术语、称谓、敬称、人名一致性口径包：分别在识别校对、翻译附加要求与译后润色中要求统一写法与称呼层级，同时允许称呼随关系和场合变化。提示词按批次生效，跨整片一致性仍依赖应用的全局一致性机制与术语表；重要专名请用 av.names-actors 或 glossary 兜底。关键词留空，默认仅手动叠加。",
+  "match": {
+    "filenameKeywords": [],
+    "priority": 80
+  },
+  "stages": {
+    "recognize": {
+      "stripPatterns": [],
+      "dropPatterns": [],
+      "noisePhrases": [],
+      "sourceReplacements": [],
+      "userPrompt": "跨行一致性校对：同一人名、称谓、敬称、专有名词与口癖在上下文可判断时统一为同一写法；拿不准就保留原文形式，不要猜译或创造新名；只做高置信修正，不改语气与行数。"
+    },
+    "translate": {
+      "promptSuffix": "同一人名、称谓、敬称、术语与自称在同一任务内保持统一；称呼随关系与场合变化，不要全局压成一种叫法；拿不准时沿用原文可识别形式。",
+      "glossary": []
+    },
+    "postTranslate": {
+      "translationReplacements": [],
+      "userPrompt": "对照原文检查跨行人名、称谓、敬称、术语、自称是否前后一致；同一角色对不同人的称呼层级不要混用；发现漂移时只做最小修正，不添加注释或剧情解释，拿不准就保留现有译法。"
+    }
+  }
+}

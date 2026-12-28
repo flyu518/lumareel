@@ -1,0 +1,101 @@
+{
+  "version": 2,
+  "id": "av.cleanup-base",
+  "name": "AV 通用清理基座",
+  "description": "通用 AV 清理底包：配合 Lumareel 内置的保守纯发声过滤（保留单字“啊/嗯/うん”等，去除叠字、长音与连续纯发声），补充清理整行非语音标签、片尾套话、广告水印、URL/账号与明确的订阅提示；不额外删短叹词。只做文本侧轻量清理，不替代音频侧 VAD/非语音过滤。关键词留空，默认仅手动叠加。",
+  "match": {
+    "filenameKeywords": [],
+    "priority": 100
+  },
+  "stages": {
+    "recognize": {
+      "stripPatterns": [
+        "(?:[hH][tT][tT][pP][Ss]?://|[wW][wW][wW]\\.)[^\\s，。！？、；;]+",
+        "[\\u200B-\\u200D\\uFEFF]"
+      ],
+      "dropPatterns": [
+        "^(?:(?:[pP][lL][eE][aA][sS][eE]\\s+|[rR][eE][mM][eE][mM][bB][eE][rR]\\s+[tT][oO]\\s+|[dD][oO](?:\\s+[nN][oO][tT]|n[’']?[Tt])\\s+[fF][oO][rR][gG][eE][tT]\\s+[tT][oO]\\s+)?(?:[lL][iI][kK][eE]|[sS][hH][aA][rR][eE]|[sS][uU][bB][sS][cC][rR][iI][bB][eE]|[cC][oO][mM][mM][eE][nN][tT]|[fF][oO][lL][lL][oO][wW])(?:(?:\\s*[,，、/&]\\s*(?:[aA][nN][dD]\\s+)?|\\s+(?:[aA][nN][dD]\\s+)?|\\s*[aA][nN][dD]\\s+)(?:(?:[lL][iI][kK][eE]|[sS][hH][aA][rR][eE]|[sS][uU][bB][sS][cC][rR][iI][bB][eE]|[cC][oO][mM][mM][eE][nN][tT]|[fF][oO][lL][lL][oO][wW])|(?:(?:[tT][uU][rR][nN]\\s+[oO][nN]|[eE][nN][aA][bB][lL][eE]|[hH][iI][tT])\\s+(?:[tT][hH][eE]\\s+)?(?:[nN][oO][tT][iI][fF][iI][cC][aA][tT][iI][oO][nN]\\s+[bB][eE][lL][lL]|[nN][oO][tT][iI][fF][iI][cC][aA][tT][iI][oO][nN][Ss]?|[bB][eE][lL][lL]))))+[\\s.!！。…~]*(?:[pP][lL][eE][aA][sS][eE][\\s.!！。…~]*)?)$",
+        "^(?:(?:[pP][lL][eE][aA][sS][eE]\\s+|[rR][eE][mM][eE][mM][bB][eE][rR]\\s+[tT][oO]\\s+|[dD][oO](?:\\s+[nN][oO][tT]|n[’']?[Tt])\\s+[fF][oO][rR][gG][eE][tT]\\s+[tT][oO]\\s+)?(?:[sS][uU][bB][sS][cC][rR][iI][bB][eE]|[fF][oO][lL][lL][oO][wW])\\s+(?:[tT][oO]\\s+)?(?:[mM][yY]|[oO][uU][rR]|[tT][hH][eE])\\s+(?:[cC][hH][aA][nN][nN][eE][lL]|[pP][aA][gG][eE]|[aA][cC][cC][oO][uU][nN][tT])(?:\\s+[fF][oO][rR]\\s+[mM][oO][rR][eE])?(?:\\s+(?:[vV][iI][dD][eE][oO][Ss]?|[cC][oO][nN][tT][eE][nN][tT]))?[\\s.!！。…~]*)$",
+        "^(?:(?:[pP][lL][eE][aA][sS][eE]\\s+|[rR][eE][mM][eE][mM][bB][eE][rR]\\s+[tT][oO]\\s+|[dD][oO](?:\\s+[nN][oO][tT]|n[’']?[Tt])\\s+[fF][oO][rR][gG][eE][tT]\\s+[tT][oO]\\s+)?(?:(?:[tT][uU][rR][nN]\\s+[oO][nN]|[eE][nN][aA][bB][lL][eE]|[hH][iI][tT])\\s+(?:[tT][hH][eE]\\s+)?(?:[nN][oO][tT][iI][fF][iI][cC][aA][tT][iI][oO][nN]\\s+[bB][eE][lL][lL]|[nN][oO][tT][iI][fF][iI][cC][aA][tT][iI][oO][nN][Ss]?|[bB][eE][lL][lL]))(?:\\s+(?:[aA][nN][dD])\\s+(?:(?:[lL][iI][kK][eE]|[sS][hH][aA][rR][eE]|[sS][uU][bB][sS][cC][rR][iI][bB][eE]|[cC][oO][mM][mM][eE][nN][tT]|[fF][oO][lL][lL][oO][wW])))*[\\s.!！。…~]*)$",
+        "^(?:(?:[tT][hH][aA][nN][kK][Ss]?(?:\\s+[yY][oO][uU])?(?:\\s+[sS][oO]\\s+[mM][uU][cC][hH])?\\s+[fF][oO][rR]\\s+[wW][aA][tT][cC][hH][iI][nN][gG])|(?:[sS][eE][eE]\\s+[yY][oO][uU]\\s+[iI][nN]\\s+[tT][hH][eE]\\s+[nN][eE][xX][tT]\\s+(?:[vV][iI][dD][eE][oO]|[eE][pP][iI][sS][oO][dD][eE]))|(?:[dD][oO][nN][’']?[Tt]\\s+[fF][oO][rR][gG][eE][tT]\\s+[tT][oO]\\s+[sS][uU][bB][sS][cC][rR][iI][bB][eE]|[dD][oO]\\s+[nN][oO][tT]\\s+[fF][oO][rR][gG][eE][tT]\\s+[tT][oO]\\s+[sS][uU][bB][sS][cC][rR][iI][bB][eE]))[\\s.!！。…~]*$",
+        "^(?:点赞|點讚|订阅|訂閱|关注|關注|转发|轉發|收藏|投币|投幣|分享|一键三连|一鍵三連)(?:[\\s、,，/]*(?:和|与|與|及)?[\\s、,，/]*(?:点赞|點讚|订阅|訂閱|关注|關注|转发|轉發|收藏|投币|投幣|分享|一键三连|一鍵三連|打开小铃铛|打開小鈴鐺|开启通知|開啟通知))+[\\s、,，/]*(?:一下|喔|哦|吧|呗|唄|呀|啊)?[\\s!！。…~]*$",
+        "^(?:请|记得|別忘了|别忘了|欢迎|歡迎)[\\s，,、]*(?:点赞|點讚|订阅|訂閱|关注|關注|转发|轉發|收藏|投币|投幣|分享|一键三连|一鍵三連)(?:[\\s、,，/]*(?:和|与|與|及)?[\\s、,，/]*(?:点赞|點讚|订阅|訂閱|关注|關注|转发|轉發|收藏|投币|投幣|分享|一键三连|一鍵三連|打开小铃铛|打開小鈴鐺|开启通知|開啟通知))*[\\s、,，/]*(?:一下|喔|哦|吧|呗|唄|呀|啊)?[\\s!！。…~]*$",
+        "^(?:请|记得|别忘了|別忘了|欢迎|歡迎)?[\\s，,、]*(?:订阅|訂閱|关注|關注)[\\s，,、]*(?:我的|我们的|我們的|本|这个|這個)?[\\s，,、]*(?:频道|頻道|账号|帳號|主页|主頁|网站|網站|公众号|公眾號)[\\s，,、]*(?:吧|哦|喔|噢|呀|啊|哟|喲)?[\\s!！。…~]*$",
+        "^(?:请|记得|欢迎|歡迎)?[\\s，,、]*(?:打开|開啟|开启)[\\s，,、]*(?:小铃铛|小鈴鐺|通知|消息提醒)(?:[\\s、,，/和与與及]*(?:小铃铛|小鈴鐺|通知|消息提醒))*[\\s，,、]*(?:吧|哦|喔|噢|呀|啊|哟|喲)?[\\s!！。…~]*$",
+        "^(?:感谢|感謝|谢谢|謝謝)(?:大家|你们|你們)?(?:的)?(?:观看|觀看|收看|观看本视频|觀看本視頻|收看本视频|收看本視頻)[\\s!！。…~]*(?:啦|了|哦|喔|呀|啊)?[\\s!！。…~]*$",
+        "^(?:ご視聴(?:いただき|頂き)?ありがとうございました|最後までご視聴ありがとうございました|最後までよろしくお願い(?:いた)?します|チャンネル登録(?:を)?お願い(?:いた)?します|チャンネル登録よろしくお願いします|高評価(?:を)?よろしくお願いします|高評価[・、\\s]*チャンネル登録よろしくお願いします|ご視聴ありがとうござい?ます|チャンネル登録はこちら)[。．!！?？\\s]*$",
+        "^(?:チャンネル登録|高評価|グッドボタン|コメント|共有)(?:[\\s、・/]*(?:チャンネル登録|高評価|グッドボタン|コメント|共有|お願いします|よろしくお願いします))+[。．!！?？\\s]*$",
+        "^(?:구독(?:과)?\\s*좋아요|좋아요(?:와)?\\s*구독)(?:\\s*(?:부탁드립니다|감사합니다))?[.!！。…~\\s]*$",
+        "^시청해\\s*주셔서\\s*감사합니다[.!！。…~\\s]*$",
+        "^(?:구독|좋아요|알림\\s*설정)(?:[\\s,·/]*(?:구독|좋아요|알림\\s*설정|부탁드립니다|감사합니다))+[.!！。…~\\s]*$",
+        "^\\s*(?:(?:[sS][uU][bB][tT][iI][tT][lL][eE][Ss]?|[sS][uU][bB][bB][eE][dD]|[tT][rR][aA][nN][sS][lL][aA][tT][eE][dD]|[tT][rR][aA][nN][sS][lL][aA][tT][iI][oO][nN]|[tT][iI][mM][iI][nN][gG]|[tT][yY][pP][eE][sS][eE][tT](?:ting)?|[pP][rR][oO][oO][fF][rR][eE][aA][dD](?:ing)?|[sS][yY][nN][cC][eE][dD]|[eE][nN][cC][oO][dD][eE][dD]|[rR][iI][pP][pP][eE][dD]|[rR][eE][lL][eE][aA][sS][eE][dD]|[pP][rR][eE][sS][eE][nN][tT][eE][dD])\\s*[:：].*|(?:[sS][uU][bB][tT][iI][tT][lL][eE][Ss]?|[sS][uU][bB][bB][eE][dD]|[tT][rR][aA][nN][sS][lL][aA][tT][eE][dD]|[tT][rR][aA][nN][sS][lL][aA][tT][iI][oO][nN]|[tT][iI][mM][iI][nN][gG]|[tT][yY][pP][eE][sS][eE][tT](?:ting)?|[pP][rR][oO][oO][fF][rR][eE][aA][dD](?:ing)?|[sS][yY][nN][cC][eE][dD]|[eE][nN][cC][oO][dD][eE][dD]|[rR][iI][pP][pP][eE][dD]|[rR][eE][lL][eE][aA][sS][eE][dD]|[pP][rR][eE][sS][eE][nN][tT][eE][dD])\\s+(?:[bB][yY]|[fF][rR][oO][mM])\\b.*|[sS][uU][bB][Ss]?\\s+[bB][yY]\\b.*)\\s*$",
+        "^\\s*(?:字幕(?:制作|製作|组|組|翻译|翻譯|校对|校對|时间轴|時間軸|压制|壓制|嵌字|后期|後期|提供|分享)\\s*[:：].*|(?:本)?字幕(?:由|仅供|僅供|组|組).*)\\s*$",
+        "^\\s*(?:字幕(?:制作|製作|翻訳|校正|タイミング|エンコード|提供)\\s*[:：].*)\\s*$",
+        "^(?:(?:[hH][tT][tT][pP][Ss]?://|[wW][wW][wW]\\.)\\S+|[A-Za-z0-9][A-Za-z0-9-]*(?:\\.[A-Za-z0-9-]+)*\\.(?:[cC][oO][mM]|[nN][eE][tT]|[oO][rR][gG]|[tT][vV]|[cC][cC]|[iI][oO]|[mM][eE]|[jJ][pP]|[kK][rR]|[cC][nN]|[xX][yY][zZ]|[iI][nN][fF][oO]|[sS][iI][tT][eE]|[tT][oO][pP]|[vV][iI][pP]|[aA][pP][pP]|[lL][iI][nN][kK]|[cC][lL][uU][bB]|[lL][iI][vV][eE]|[cC][oO])(?:[/?#]\\S*)?|@[A-Za-z0-9_.]{2,})\\s*$"
+      ],
+      "noisePhrases": [
+        "heavy breathing",
+        "breathing heavily",
+        "panting",
+        "gasping",
+        "sighing",
+        "sobbing",
+        "moaning",
+        "groaning",
+        "whimpering",
+        "humming",
+        "喘息声",
+        "喘气声",
+        "呼吸声",
+        "粗重的呼吸",
+        "沉重的呼吸",
+        "叹气声",
+        "抽泣声",
+        "呜咽声",
+        "啜泣声",
+        "呻吟声",
+        "低吟声",
+        "哼唱声",
+        "喘ぎ声",
+        "あえぎ声",
+        "荒い呼吸",
+        "息遣い",
+        "ため息",
+        "嗚咽",
+        "すすり泣き",
+        "鼻歌",
+        "呼吸音",
+        "신음소리",
+        "숨소리",
+        "거친 숨소리",
+        "한숨",
+        "울음소리",
+        "콧노래",
+        "subscribe",
+        "please subscribe",
+        "like and subscribe",
+        "thanks for watching",
+        "thank you for watching",
+        "订阅",
+        "訂閱",
+        "一键三连",
+        "一鍵三連",
+        "チャンネル登録",
+        "구독과 좋아요",
+        "좋아요와 구독",
+        "시청해 주셔서 감사합니다",
+        "시청해주셔서 감사합니다"
+      ],
+      "sourceReplacements": [],
+      "userPrompt": "这是口语对白字幕的识别后校对：只修正高置信错听、同音错字、专名写法与标点，保留原有语气、短叹词、应答与停顿。整行纯噪音/长音/重复发声由内置过滤处理，广告水印、署名与订阅提示由规则处理；不要删行、空行、合并行或改写语气，也不要为求干净而压缩有意义的重复。"
+    },
+    "translate": {
+      "promptSuffix": "译文保持自然口语和完整语义；无意义拟声与口癖重复按目标语言习惯简省，但不要为求干净而删减对白信息。",
+      "glossary": []
+    },
+    "postTranslate": {
+      "translationReplacements": [],
+      "userPrompt": "只把明显机械重复的叹词、拟声或口癖压回自然的一次；保留有意义的短叹词、应答、情绪和停顿。不要删行、空行、合并行或加解释；宁可保留可疑短叹词，也不因“净化”省略对白。"
+    }
+  }
+}

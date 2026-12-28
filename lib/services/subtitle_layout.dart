@@ -13,6 +13,62 @@ const int subtitlePositionLayoutVersion = 2;
 /// with the slider; 0 is what a normal player does by default.
 const double defaultSubtitlePosition = 0;
 
+enum SubtitleDisplayMode { windowed, fullscreen, mini }
+
+class SubtitleDisplayMetrics {
+  const SubtitleDisplayMetrics({
+    required this.fontSize,
+    required this.horizontalPadding,
+  });
+
+  final double fontSize;
+  final double horizontalPadding;
+}
+
+/// Computes the rendered subtitle font size and side padding for the current
+/// stage size and display mode while keeping the user's font-size preference
+/// ([baseFontSize], 16–44) as the base. Windowed playback scales gently with
+/// the stage, fullscreen uses a larger reference size, and the mini window
+/// (440×280 default, min 320×180) shrinks both the font and side padding so
+/// lines fit instead of overflowing.
+SubtitleDisplayMetrics subtitleDisplayMetrics({
+  required double baseFontSize,
+  required double stageWidth,
+  required double stageHeight,
+  SubtitleDisplayMode mode = SubtitleDisplayMode.windowed,
+}) {
+  final base = baseFontSize.clamp(16.0, 44.0).toDouble();
+  final width = math.max(0.0, stageWidth);
+  final height = math.max(0.0, stageHeight);
+  double ratio(double referenceWidth, double referenceHeight) {
+    if (width <= 0 || height <= 0) return 1.0;
+    return math.min(width / referenceWidth, height / referenceHeight);
+  }
+
+  switch (mode) {
+    case SubtitleDisplayMode.mini:
+      final scale = (width <= 0 ? 0.5 : width / 880.0)
+          .clamp(0.40, 0.62)
+          .toDouble();
+      return SubtitleDisplayMetrics(
+        fontSize: (base * scale).clamp(10.5, 18.0).toDouble(),
+        horizontalPadding: (width * 0.026).clamp(8.0, 14.0).toDouble(),
+      );
+    case SubtitleDisplayMode.fullscreen:
+      final scale = ratio(1440, 810).clamp(1.16, 1.50).toDouble();
+      return SubtitleDisplayMetrics(
+        fontSize: base * scale,
+        horizontalPadding: (width * 0.045).clamp(48.0, 120.0).toDouble(),
+      );
+    case SubtitleDisplayMode.windowed:
+      final scale = ratio(1440, 810).clamp(1.0, 1.15).toDouble();
+      return SubtitleDisplayMetrics(
+        fontSize: base * scale,
+        horizontalPadding: (width * 0.032).clamp(24.0, 64.0).toDouble(),
+      );
+  }
+}
+
 /// Legacy default value saved by builds before layout v2.
 const double _legacyDefaultSubtitlePosition = 20;
 
@@ -20,8 +76,7 @@ const double _legacyDefaultSubtitlePosition = 20;
 /// when the saved settings predate layout v2. Any other saved value is kept as
 /// the user's own choice; later saves write [subtitlePositionLayoutVersion].
 double loadSubtitlePosition(Object? raw, {Object? layoutVersion}) {
-  final value =
-      (raw as num?)?.toDouble() ?? defaultSubtitlePosition;
+  final value = (raw as num?)?.toDouble() ?? defaultSubtitlePosition;
   final version = (layoutVersion as num?)?.toInt() ?? 1;
   final migrated =
       version < subtitlePositionLayoutVersion &&
@@ -87,8 +142,7 @@ double subtitleBottomOffset({
   );
   final topLimit = math.max(0.0, height - topInset - topReserve);
   final chrome =
-      (controlsVisible ? controlsClearance : 0.0) +
-      math.max(0.0, editingExtra);
+      (controlsVisible ? controlsClearance : 0.0) + math.max(0.0, editingExtra);
   final gap = math.max(minBottomGap, height * bottomGapFraction);
   final lowest = math.min(math.max(topInset, chrome) + gap, topLimit);
   final t = position.clamp(0.0, 100.0) / 100.0;

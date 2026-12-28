@@ -179,6 +179,11 @@ class LocalLlamaServer {
   Future<LocalTranslationAssets?>? _starting;
   final List<String> _stderrTail = [];
 
+  /// Number of server slots / concurrent requests supported by the local
+  /// llama-server. Default 1 preserves previous behavior; 2/4 are exposed as
+  /// an opt-in setting after benchmarking.
+  int parallelSlots = 1;
+
   LocalTranslationAssets? get assets => _assets;
   String? get baseUrl => _baseUrl;
   String? get modelAlias => _modelAlias;
@@ -226,25 +231,14 @@ class LocalLlamaServer {
       await stop();
       Process? process;
       try {
-        final args = <String>[
-          '-m',
-          assets.modelPath,
-          '--host',
-          '127.0.0.1',
-          '--port',
-          '$port',
-          '-c',
-          '4096',
-          '-ngl',
-          '$ngl',
-          '-a',
-          'hymt',
-        ];
-        if (assets.isTranslateGemma) {
-          args.addAll(['--no-jinja', '--chat-template', 'gemma']);
-        } else if (assets.isMurasaki) {
-          args.addAll(['--no-jinja', '--chat-template', 'chatml']);
-        }
+        final args = buildLocalLlamaArgs(
+          modelPath: assets.modelPath,
+          port: port,
+          ngl: ngl,
+          parallelSlots: parallelSlots,
+          isTranslateGemma: assets.isTranslateGemma,
+          isMurasaki: assets.isMurasaki,
+        );
         process = await Process.start(
           assets.serverExe,
           args,
@@ -320,4 +314,41 @@ class LocalLlamaServer {
     _baseUrl = null;
     _modelAlias = null;
   }
+}
+
+/// Builds llama-server arguments for local translation. Parallel slots are
+/// opt-in (2/4) and require a llama.cpp build that supports `-np` and
+/// `--cont-batching` (current llama.cpp/Transub runtimes do). The context is
+/// sized per slot so a concurrent batch keeps the same usable context.
+List<String> buildLocalLlamaArgs({
+  required String modelPath,
+  required int port,
+  required int ngl,
+  int parallelSlots = 1,
+  bool isTranslateGemma = false,
+  bool isMurasaki = false,
+}) {
+  final slots = parallelSlots.clamp(1, 4);
+  final contextSize = slots > 1 ? 4096 * slots : 4096;
+  final args = <String>[
+    '-m',
+    modelPath,
+    '--host',
+    '127.0.0.1',
+    '--port',
+    '$port',
+    '-c',
+    '$contextSize',
+    '-ngl',
+    '$ngl',
+    if (slots > 1) ...['-np', '$slots', '--cont-batching'],
+    '-a',
+    'hymt',
+  ];
+  if (isTranslateGemma) {
+    args.addAll(['--no-jinja', '--chat-template', 'gemma']);
+  } else if (isMurasaki) {
+    args.addAll(['--no-jinja', '--chat-template', 'chatml']);
+  }
+  return args;
 }
