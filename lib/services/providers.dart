@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data' show BytesBuilder;
 
 import 'package:path/path.dart' as p;
 
@@ -139,6 +140,245 @@ class WhisperCppAsrProvider implements AsrProvider {
       } catch (_) {}
     }
   }
+}
+
+/// Cloud speech recognition through an OpenAI-compatible
+/// `POST {baseUrl}/audio/transcriptions` endpoint. The subtitle pipeline hands
+/// this provider a compressed MP3; local Whisper still receives WAV.
+class OpenAiCompatibleAsrProvider implements AsrProvider {
+  OpenAiCompatibleAsrProvider({
+    required this.apiKey,
+    required this.baseUrl,
+    required this.model,
+  });
+
+  @override
+  String get id => 'openai-asr';
+  @override
+  String get displayName => '云端 ASR（OpenAI 兼容）';
+  @override
+  bool get isLocal => false;
+
+  final String apiKey;
+  final String baseUrl;
+  final String model;
+
+  @override
+  Future<bool> isAvailable() async =>
+      apiKey.trim().isNotEmpty && model.trim().isNotEmpty;
+
+  @override
+  Future<List<SubtitleSegment>> transcribe(String audioPath) async {
+    if (!await isAvailable()) {
+      throw const FormatException(
+        '云端识别未配置 API Key 或 ASR 模型。请在 设置 → 云端翻译 中填写并保存。',
+      );
+    }
+    final audio = File(audioPath);
+    if (!await audio.exists()) {
+      throw const FormatException('找不到待识别的音频文件。');
+    }
+    final bytes = await audio.readAsBytes();
+    if (bytes.length > 25 * 1024 * 1024) {
+      throw const FormatException(
+        '音频超过云端转写接口的 25 MB 限制；请缩短视频，或改用本地 Whisper。',
+      );
+    }
+    final endpoint = Uri.parse(
+      '${normalizeOpenAiBaseUrl(baseUrl)}/audio/transcriptions',
+    );
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 20);
+    try {
+      final first = await _postTranscription(
+        client,
+        endpoint,
+        audio,
+        bytes,
+        responseFormat: 'verbose_json',
+      );
+      List<SubtitleSegment>? segments;
+      if (first.ok) segments = _parseCloudAsrBody(first.body);
+      if (segments == null) {
+        final retryable =
+            first.ok ||
+            first.status == 400 ||
+            first.status == 415 ||
+            first.status == 422;
+        if (!retryable) {
+          throw FormatException(
+            '云端识别失败（${first.status}）：${_asrSnippet(first.body)}',
+          );
+        }
+        final second = await _postTranscription(
+          client,
+          endpoint,
+          audio,
+          bytes,
+          responseFormat: 'srt',
+        );
+        if (second.ok) segments = _parseCloudAsrBody(second.body);
+        if (segments == null) {
+          if (first.ok && second.ok) {
+            throw const FormatException(
+              '云端识别返回内容缺少分段时间戳；请使用支持 verbose_json / srt 的转写模型（如 whisper-1 / whisper-large-v3）。',
+            );
+          }
+          final failure = second.ok ? first : second;
+          throw FormatException(
+            '云端识别失败（${failure.status}）：${_asrSnippet(failure.body)}',
+          );
+        }
+      }
+      if (segments.isEmpty) {
+        throw const FormatException('云端识别没有返回有效字幕分段。');
+      }
+      segments.sort((a, b) => a.startMs.compareTo(b.startMs));
+      return segments;
+    } on FormatException {
+      rethrow;
+    } catch (exception) {
+      throw FormatException('云端识别请求失败：$exception');
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<_CloudAsrResponse> _postTranscription(
+    HttpClient client,
+    Uri endpoint,
+    File audio,
+    List<int> bytes, {
+    required String responseFormat,
+  }) async {
+    final boundary =
+        '----LumareelAsr${DateTime.now().microsecondsSinceEpoch}';
+    final body = BytesBuilder(copy: false);
+    void addField(String name, String value) {
+      body.add(
+        utf8.encode(
+          '--$boundary\r\nContent-Disposition: form-data; name="$name"\r\n\r\n$value\r\n',
+        ),
+      );
+    }
+
+    addField('model', model.trim());
+    addField('response_format', responseFormat);
+    final extension = p.extension(audio.path).toLowerCase();
+    final mime = extension == '.mp3' ? 'audio/mpeg' : 'audio/wav';
+    body.add(
+      utf8.encode(
+        '--$boundary\r\nContent-Disposition: form-data; name="file"; filename="${p.basename(audio.path)}"\r\nContent-Type: $mime\r\n\r\n',
+      ),
+    );
+    body.add(bytes);
+    body.add(utf8.encode('\r\n--$boundary--\r\n'));
+    final payload = body.takeBytes();
+    final request = await client.postUrl(endpoint).timeout(
+      const Duration(seconds: 20),
+    );
+    request.headers.set(
+      HttpHeaders.contentTypeHeader,
+      'multipart/form-data; boundary=$boundary',
+    );
+    request.headers.set(
+      HttpHeaders.acceptHeader,
+      'application/json, text/plain, */*',
+    );
+    if (apiKey.trim().isNotEmpty) {
+      request.headers.set(
+        HttpHeaders.authorizationHeader,
+        'Bearer ${apiKey.trim()}',
+      );
+    }
+    request.contentLength = payload.length;
+    request.add(payload);
+    final response = await request.close().timeout(
+      const Duration(seconds: 300),
+    );
+    final bodyText = await utf8.decoder
+        .bind(response)
+        .join()
+        .timeout(const Duration(seconds: 300));
+    return _CloudAsrResponse(status: response.statusCode, body: bodyText);
+  }
+}
+
+class _CloudAsrResponse {
+  const _CloudAsrResponse({required this.status, required this.body});
+
+  final int status;
+  final String body;
+  bool get ok => status >= 200 && status < 300;
+}
+
+String _asrSnippet(String body) {
+  final text = body.replaceAll(RegExp(r'\s+'), ' ').trim();
+  return text.length > 260 ? '${text.substring(0, 260)}…' : text;
+}
+
+List<SubtitleSegment>? _parseCloudAsrBody(String body) {
+  final text = body.trim();
+  if (text.isEmpty) return null;
+  if (text.contains('-->')) {
+    final cues = parseSrt(text);
+    if (cues.isNotEmpty) {
+      return [
+        for (final cue in cues)
+          SubtitleSegment(
+            startMs: cue.startMs,
+            endMs: cue.endMs,
+            text: cue.text,
+          ),
+      ];
+    }
+  }
+  dynamic decoded;
+  try {
+    decoded = jsonDecode(text);
+  } catch (_) {
+    return null;
+  }
+  List<SubtitleSegment>? fromList(dynamic value) {
+    if (value is! List) return null;
+    final segments = <SubtitleSegment>[];
+    for (final entry in value) {
+      if (entry is! Map) continue;
+      final segmentText = (entry['text']?.toString() ?? '').trim();
+      if (segmentText.isEmpty) continue;
+      final start = _cloudSecondsToMs(entry['start']);
+      final end = _cloudSecondsToMs(entry['end']);
+      if (start == null || end == null || end <= start) continue;
+      segments.add(
+        SubtitleSegment(startMs: start, endMs: end, text: segmentText),
+      );
+    }
+    return segments.isEmpty ? null : segments;
+  }
+
+  List<SubtitleSegment>? fromMap(dynamic value) {
+    if (value is! Map) return null;
+    final direct = fromList(value['segments']);
+    if (direct != null) return direct;
+    for (final key in ['data', 'result', 'transcription']) {
+      final nested = fromMap(value[key]);
+      if (nested != null) return nested;
+    }
+    return null;
+  }
+
+  return fromMap(decoded);
+}
+
+int? _cloudSecondsToMs(dynamic value) {
+  double? seconds;
+  if (value is num) {
+    seconds = value.toDouble();
+  } else if (value is String) {
+    seconds = double.tryParse(value.trim());
+  }
+  if (seconds == null || !seconds.isFinite || seconds < 0) return null;
+  return (seconds * 1000).round();
 }
 
 /// Leaves the transcript unchanged. Used for "仅识别原文".

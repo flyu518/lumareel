@@ -18,7 +18,7 @@ theme.dart               设计 token 与全局主题
   ytdlp_service.dart     yt-dlp 定位、解析、格式构建、进度行解析、工具/下载目录
   web_playback_resolver.dart 网页播放解析提供方（MediaResolverProvider）、调度器、JSON 规则包、选集识别与状态
   playback_buffer.dart   进度条已播放 / 已下载 / 已缓冲比例计算
-  providers.dart         ASR / 翻译 Provider 接口，whisper.cpp 与 OpenAI 兼容适配器
+  providers.dart         ASR / 翻译 Provider 接口，whisper.cpp、OpenAI 兼容 ASR（/audio/transcriptions）与 OpenAI 兼容翻译适配器
   local_translation.dart 本地翻译运行时 / 模型发现、启动与停止 llama-server
   local_translation_installer.dart 可选一键安装 llama-server 运行时与翻译 GGUF（进度 / 取消 / 解压）
   subtitle_formatter.dart SRT / 双语格式化与语言标签
@@ -184,6 +184,12 @@ packaging/               便携版说明模板
   - Studio 工作台：顶部说明收敛为当前识别 / 翻译模型与费用；优化配置行改为“自动匹配 / 手动结果 + 管理优化配置”；队列头新增 `clearCompletedSubtitleTasks()` 的「清理已完成」（只删任务记录，不删 SRT）；`_TaskCard` 增加 `_TaskMetaChip` 显示识别模型、翻译模型、优化配置快照，长文本悬停可看完整内容。
   - 配置管理弹窗：新增 `ui/subtitle_profile_dialog.dart`，`showSubtitleProfileDialog()` 列出自动匹配 / 默认清理 / 私人配置卡片（关键词、优先级、阶段规则数量），提供使用、导入（`importSubtitleProfile()` 校验后复制到配置目录，拒绝重复 id / 同名文件）、导出（`exportSubtitleProfile()` 原样复制用户 JSON，内置配置拒绝）、删除（`removeSubtitleProfile()` 删除 JSON，需确认）、刷新、打开目录；`showSubtitleProfileGuideDialog()` 展示阶段字段与 `subtitleProfileExampleTemplate`，支持复制 JSON / 保存示例为 JSON / 打开配置目录。字幕工坊与设置页均有入口。
   - 测试与版本：`flutter analyze` 0；`test/core_test.dart` 共 95 项（新增私人配置导入 / 导出 / 删除与重复拦截测试 1 项；任务表回读补充模型 / 配置字段断言）。`--subtitle-pipeline-smoke` 验证任务快照：`firstAsrModel=本地 Whisper · ggml-tiny.bin`、`firstTranslatorModel=本地 · translategemma-4b-it-Q4_K_M.gguf`、`firstOptimizationProfile=私人测试场景`，`overlapSeen=true`、3/3 完成（约 19.9 秒）；`--ui-shot studio / subtitle-profiles / subtitle-profile-guide` 校验界面；`--subtitle-local-translate-smoke`（约 8 秒）通过；主程序版本号 0.37.10+48。
+
+- 0.37.11 云端识别（OpenAI 兼容 ASR）与识别 / 翻译双引擎切换：
+  - Provider：`providers.dart` 新增 `OpenAiCompatibleAsrProvider`（`id=openai-asr`、`isLocal=false`）。`transcribe()` 读取音频字节（上限 25 MB），向 `{normalizeOpenAiBaseUrl(baseUrl)}/audio/transcriptions` 发送 `multipart/form-data`：`model`、`response_format`、`file`（按扩展名设置 audio/mpeg 或 audio/wav），携带 `Authorization: Bearer`（API Key 为空时不发）。先请求 `verbose_json`，用 `_parseCloudAsrBody()` 解析 `segments[].start/end/text`（秒转毫秒），兼容 `data` / `result` / `transcription` 包裹与纯 SRT 文本；若返回 400 / 415 / 422 或缺少时间戳则改用 `srt` 重试；对 401 / 403 / 404 / 5xx、缺少时间戳、空分段、超限、网络/超时给出明确中文错误。
+  - 音频路径：`SubtitlePipeline.recognize()` 根据 `recognizer.isLocal` 决定抽音格式——本地 Whisper 仍用 16 kHz 单声道 WAV；云端 ASR 用 16 kHz 单声道 32 kbps MP3（`libmp3lame`），使常见时长低于 25 MB 上限；临时文件仍在结束时删除。识别 worker 根据 `localAsrEnabled` 选择 `cloudAsr` 或 `WhisperCppAsrProvider`，并把实际模型写入 `SubtitleTask.asrModel`。
+  - 配置与界面：控制器新增 `localAsrEnabled`、`cloudAsrBaseUrl`（空 = 复用 `cloudBaseUrl`）、`cloudAsrModel`（默认 `whisper-1`）、`effectiveCloudAsrBaseUrl`、`cloudAsrReady`、`cloudAsr`、`setLocalAsrEnabled()`；`saveCloudConfig()` 增加可选 `asrBaseUrl` / `asrModel` 并保存设置键；`startSubtitleJob()` 记录计划 ASR 模型；识别 worker 实际开始时更新。设置页「云端翻译与识别（OpenAI 兼容）」新增 ASR Base URL / 模型字段；字幕工坊顶部新增「识别引擎：本地 Whisper / 云端 ASR」按钮（与翻译引擎并列），按本地 Whisper 是否可用 / `cloudAsrReady` 决定启用与提示；默认 `localAsrEnabled=true`，只有切到云端才会上传音频并计费。
+  - 测试与版本：`test/core_test.dart` 共 98 项（新增云端 ASR provider 2 项：真实回环 HTTP multipart + verbose_json 解析、verbose_json 被拒后 srt 回退；新增流水线云端 MP3 抽音测试 1 项；其余 95 项回归）。最终构建用本地 mock ASR server + 隔离 APPDATA + 环境变量测试 Key 复验 `--subtitle-pipeline-smoke`：3 次 `/v1/audio/transcriptions` 请求，multipart 含 `audio.mp3` / `mock-whisper` / `verbose_json`，`firstAsrModel=云端 ASR · mock-whisper（127.0.0.1）`、本地翻译模型、3/3 完成、`overlapSeen=true`、`twoTranslationsAtOnce=false`；本地 ASR 回归 3/3 完成且 `firstAsrModel=本地 Whisper · ggml-tiny.bin`；`--ui-shot studio` 校验双引擎行；未调用真实云端 / 未使用真实 Key。主程序版本号 0.37.11+49。
 
 ## 2. 能力提供方（Provider）与可选组件包（Pack）
 

@@ -31,6 +31,8 @@ class _SettingsPageState extends State<SettingsPage> {
   late final TextEditingController _cloudKeyController;
   late final TextEditingController _cloudBaseController;
   late final TextEditingController _cloudModelController;
+  late final TextEditingController _cloudAsrBaseController;
+  late final TextEditingController _cloudAsrModelController;
   bool _obscureCloudKey = true;
 
   @override
@@ -40,6 +42,12 @@ class _SettingsPageState extends State<SettingsPage> {
     _cloudKeyController = TextEditingController();
     _cloudBaseController = TextEditingController(text: controller.cloudBaseUrl);
     _cloudModelController = TextEditingController(text: controller.cloudModel);
+    _cloudAsrBaseController = TextEditingController(
+      text: controller.cloudAsrBaseUrl,
+    );
+    _cloudAsrModelController = TextEditingController(
+      text: controller.cloudAsrModel,
+    );
     _refreshTools();
   }
 
@@ -48,19 +56,25 @@ class _SettingsPageState extends State<SettingsPage> {
     _cloudKeyController.dispose();
     _cloudBaseController.dispose();
     _cloudModelController.dispose();
+    _cloudAsrBaseController.dispose();
+    _cloudAsrModelController.dispose();
     super.dispose();
   }
 
   Future<void> _saveCloud() async {
     await widget.controller.saveCloudConfig(
-      apiKey: _cloudKeyController.text,
-      baseUrl: _cloudBaseController.text,
-      model: _cloudModelController.text,
+    apiKey: _cloudKeyController.text,
+    baseUrl: _cloudBaseController.text,
+    model: _cloudModelController.text,
+    asrBaseUrl: _cloudAsrBaseController.text,
+    asrModel: _cloudAsrModelController.text,
     );
     if (!mounted) return;
     _cloudKeyController.clear();
     _cloudBaseController.text = widget.controller.cloudBaseUrl;
     _cloudModelController.text = widget.controller.cloudModel;
+    _cloudAsrBaseController.text = widget.controller.cloudAsrBaseUrl;
+    _cloudAsrModelController.text = widget.controller.cloudAsrModel;
     setState(() {});
   }
 
@@ -829,7 +843,7 @@ class _SettingsPageState extends State<SettingsPage> {
                               ),
                               const SizedBox(width: 8),
                               const Text(
-                                '云端翻译（备用）',
+                                '云端翻译与识别（OpenAI 兼容）',
                                 style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w600,
@@ -854,7 +868,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           const SizedBox(height: 7),
                           const Text(
-                            '关闭本地翻译后，字幕工坊使用这里的云端配置进行整段翻译（也可在字幕工坊顶部快速切换本地 / 云端）。API Key 保存在系统安全存储（Windows DPAPI / macOS Keychain），不写入 SQLite；未保存时回退到 LUMAREEL_OPENAI_API_KEY 环境变量。',
+                            '这里的 API Key / Base URL 同时供云端翻译与云端识别使用；字幕工坊顶部可分别切换「翻译引擎」和「识别引擎」。只有明确选择云端引擎时才会调用云端并计费。API Key 保存在系统安全存储（Windows DPAPI / macOS Keychain），不写入 SQLite；未保存时回退到 LUMAREEL_OPENAI_API_KEY 环境变量。',
                             style: TextStyle(
                               fontSize: 11,
                               color: LColors.muted2,
@@ -914,6 +928,41 @@ class _SettingsPageState extends State<SettingsPage> {
                                 ),
                               ),
                             ],
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                flex: 3,
+                                child: TextField(
+                                  controller: _cloudAsrBaseController,
+                                  style: const TextStyle(fontSize: 12.5),
+                                  decoration: _cloudFieldDecoration(
+                                    'ASR Base URL（可选，留空复用上方 Base URL）',
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                flex: 2,
+                                child: TextField(
+                                  controller: _cloudAsrModelController,
+                                  style: const TextStyle(fontSize: 12.5),
+                                  decoration: _cloudFieldDecoration(
+                                    'ASR 模型，例如 whisper-1',
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 5),
+                          const Text(
+                            '云端识别使用 OpenAI 兼容 POST /audio/transcriptions，模型需支持返回分段时间戳（如 whisper-1 / whisper-large-v3）。识别引擎在字幕工坊顶部切换；只在选择「云端 ASR」时上传音频并按服务商计费。',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: LColors.muted2,
+                              height: 1.45,
+                            ),
                           ),
                           const SizedBox(height: 9),
                           Row(
@@ -1157,7 +1206,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const SizedBox(height: 10),
                           const _InfoLine(
                             label: '版本',
-                            value: '0.37.10 · 字幕工作台、任务模型标记与优化配置管理',
+                            value: '0.37.11 · 云端识别（ASR）与识别 / 翻译双引擎切换',
                           ),
                           const _InfoLine(
                             label: 'Flutter',

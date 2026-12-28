@@ -278,6 +278,12 @@ class LumareelController extends ChangeNotifier with TrayListener {
   final SecretStore _secretStore = const SecretStore();
   String cloudBaseUrl = 'https://api.openai.com/v1';
   String cloudModel = 'gpt-4o-mini';
+  /// Recognition engine selection and cloud ASR configuration. Cloud ASR
+  /// reuses the cloud API key; its Base URL can override the chat Base URL and
+  /// its model (e.g. whisper-1 / whisper-large-v3) is configured separately.
+  bool localAsrEnabled = true;
+  String cloudAsrBaseUrl = '';
+  String cloudAsrModel = 'whisper-1';
   String _cloudApiKey = '';
   bool cloudKeyFromEnvironment = false;
   bool cloudTesting = false;
@@ -408,6 +414,19 @@ class LumareelController extends ChangeNotifier with TrayListener {
   bool get isRecordingActive => recording || recordingBusy;
   bool get trayReady => _trayReady;
   bool get cloudTranslationReady => _cloudApiKey.trim().isNotEmpty;
+  String get effectiveCloudAsrBaseUrl {
+    final override = cloudAsrBaseUrl.trim();
+    return override.isEmpty ? cloudBaseUrl : normalizeOpenAiBaseUrl(override);
+  }
+
+  bool get cloudAsrReady =>
+      _cloudApiKey.trim().isNotEmpty && cloudAsrModel.trim().isNotEmpty;
+
+  OpenAiCompatibleAsrProvider get cloudAsr => OpenAiCompatibleAsrProvider(
+    apiKey: _cloudApiKey.trim(),
+    baseUrl: effectiveCloudAsrBaseUrl,
+    model: cloudAsrModel.trim(),
+  );
   String get cloudKeySourceLabel {
     if (!cloudTranslationReady) return '未配置';
     return cloudKeyFromEnvironment ? '来自环境变量' : '已安全保存';
@@ -761,6 +780,10 @@ class LumareelController extends ChangeNotifier with TrayListener {
       (settings['cloudModel'] as String?) ??
           Platform.environment['LUMAREEL_OPENAI_MODEL'],
     );
+    localAsrEnabled = (settings['localAsrEnabled'] as bool?) ?? true;
+    cloudAsrBaseUrl = (settings['cloudAsrBaseUrl'] as String? ?? '').trim();
+    final savedAsrModel = (settings['cloudAsrModel'] as String? ?? '').trim();
+    cloudAsrModel = savedAsrModel.isEmpty ? 'whisper-1' : savedAsrModel;
     localTranslationEnabled =
         (settings['localTranslationEnabled'] as bool?) ?? true;
     await _loadCloudApiKey();
@@ -4901,6 +4924,8 @@ final args = <String>[
     required String apiKey,
     required String baseUrl,
     required String model,
+    String? asrBaseUrl,
+    String? asrModel,
   }) async {
     final trimmedKey = apiKey.trim();
     if (trimmedKey.isNotEmpty) {
@@ -4915,11 +4940,19 @@ final args = <String>[
     }
     cloudBaseUrl = normalizeOpenAiBaseUrl(baseUrl);
     cloudModel = effectiveOpenAiModel(model);
+    if (asrBaseUrl != null) {
+      final trimmed = asrBaseUrl.trim();
+      cloudAsrBaseUrl = trimmed.isEmpty ? '' : normalizeOpenAiBaseUrl(trimmed);
+    }
+    if (asrModel != null) {
+      final trimmed = asrModel.trim();
+      cloudAsrModel = trimmed.isEmpty ? 'whisper-1' : trimmed;
+    }
     cloudTestOk = null;
     cloudTestMessage = null;
     await _saveSettings();
     _notify();
-    _setNotice('云端翻译配置已保存');
+    _setNotice('云端翻译与识别配置已保存');
   }
 
   Future<void> clearCloudApiKey() async {
@@ -4984,6 +5017,34 @@ final args = <String>[
     _setNotice(
       value ? '已启用本地翻译，字幕翻译将使用本机模型' : '已关闭本地翻译，改用云端配置 / 仅原文',
     );
+  }
+
+  /// Switches the recognition engine between local Whisper and the
+  /// OpenAI-compatible cloud ASR endpoint. Cloud ASR is only allowed when the
+  /// cloud API key and an ASR model are configured.
+  Future<void> setLocalAsrEnabled(bool value) async {
+    if (localAsrEnabled == value) return;
+    if (!value && !cloudAsrReady) {
+      _setNotice('未配置云端识别 API Key 或 ASR 模型，请先在 设置 → 云端翻译 中填写并保存');
+      return;
+    }
+    localAsrEnabled = value;
+    await _saveSettings();
+    _notify();
+    _setNotice(
+      value ? '识别引擎：本地 Whisper' : '识别引擎：云端 ASR（${cloudAsrModel.trim()}）',
+    );
+  }
+
+  String _cloudAsrModelLabel() {
+    if (!cloudAsrReady) return '云端 ASR（未配置）';
+    final model = cloudAsrModel.trim().isEmpty
+        ? '未配置模型'
+        : cloudAsrModel.trim();
+    final host = Uri.tryParse(effectiveCloudAsrBaseUrl)?.host;
+    return host == null || host.isEmpty
+        ? '云端 ASR · $model'
+        : '云端 ASR · $model（$host）';
   }
 
   /// Starts (if needed) llama-server with the discovered GGUF and returns an
@@ -5168,7 +5229,8 @@ final args = <String>[
       cloudReady: translationReady,
     );
     final needsTranslation = subtitleNeedsTranslation(effective);
-    final whisper = await WhisperCppAsrProvider.discover();
+    final useCloudAsr = !localAsrEnabled;
+    final whisper = useCloudAsr ? null : await WhisperCppAsrProvider.discover();
     final profile = subtitleProfileForPath(media.path);
     final task = SubtitleTask(
       id: 'st-$now-${_subtitleIdSeq++}',
@@ -5176,7 +5238,7 @@ final args = <String>[
       title: media.title,
       targetLanguage: effective,
       useTranslation: needsTranslation,
-      asrModel: _asrModelLabel(whisper),
+      asrModel: useCloudAsr ? _cloudAsrModelLabel() : _asrModelLabel(whisper),
       translatorModel: _plannedTranslatorLabel(needsTranslation),
       optimizationProfile: profile.name,
       createdAt: now,
@@ -5342,16 +5404,28 @@ final args = <String>[
             '未找到 ffmpeg。请运行 tool/fetch_tools.ps1 或把 ffmpeg.exe 放到应用 tools 目录。',
           );
         }
-        final whisper = await WhisperCppAsrProvider.discover();
-        if (whisper == null) {
-          throw const FormatException(
-            '未检测到 whisper.cpp 或模型。请把 whisper-cli.exe 与 ggml-*.bin 放到应用数据目录的 tools 文件夹。',
-          );
+        final AsrProvider recognizer;
+        if (!localAsrEnabled) {
+          if (!cloudAsrReady) {
+            throw const FormatException(
+              '云端识别未配置 API Key 或 ASR 模型。请在 设置 → 云端翻译 中填写并保存，或切回本地 Whisper。',
+            );
+          }
+          recognizer = cloudAsr;
+          task.asrModel = _cloudAsrModelLabel();
+        } else {
+          final whisper = await WhisperCppAsrProvider.discover();
+          if (whisper == null) {
+            throw const FormatException(
+              '未检测到 whisper.cpp 或模型。请把 whisper-cli.exe 与 ggml-*.bin 放到应用数据目录的 tools 文件夹。',
+            );
+          }
+          recognizer = whisper;
+          task.asrModel = _asrModelLabel(whisper);
         }
-        task.asrModel = _asrModelLabel(whisper);
         final pipeline = SubtitlePipeline(
           ffmpegPath: ffmpeg,
-          asr: whisper,
+          asr: recognizer,
           profile: taskProfile,
         );
         recognized = await pipeline.recognize(
@@ -5952,6 +6026,9 @@ final args = <String>[
         'downloadFragments': downloadFragments,
         'cloudBaseUrl': cloudBaseUrl,
         'cloudModel': cloudModel,
+        'localAsrEnabled': localAsrEnabled,
+        'cloudAsrBaseUrl': cloudAsrBaseUrl,
+        'cloudAsrModel': cloudAsrModel,
         'localTranslationEnabled': localTranslationEnabled,
         'libraryFilter': libraryFilter,
         'libraryDurationFilter': libraryDurationFilter,

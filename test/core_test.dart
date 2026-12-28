@@ -836,6 +836,57 @@ void main() {
         await temp.delete(recursive: true);
       }
     });
+
+    test('pipeline sends compressed audio to cloud ASR', () async {
+      final appData = Platform.environment['APPDATA'];
+      final ffmpeg = appData == null
+          ? ''
+          : p.join(appData, 'com.lumareel', 'lumareel', 'tools', 'ffmpeg.exe');
+      if (ffmpeg.isEmpty || !File(ffmpeg).existsSync()) {
+        markTestSkipped('ffmpeg tool not installed on this machine');
+        return;
+      }
+      final temp = await Directory.systemTemp.createTemp(
+        'lumareel_pipeline_cloud_test_',
+      );
+      try {
+        final video = p.join(temp.path, 'demo.mp4');
+        final make = await Process.run(ffmpeg, [
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-y',
+          '-f',
+          'lavfi',
+          '-i',
+          'color=c=black:s=64x64:d=1',
+          '-f',
+          'lavfi',
+          '-i',
+          'sine=frequency=440:duration=1',
+          '-shortest',
+          video,
+        ]);
+        expect(make.exitCode, 0, reason: make.stderr.toString());
+        final fake = _CloudFakeAsr();
+        final stages = <SubtitleStage>[];
+        final pipeline = SubtitlePipeline(ffmpegPath: ffmpeg, asr: fake);
+        final recognition = await pipeline.recognize(
+          video,
+          onStage: (stage, _) => stages.add(stage),
+        );
+        expect(stages, [
+          SubtitleStage.extracting,
+          SubtitleStage.transcribing,
+        ]);
+        expect(fake.audioSeen, isNotNull);
+        expect(p.extension(fake.audioSeen!), '.mp3');
+        expect(await File(recognition.originalPath).exists(), isTrue);
+        expect(recognition.segments.first.text, '云端口播');
+      } finally {
+        await temp.delete(recursive: true);
+      }
+    });
   });
 
   group('yt-dlp helpers', () {
@@ -2478,6 +2529,107 @@ void main() {
     });
   });
 
+  group('cloud ASR provider', () {
+    test('sends multipart audio and parses verbose_json segments', () async {
+      final previousOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      final requests = <Map<String, Object?>>[];
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        final body = await utf8.decoder.bind(request).join();
+        requests.add({
+          'path': request.uri.path,
+          'auth': request.headers.value(HttpHeaders.authorizationHeader),
+          'contentType': request.headers.value(HttpHeaders.contentTypeHeader),
+          'body': body,
+        });
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(
+          jsonEncode({
+            'text': '第一句 第二句',
+            'segments': [
+              {'start': 0.0, 'end': 1.5, 'text': '第一句'},
+              {'start': 1.5, 'end': 3.0, 'text': '第二句'},
+            ],
+          }),
+        );
+        await request.response.close();
+      });
+      final temp = await Directory.systemTemp.createTemp('lumareel_asr_test_');
+      try {
+        final audio = File(p.join(temp.path, 'audio.mp3'));
+        await audio.writeAsBytes([1, 2, 3, 4]);
+        final provider = OpenAiCompatibleAsrProvider(
+          apiKey: 'test-key',
+          baseUrl: 'http://127.0.0.1:${server.port}/v1',
+          model: 'whisper-1',
+        );
+        final segments = await provider.transcribe(audio.path);
+        expect(segments, hasLength(2));
+        expect(segments.first.text, '第一句');
+        expect(segments.first.startMs, 0);
+        expect(segments.first.endMs, 1500);
+        expect(segments.last.startMs, 1500);
+        expect(requests, hasLength(1));
+        expect(requests.first['path'], '/v1/audio/transcriptions');
+        expect(requests.first['auth'], 'Bearer test-key');
+        final body = requests.first['body'] as String;
+        expect(body, contains('name="model"'));
+        expect(body, contains('whisper-1'));
+        expect(body, contains('name="response_format"'));
+        expect(body, contains('verbose_json'));
+        expect(body, contains('filename="audio.mp3"'));
+        expect(body, contains('audio/mpeg'));
+      } finally {
+        HttpOverrides.global = previousOverrides;
+        await server.close(force: true);
+        await temp.delete(recursive: true);
+      }
+    });
+
+    test('falls back to srt response format when verbose_json is rejected', () async {
+      final previousOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      final formats = <String>[];
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        final body = await utf8.decoder.bind(request).join();
+        final srt = body.contains('response_format"\r\n\r\nsrt');
+        formats.add(srt ? 'srt' : 'other');
+        if (!srt) {
+          request.response.statusCode = HttpStatus.badRequest;
+          request.response.write('{"error":"unsupported response_format"}');
+        } else {
+          request.response.headers.contentType = ContentType.text;
+          request.response.write(
+            '1\n00:00:00,000 --> 00:00:01,500\n云端口播第一句\n\n'
+            '2\n00:00:01,500 --> 00:00:03,000\n云端口播第二句\n\n',
+          );
+        }
+        await request.response.close();
+      });
+      final temp = await Directory.systemTemp.createTemp('lumareel_asr_srt_');
+      try {
+        final audio = File(p.join(temp.path, 'audio.mp3'));
+        await audio.writeAsBytes([1, 2, 3, 4]);
+        final provider = OpenAiCompatibleAsrProvider(
+          apiKey: 'test-key',
+          baseUrl: 'http://127.0.0.1:${server.port}/v1',
+          model: 'whisper-large-v3',
+        );
+        final segments = await provider.transcribe(audio.path);
+        expect(segments, hasLength(2));
+        expect(segments.first.text, '云端口播第一句');
+        expect(segments.last.endMs, 3000);
+        expect(formats, ['other', 'srt']);
+      } finally {
+        HttpOverrides.global = previousOverrides;
+        await server.close(force: true);
+        await temp.delete(recursive: true);
+      }
+    });
+  });
+
   group('subtitle filter', () {
     test('removes non-speech annotations, speaker markers and noise-only cues', () {
       expect(cleanSubtitleText('[Music]'), '');
@@ -2985,6 +3137,26 @@ class _FakeAsr implements AsrProvider {
     SubtitleSegment(startMs: 100, endMs: 900, text: '你好'),
     SubtitleSegment(startMs: 1000, endMs: 1800, text: '世界'),
   ];
+}
+
+class _CloudFakeAsr implements AsrProvider {
+  String? audioSeen;
+
+  @override
+  String get id => 'fake-cloud-asr';
+  @override
+  String get displayName => 'Fake Cloud ASR';
+  @override
+  bool get isLocal => false;
+  @override
+  Future<bool> isAvailable() async => true;
+  @override
+  Future<List<SubtitleSegment>> transcribe(String audioPath) async {
+    audioSeen = audioPath;
+    return const [
+      SubtitleSegment(startMs: 0, endMs: 1000, text: '云端口播'),
+    ];
+  }
 }
 
 class _FakeTranslator implements TranslationProvider {

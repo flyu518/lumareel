@@ -110,7 +110,10 @@ class SubtitlePipeline {
       throw const FormatException('未找到 ffmpeg，请先安装到应用 tools 目录。');
     }
     final work = await Directory.systemTemp.createTemp('lumareel_sub_');
-    final audio = p.join(work.path, 'audio.wav');
+    // Local Whisper reads WAV; cloud transcription endpoints get a compact MP3
+    // so a normal episode stays well below the 25 MB upload limit.
+    final cloudAudio = !recognizer.isLocal;
+    final audio = p.join(work.path, cloudAudio ? 'audio.mp3' : 'audio.wav');
     try {
       onStage?.call(SubtitleStage.extracting, 0.06);
       final extract = await Process.run(ffmpegPath, [
@@ -126,7 +129,8 @@ class SubtitlePipeline {
         '-ar',
         '16000',
         '-c:a',
-        'pcm_s16le',
+        cloudAudio ? 'libmp3lame' : 'pcm_s16le',
+        if (cloudAudio) ...['-b:a', '32k'],
         audio,
       ]);
       if (extract.exitCode != 0 || !await File(audio).exists()) {

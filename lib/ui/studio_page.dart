@@ -1,6 +1,7 @@
 // ignore_for_file: deprecated_member_use, unnecessary_underscores
 
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 
 import '../app_controller.dart';
 import '../models/media_item.dart';
@@ -32,11 +33,13 @@ class StudioPage extends StatefulWidget {
 class _StudioPageState extends State<StudioPage> {
   String? _selectedPath;
   String _targetLanguage = subtitleOriginalOnly;
+  late final Future<WhisperCppAsrProvider?> _whisperFuture;
 
   @override
   void initState() {
     super.initState();
     _selectedPath = widget.controller.studioSelectedPath;
+    _whisperFuture = WhisperCppAsrProvider.discover();
     _targetLanguage = defaultSubtitleTargetLanguage(
       cloudReady: widget.controller.translationReady,
     );
@@ -200,17 +203,36 @@ class _StudioPageState extends State<StudioPage> {
                 ),
               const SizedBox(height: 11),
               FutureBuilder<WhisperCppAsrProvider?>(
-                future: WhisperCppAsrProvider.discover(),
+                future: _whisperFuture,
                 builder: (context, snapshot) {
-                  final ready = snapshot.data != null;
+                  final localWhisper = snapshot.data;
+                  final localWhisperReady = localWhisper != null;
+                  final asrReady = c.localAsrEnabled
+                      ? localWhisperReady
+                      : c.cloudAsrReady;
+                  final asrTag = c.localAsrEnabled
+                      ? '识别：本地 Whisper ${localWhisperReady ? '已就绪' : '未检测到'}'
+                      : '识别：云端 ASR ${c.cloudAsrReady ? '已配置' : '未配置'}';
+                  final asrSummary = c.localAsrEnabled
+                      ? (localWhisperReady
+                            ? '本地 Whisper · ${p.basename(localWhisper.modelPath)}（不产生云端费用）'
+                            : '本地 Whisper（未检测到模型）')
+                      : (c.cloudAsrReady
+                            ? '云端 ASR · ${c.cloudAsrModel}（${Uri.tryParse(c.effectiveCloudAsrBaseUrl)?.host ?? '云端'}，按服务商计费）'
+                            : '云端 ASR 未配置（请在设置 → 云端翻译填写 API Key 与 ASR 模型）');
+                  final mtSummary = translationReady
+                      ? (c.localTranslationEnabled
+                            ? '本地 ${c.localTranslationAssets?.modelLabel ?? '模型'}（不消耗云端额度）'
+                            : '云端 ${c.cloudModel}（按服务商计费）')
+                      : '仅识别原文';
                   return Wrap(
                     spacing: 7,
                     runSpacing: 6,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       LTag(
-                        label: '语音识别：本地 Whisper ${ready ? '已就绪' : '未检测到'}',
-                        color: ready ? _stSage : LColors.amber,
+                        label: asrTag,
+                        color: asrReady ? _stSage : LColors.amber,
                         dot: true,
                       ),
                       LTag(
@@ -223,16 +245,86 @@ class _StudioPageState extends State<StudioPage> {
                         dot: true,
                       ),
                       Text(
-                        ready
-                            ? (translationReady
-                                  ? (c.localTranslationEnabled
-                                        ? '识别：本地 Whisper；翻译：本地 ${c.localTranslationAssets?.modelLabel ?? '模型'}（不消耗云端额度，首次使用需加载模型）。'
-                                        : '识别：本地 Whisper；翻译：云端 ${c.cloudModel}（按服务商计费，只会在选择「云端 API」时调用）。')
-                                  : (c.localTranslationEnabled
-                                        ? '识别：本地 Whisper；未找到本地翻译模型，当前只生成原文字幕。可在设置安装本地模型，或在上方切换到云端 API。'
-                                        : '识别：本地 Whisper；未配置云端 API，当前只生成原文字幕。可在设置保存 API Key，或在上方切换到本地模型。'))
-                            : '未检测到可用的本地 Whisper。字幕识别始终需要本地 whisper-cli.exe 与 ggml-*.bin；云端 API 只负责翻译，不能替代语音识别。',
+                        !asrReady
+                            ? '识别引擎尚未就绪：$asrSummary。请先在设置中配置，或切回可用的识别引擎。'
+                            : '识别：$asrSummary；翻译：$mtSummary。',
                         style: TextStyle(fontSize: 11, color: LColors.muted2),
+                      ),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 8),
+              FutureBuilder<WhisperCppAsrProvider?>(
+                future: _whisperFuture,
+                builder: (context, snapshot) {
+                  final localWhisper = snapshot.data;
+                  final localWhisperReady = localWhisper != null;
+                  return Row(
+                    children: [
+                      const Icon(
+                        Icons.graphic_eq_rounded,
+                        size: 15,
+                        color: LColors.muted,
+                      ),
+                      const SizedBox(width: 6),
+                      const Text(
+                        '识别引擎',
+                        style: TextStyle(fontSize: 12, color: LColors.muted),
+                      ),
+                      const SizedBox(width: 8),
+                      LButton(
+                        key: const ValueKey('asr-engine-local'),
+                        label: '本地 Whisper',
+                        height: 28,
+                        kind: c.localAsrEnabled
+                            ? LButtonKind.primary
+                            : LButtonKind.quiet,
+                        tooltip: localWhisperReady
+                            ? '使用本机 whisper.cpp 识别，不产生云端费用'
+                            : '未检测到 whisper.cpp / 模型；可在 设置 → 工具与模型 查看',
+                        onTap: localWhisperReady
+                            ? () async {
+                                await c.setLocalAsrEnabled(true);
+                                if (mounted) setState(() {});
+                              }
+                            : null,
+                      ),
+                      const SizedBox(width: 5),
+                      LButton(
+                        key: const ValueKey('asr-engine-cloud'),
+                        label: '云端 ASR',
+                        height: 28,
+                        kind: !c.localAsrEnabled
+                            ? LButtonKind.primary
+                            : LButtonKind.quiet,
+                        tooltip: c.cloudAsrReady
+                            ? '使用 OpenAI 兼容 /audio/transcriptions：${c.cloudAsrModel}（按服务商计费）'
+                            : '请先在 设置 → 云端翻译 填写 API Key 与 ASR 模型',
+                        onTap: c.cloudAsrReady
+                            ? () async {
+                                await c.setLocalAsrEnabled(false);
+                                if (mounted) setState(() {});
+                              }
+                            : null,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          c.localAsrEnabled
+                              ? (localWhisperReady
+                                    ? '本地 Whisper · ${p.basename(localWhisper.modelPath)}（不产生云端费用）'
+                                    : '本地 Whisper 未就绪')
+                              : (c.cloudAsrReady
+                                    ? '云端 ASR · ${c.cloudAsrModel}（按服务商计费）'
+                                    : '云端 ASR 未配置'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: LColors.muted2,
+                          ),
+                        ),
                       ),
                     ],
                   );
