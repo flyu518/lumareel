@@ -5203,6 +5203,26 @@ class LumareelController extends ChangeNotifier with TrayListener {
     _setNotice('已保存提示词设置：$id');
   }
 
+  Future<String> createSubtitleProfileForPrompts({
+    required String name,
+    required List<String> filenameKeywords,
+    required String translationPromptSuffix,
+    required String recognizeUserPrompt,
+    required String postTranslateUserPrompt,
+  }) async {
+    final id = await createSubtitleProfileWithPrompts(
+      name: name,
+      filenameKeywords: filenameKeywords,
+      translationPromptSuffix: translationPromptSuffix,
+      recognizeUserPrompt: recognizeUserPrompt,
+      postTranslateUserPrompt: postTranslateUserPrompt,
+    );
+    await reloadSubtitleProfiles(announce: false);
+    await setSubtitleProfile(id);
+    _setNotice('已创建并选用提示词配置：${name.trim().isEmpty ? '我的提示词配置' : name.trim()}');
+    return id;
+  }
+
   Future<void> startSubtitleJob({
     required MediaItem media,
     required String targetLanguage,

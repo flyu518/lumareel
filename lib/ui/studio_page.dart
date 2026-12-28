@@ -80,7 +80,7 @@ class _StudioPageState extends State<StudioPage> {
       if (resolvedProfile.postTranslateUserPrompt.trim().isNotEmpty) '译后润色',
     ];
     final promptNote = promptStages.isEmpty
-        ? ''
+        ? ' · 提示词：未启用'
         : ' · 提示词：${promptStages.join(' + ')}';
 
     return Column(
@@ -428,7 +428,7 @@ class _StudioPageState extends State<StudioPage> {
                         c.subtitleProfileIssues.isEmpty
                             ? (isAutoProfile
                                   ? (resolvedProfile.builtin
-                                        ? '自动匹配：未命中关键词 → 默认清理'
+                                        ? '自动匹配：未命中关键词 → 默认清理$promptNote'
                                         : '自动匹配 → ${resolvedProfile.name}$promptNote')
                                   : '手动选择：${resolvedProfile.name}$promptNote')
                             : '配置问题：${c.subtitleProfileIssues.first}'
@@ -445,6 +445,25 @@ class _StudioPageState extends State<StudioPage> {
                     ),
                   ),
                   const SizedBox(width: 8),
+                  LButton(
+                    key: const ValueKey('subtitle-prompts-edit'),
+                    label: '编辑提示词',
+                    icon: Icons.edit_note_rounded,
+                    height: 28,
+                    kind: LButtonKind.quiet,
+                    tooltip: promptStages.isEmpty
+                        ? '当前配置没有启用提示词；点击新建一个可用的私人提示词配置'
+                        : '编辑当前配置的翻译附加要求、识别后校对与译后润色提示词',
+                    onTap: () async {
+                      await showSubtitlePromptEditorDialog(
+                        context,
+                        c,
+                        mediaPath: selected?.path,
+                      );
+                      if (mounted) setState(() {});
+                    },
+                  ),
+                  const SizedBox(width: 7),
                   LButton(
                     key: const ValueKey('subtitle-profile-manage'),
                     label: '管理优化配置',

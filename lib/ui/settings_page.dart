@@ -1207,7 +1207,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const SizedBox(height: 10),
                           const _InfoLine(
                             label: '版本',
-                            value: '0.37.12 · 提示词优化（固定系统限制 + 自定义用户提示词）',
+                            value: '0.37.13 · 提示词优化与直接新建 / 编辑提示词配置',
                           ),
                           const _InfoLine(
                             label: 'Flutter',

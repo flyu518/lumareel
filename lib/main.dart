@@ -61,8 +61,7 @@ import 'ui/widgets.dart';
 /// Root capture boundary used by `--loop-edit-shot` to verify the inline A-B
 /// editor without touching the user's mouse or foreground window.
 final GlobalKey _appScreenshotKey = GlobalKey();
-final GlobalKey<NavigatorState> _appNavigatorKey =
-    GlobalKey<NavigatorState>();
+final GlobalKey<NavigatorState> _appNavigatorKey = GlobalKey<NavigatorState>();
 const int _singleInstancePort = 47831;
 const Set<String> _devInvocationFlags = {
   '--tray-smoke',
@@ -128,8 +127,8 @@ Future<void> main(List<String> args) async {
   // Normal launches are single-instance: a second launch forwards its file (or
   // an "activate" request) to the already running window and exits. Smoke-test
   // and automation launches (flags or an isolated database) stay independent.
-  final devInvocation = args.any(_devInvocationFlags.contains) ||
-      dbOverride.isNotEmpty;
+  final devInvocation =
+      args.any(_devInvocationFlags.contains) || dbOverride.isNotEmpty;
   final forceSingleInstance =
       (Platform.environment['LUMAREEL_FORCE_SINGLE'] ?? '') == '1';
   ServerSocket? instanceServer;
@@ -353,9 +352,7 @@ Future<void> main(List<String> args) async {
   }
   final webSmokeIndex = args.indexOf('--web-smoke');
   if (webSmokeIndex >= 0) {
-    final url = webSmokeIndex + 1 < args.length
-        ? args[webSmokeIndex + 1]
-        : '';
+    final url = webSmokeIndex + 1 < args.length ? args[webSmokeIndex + 1] : '';
     unawaited(_runWebSmoke(controller, url));
   }
   final rulesSmokeIndex = args.indexOf('--resolver-rules-smoke');
@@ -409,10 +406,7 @@ Future<void> main(List<String> args) async {
   if (subtitleLocalSmokeIndex >= 0 &&
       subtitleLocalSmokeIndex + 1 < args.length) {
     unawaited(
-      _runSubtitleLocalSmoke(
-        controller,
-        args[subtitleLocalSmokeIndex + 1],
-      ),
+      _runSubtitleLocalSmoke(controller, args[subtitleLocalSmokeIndex + 1]),
     );
   }
   final subtitleLocalTranslateSmokeIndex = args.indexOf(
@@ -444,51 +438,34 @@ Future<void> main(List<String> args) async {
   }
   final loopModeSmokeIndex = args.indexOf('--loop-mode-smoke');
   if (loopModeSmokeIndex >= 0 && loopModeSmokeIndex + 1 < args.length) {
-    unawaited(
-      _runLoopModeSmoke(controller, args[loopModeSmokeIndex + 1]),
-    );
+    unawaited(_runLoopModeSmoke(controller, args[loopModeSmokeIndex + 1]));
   }
   final savedFileSmokeIndex = args.indexOf('--saved-file-smoke');
   if (savedFileSmokeIndex >= 0 && savedFileSmokeIndex + 1 < args.length) {
-    unawaited(
-      _runSavedFileSmoke(controller, args[savedFileSmokeIndex + 1]),
-    );
+    unawaited(_runSavedFileSmoke(controller, args[savedFileSmokeIndex + 1]));
   }
   final segmentsSkipSmokeIndex = args.indexOf('--segments-skip-smoke');
-  if (segmentsSkipSmokeIndex >= 0 &&
-      segmentsSkipSmokeIndex + 1 < args.length) {
+  if (segmentsSkipSmokeIndex >= 0 && segmentsSkipSmokeIndex + 1 < args.length) {
     unawaited(
-      _runSegmentsSkipSmoke(
-        controller,
-        args[segmentsSkipSmokeIndex + 1],
-      ),
+      _runSegmentsSkipSmoke(controller, args[segmentsSkipSmokeIndex + 1]),
     );
   }
   final segmentsInlineSmokeIndex = args.indexOf('--segments-inline-smoke');
   if (segmentsInlineSmokeIndex >= 0 &&
       segmentsInlineSmokeIndex + 1 < args.length) {
     unawaited(
-      _runSegmentsInlineSmoke(
-        controller,
-        args[segmentsInlineSmokeIndex + 1],
-      ),
+      _runSegmentsInlineSmoke(controller, args[segmentsInlineSmokeIndex + 1]),
     );
   }
   final samePlaybackSmokeIndex = args.indexOf('--same-playback-smoke');
-  if (samePlaybackSmokeIndex >= 0 &&
-      samePlaybackSmokeIndex + 1 < args.length) {
+  if (samePlaybackSmokeIndex >= 0 && samePlaybackSmokeIndex + 1 < args.length) {
     unawaited(
-      _runSamePlaybackSmoke(
-        controller,
-        args[samePlaybackSmokeIndex + 1],
-      ),
+      _runSamePlaybackSmoke(controller, args[samePlaybackSmokeIndex + 1]),
     );
   }
   final miniEndSmokeIndex = args.indexOf('--mini-end-smoke');
   if (miniEndSmokeIndex >= 0 && miniEndSmokeIndex + 1 < args.length) {
-    unawaited(
-      _runMiniEndSmoke(controller, args[miniEndSmokeIndex + 1]),
-    );
+    unawaited(_runMiniEndSmoke(controller, args[miniEndSmokeIndex + 1]));
   }
   final autoRefreshSmokeIndex = args.indexOf('--auto-refresh-smoke');
   if (autoRefreshSmokeIndex >= 0) {
@@ -609,9 +586,7 @@ Future<void> main(List<String> args) async {
           .trim()
           .isNotEmpty;
   runApp(
-    screenshotMode
-        ? RepaintBoundary(key: _appScreenshotKey, child: app)
-        : app,
+    screenshotMode ? RepaintBoundary(key: _appScreenshotKey, child: app) : app,
   );
 }
 
@@ -962,8 +937,7 @@ Future<void> _runLoopSmoke(LumareelController controller) async {
 
       await controller.seekTo(const Duration(milliseconds: 7000));
       await Future<void>.delayed(const Duration(milliseconds: 350));
-      result['positionBeforeCommitInside'] =
-          controller.position.inMilliseconds;
+      result['positionBeforeCommitInside'] = controller.position.inMilliseconds;
       await controller.commitLoopEditing();
       await Future<void>.delayed(const Duration(milliseconds: 250));
       result['editingAfterCommit'] = controller.loopEditing;
@@ -999,8 +973,7 @@ Future<void> _runLoopSmoke(LumareelController controller) async {
       await Future<void>.delayed(const Duration(milliseconds: 350));
       result['loopAWhileTesting'] = controller.loopAms;
       result['loopBWhileTesting'] = controller.loopBms;
-      result['positionAfterCommitOutside'] =
-          controller.position.inMilliseconds;
+      result['positionAfterCommitOutside'] = controller.position.inMilliseconds;
 
       await controller.seekTo(const Duration(milliseconds: 4700));
       await Future<void>.delayed(const Duration(milliseconds: 300));
@@ -1033,7 +1006,8 @@ Future<void> _runLoopSmoke(LumareelController controller) async {
 
 Future<void> _runLoopEditShot(LumareelController controller) async {
   await Future<void>.delayed(const Duration(seconds: 3));
-  final output = Platform.environment['LUMAREEL_SHOT_PATH'] ??
+  final output =
+      Platform.environment['LUMAREEL_SHOT_PATH'] ??
       p.join(Directory.systemTemp.path, 'lumareel_loop_editor.png');
   try {
     for (var i = 0; i < 20; i++) {
@@ -1055,13 +1029,15 @@ Future<void> _runLoopEditShot(LumareelController controller) async {
         await File(output).writeAsBytes(data.buffer.asUint8List());
       }
     } else {
-      await File('${Directory.systemTemp.path}/lumareel_loop_edit_shot_error.txt')
-          .writeAsString('boundary=${boundary.runtimeType}\n');
+      await File(
+        '${Directory.systemTemp.path}/lumareel_loop_edit_shot_error.txt',
+      ).writeAsString('boundary=${boundary.runtimeType}\n');
     }
   } catch (exception) {
     try {
-      await File('${Directory.systemTemp.path}/lumareel_loop_edit_shot_error.txt')
-          .writeAsString('$exception\n');
+      await File(
+        '${Directory.systemTemp.path}/lumareel_loop_edit_shot_error.txt',
+      ).writeAsString('$exception\n');
     } catch (_) {}
   }
   await controller.quitFromTray();
@@ -1136,7 +1112,8 @@ Future<void> _runDownloadSmoke(
       );
       result['taskAdded'] = task != null;
       result['taskCountAfterFirst'] = countAfterFirst;
-      result['duplicateBlocked'] = task != null &&
+      result['duplicateBlocked'] =
+          task != null &&
           duplicate?.id == task.id &&
           controller.downloadTasks.length == countAfterFirst;
       result['duplicateNotice'] = controller.notice;
@@ -1168,10 +1145,10 @@ Future<void> _runDownloadSmoke(
       }
       final partial = activeTask.partialPath;
       result['partialPath'] = partial;
-      result['probeElapsedMs'] =
-          DateTime.now().difference(watchProbeStarted).inMilliseconds;
-      result['partialExists'] =
-          partial != null && await File(partial).exists();
+      result['probeElapsedMs'] = DateTime.now()
+          .difference(watchProbeStarted)
+          .inMilliseconds;
+      result['partialExists'] = partial != null && await File(partial).exists();
       if (partial != null && await File(partial).exists()) {
         result['partialBytesAtWatch'] = await File(partial).length();
       }
@@ -1214,7 +1191,9 @@ Future<void> _runDownloadSmoke(
       result['statusAfter'] = activeTask.status.name;
       result['finalTitle'] = activeTask.title;
       final finalPath = activeTask.outputPath;
-      result['finalBasename'] = finalPath == null ? null : p.basename(finalPath);
+      result['finalBasename'] = finalPath == null
+          ? null
+          : p.basename(finalPath);
       result['finalExists'] =
           finalPath != null && await File(finalPath).exists();
       result['libraryHasFinal'] =
@@ -1222,12 +1201,14 @@ Future<void> _runDownloadSmoke(
       result['currentPromoted'] =
           controller.current?.path == finalPath &&
           controller.current?.transient == false;
-      result['libraryTitle'] =
-          finalPath == null ? null : controller.mediaAtPath(finalPath)?.title;
+      result['libraryTitle'] = finalPath == null
+          ? null
+          : controller.mediaAtPath(finalPath)?.title;
 
       final demoDir = demoPath == null ? null : p.dirname(demoPath);
-      final sibling =
-          demoDir == null ? null : p.join(demoDir, 'demo_multi_audio.mp4');
+      final sibling = demoDir == null
+          ? null
+          : p.join(demoDir, 'demo_multi_audio.mp4');
       if (sibling != null &&
           await File(sibling).exists() &&
           controller.current?.path != sibling) {
@@ -1241,12 +1222,15 @@ Future<void> _runDownloadSmoke(
         );
         final newPath = activeTask.outputPath;
         result['completedRenameOk'] = renamed;
-        result['renamedBasename'] =
-            newPath == null ? null : p.basename(newPath);
-        result['renamedExists'] = newPath != null && await File(newPath).exists();
+        result['renamedBasename'] = newPath == null
+            ? null
+            : p.basename(newPath);
+        result['renamedExists'] =
+            newPath != null && await File(newPath).exists();
         result['libraryMigrated'] =
             newPath != null && controller.mediaAtPath(newPath) != null;
-        result['oldLibraryPathGone'] = controller.mediaAtPath(finalPath) == null;
+        result['oldLibraryPathGone'] =
+            controller.mediaAtPath(finalPath) == null;
         result['mediaTitleAfterRename'] = newPath == null
             ? null
             : controller.mediaAtPath(newPath)?.title;
@@ -1255,8 +1239,9 @@ Future<void> _runDownloadSmoke(
         if (doneShot.isNotEmpty) {
           controller.setSection(AppSection.downloads);
           await Future<void>.delayed(const Duration(milliseconds: 700));
-          result['downloadDoneShotSaved'] =
-              await _captureAppScreenshot(doneShot);
+          result['downloadDoneShotSaved'] = await _captureAppScreenshot(
+            doneShot,
+          );
         }
       }
     }
@@ -1294,11 +1279,11 @@ Future<void> _runCoverSmoke(LumareelController controller) async {
       result['customCoverExists'] =
           customCover != null && await File(customCover).exists();
       result['customCoverMs'] = item.coverMs;
-      result['coversDiffer'] = customCover != null && customCover != defaultCover;
+      result['coversDiffer'] =
+          customCover != null && customCover != defaultCover;
       final preview = await controller.coverPreviewFor(item, 4000);
       result['previewPath'] = preview;
-      result['previewExists'] =
-          preview != null && await File(preview).exists();
+      result['previewExists'] = preview != null && await File(preview).exists();
       await controller.setMediaCover(item, null);
       result['restoredCoverMsIsNull'] = item.coverMs == null;
     }
@@ -1331,7 +1316,8 @@ Future<void> _runSeriesSmoke(LumareelController controller) async {
       if (first == null || second == null) {
         result['error'] = 'need two local demo files';
       } else {
-        final seriesId = 'series-smoke-${DateTime.now().microsecondsSinceEpoch}';
+        final seriesId =
+            'series-smoke-${DateTime.now().microsecondsSinceEpoch}';
         await controller.assignMediaToSeries(
           first,
           seriesId: seriesId,
@@ -1354,20 +1340,23 @@ Future<void> _runSeriesSmoke(LumareelController controller) async {
         }
         result['seriesTitle'] = created?.title;
         result['episodeCount'] = created?.episodeCount;
-        result['episodeNumbers'] =
-            created?.episodes.map((episode) => episode.episodeNumber).toList();
-        result['episodeTitles'] =
-            created?.episodes.map((episode) => episode.title).toList();
+        result['episodeNumbers'] = created?.episodes
+            .map((episode) => episode.episodeNumber)
+            .toList();
+        result['episodeTitles'] = created?.episodes
+            .map((episode) => episode.title)
+            .toList();
         result['fileNamesDiffer'] = first.fileName != second.fileName;
         final bookmark = await controller.addBookmarkFor(
           first,
           timeMs: 4000,
           note: '演示书签',
         );
-        result['nonCurrentBookmarkAdded'] = bookmark != null &&
-            controller.bookmarksFor(first).any(
-              (entry) => entry.id == bookmark.id,
-            );
+        result['nonCurrentBookmarkAdded'] =
+            bookmark != null &&
+            controller
+                .bookmarksFor(first)
+                .any((entry) => entry.id == bookmark.id);
         await controller.saveSegmentsFor(
           first,
           PlaybackSegments(
@@ -1382,7 +1371,8 @@ Future<void> _runSeriesSmoke(LumareelController controller) async {
         );
         await controller.openPath(first.path, autoplay: false);
         await Future<void>.delayed(const Duration(milliseconds: 500));
-        result['firstOwnSegmentsLoaded'] = controller.hasOwnSegments(first) &&
+        result['firstOwnSegmentsLoaded'] =
+            controller.hasOwnSegments(first) &&
             controller.segments.introEndMs == 3000 &&
             controller.segments.outroDurationMs == 4000 &&
             controller.segments.skipIntro &&
@@ -1413,18 +1403,21 @@ Future<void> _runSeriesSmoke(LumareelController controller) async {
             skipOutro: true,
           ),
         );
-        result['secondSavedOwn'] = controller.hasOwnSegments(second) &&
+        result['secondSavedOwn'] =
+            controller.hasOwnSegments(second) &&
             !controller.segmentsInherited &&
             controller.segments.introEndMs == 2500;
         await controller.resetSegmentsFor(second);
-        result['secondReset'] = !controller.hasOwnSegments(second) &&
+        result['secondReset'] =
+            !controller.hasOwnSegments(second) &&
             !controller.segmentsInherited &&
             controller.inheritedSegmentsSourceFor(second) == null;
         await controller.resetSegmentsFor(first);
         await controller.assignMediaToSeries(first, seriesId: null);
         await controller.assignMediaToSeries(second, seriesId: null);
-        result['seriesCleanedUp'] =
-            !controller.allSeries.any((series) => series.id == seriesId);
+        result['seriesCleanedUp'] = !controller.allSeries.any(
+          (series) => series.id == seriesId,
+        );
       }
     }
   } catch (exception) {
@@ -1483,7 +1476,9 @@ Future<void> _runPlaylistLoopSmoke(LumareelController controller) async {
           }
 
           await finishCurrent();
-          final advanceDeadline = DateTime.now().add(const Duration(seconds: 12));
+          final advanceDeadline = DateTime.now().add(
+            const Duration(seconds: 12),
+          );
           while (DateTime.now().isBefore(advanceDeadline) &&
               controller.current?.path != second.path) {
             await Future<void>.delayed(const Duration(milliseconds: 250));
@@ -1493,7 +1488,9 @@ Future<void> _runPlaylistLoopSmoke(LumareelController controller) async {
           if (controller.current?.path == second.path) {
             await Future<void>.delayed(const Duration(milliseconds: 600));
             await finishCurrent();
-            final wrapDeadline = DateTime.now().add(const Duration(seconds: 12));
+            final wrapDeadline = DateTime.now().add(
+              const Duration(seconds: 12),
+            );
             while (DateTime.now().isBefore(wrapDeadline) &&
                 controller.current?.path != first.path) {
               await Future<void>.delayed(const Duration(milliseconds: 250));
@@ -1508,10 +1505,8 @@ Future<void> _runPlaylistLoopSmoke(LumareelController controller) async {
               result['loopOffStaysOnFirst'] =
                   controller.current?.path == first.path;
               result['loopOffPausedAtEnd'] = !controller.playing;
-              result['loopOffPositionMs'] =
-                  controller.position.inMilliseconds;
-              result['loopOffDurationMs'] =
-                  controller.duration.inMilliseconds;
+              result['loopOffPositionMs'] = controller.position.inMilliseconds;
+              result['loopOffDurationMs'] = controller.duration.inMilliseconds;
               await controller.pause();
             }
           }
@@ -1702,10 +1697,7 @@ Future<void> _runLoopContextSmoke(LumareelController controller) async {
             if (!controller.playing) await controller.togglePlay();
           }
 
-          Future<bool> waitForCurrent(
-            String path, {
-            int seconds = 12,
-          }) async {
+          Future<bool> waitForCurrent(String path, {int seconds = 12}) async {
             final deadline = DateTime.now().add(Duration(seconds: seconds));
             while (DateTime.now().isBefore(deadline)) {
               if (controller.current?.path == path) return true;
@@ -1759,7 +1751,9 @@ Future<void> _runLoopContextSmoke(LumareelController controller) async {
                 controller.activeQueueList?.id == list.id;
             await Future<void>.delayed(const Duration(milliseconds: 500));
             await finishCurrent();
-            result['panelClickWrappedToFirst'] = await waitForCurrent(first.path);
+            result['panelClickWrappedToFirst'] = await waitForCurrent(
+              first.path,
+            );
 
             // C) Opening a list member from the library card should seed the
             //    same list queue the side panel shows.
@@ -1770,8 +1764,9 @@ Future<void> _runLoopContextSmoke(LumareelController controller) async {
                 controller.activeQueueList?.id == list.id;
             await Future<void>.delayed(const Duration(milliseconds: 500));
             await finishCurrent();
-            result['listMemberOpenWrappedToFirst'] =
-                await waitForCurrent(first.path);
+            result['listMemberOpenWrappedToFirst'] = await waitForCurrent(
+              first.path,
+            );
           }
           await controller.pause();
         }
@@ -1819,10 +1814,7 @@ Future<void> _runQueueNavSmoke(LumareelController controller) async {
             return false;
           }
 
-          Future<bool> waitForCurrent(
-            String path, {
-            int seconds = 12,
-          }) async {
+          Future<bool> waitForCurrent(String path, {int seconds = 12}) async {
             final deadline = DateTime.now().add(Duration(seconds: seconds));
             while (DateTime.now().isBefore(deadline)) {
               if (controller.current?.path == path) return true;
@@ -2018,10 +2010,7 @@ Future<void> _runMinimalChromeSmoke(LumareelController controller) async {
     WidgetsBinding.instance.handlePointerEvent(
       PointerHoverEvent(
         pointer: pointer,
-        position: Offset(
-          logicalSize.width * 0.5,
-          logicalSize.height * 0.5,
-        ),
+        position: Offset(logicalSize.width * 0.5, logicalSize.height * 0.5),
         kind: PointerDeviceKind.mouse,
       ),
     );
@@ -2062,7 +2051,9 @@ Future<void> _runStartupResumeSmoke(LumareelController controller) async {
   try {
     final restored = controller.current;
     result['restoredAtStartup'] = restored != null;
-    result['restoredFile'] = restored == null ? null : p.basename(restored.path);
+    result['restoredFile'] = restored == null
+        ? null
+        : p.basename(restored.path);
     await _waitForMediaReady(controller, timeout: const Duration(seconds: 15));
     await Future<void>.delayed(const Duration(milliseconds: 1500));
     result['restoredPositionMs'] = controller.position.inMilliseconds;
@@ -2136,17 +2127,17 @@ Future<void> _runResolverRulesSmoke(
     result['streamHost'] = first == null
         ? null
         : Uri.tryParse(first.streamUrl)?.host;
-    result['streamLooksHls'] =
-        first?.streamUrl.toLowerCase().contains('.m3u8');
+    result['streamLooksHls'] = first?.streamUrl.toLowerCase().contains('.m3u8');
     if (first?.providerId != null) {
       final matchedId = first!.providerId!;
       final disabled = await WebPlaybackResolver.setProviderEnabled(
         matchedId,
         false,
       );
-      result['matchedProviderDisabled'] = disabled.entries
-          .firstWhere((entry) => entry.id == matchedId)
-          .enabled ==
+      result['matchedProviderDisabled'] =
+          disabled.entries
+              .firstWhere((entry) => entry.id == matchedId)
+              .enabled ==
           false;
       final miss = await WebPlaybackResolver.resolve(target);
       result['disabledResolutionMissed'] = miss == null;
@@ -2166,9 +2157,8 @@ Future<void> _runResolverRulesSmoke(
         matchedId,
         50,
       );
-      result['priorityReset'] = reset.entries
-          .firstWhere((entry) => entry.id == matchedId)
-          .priority ==
+      result['priorityReset'] =
+          reset.entries.firstWhere((entry) => entry.id == matchedId).priority ==
           50;
     }
 
@@ -2220,10 +2210,7 @@ Future<void> _runResolverRulesSmoke(
       result['exportError'] = exception.toString();
     }
     try {
-      await WebPlaybackResolver.exportRulePack(
-        'builtin.nine-play',
-        exportPath,
-      );
+      await WebPlaybackResolver.exportRulePack('builtin.nine-play', exportPath);
       result['builtinExportRejected'] = false;
     } on WebPlaybackException {
       result['builtinExportRejected'] = true;
@@ -2232,9 +2219,10 @@ Future<void> _runResolverRulesSmoke(
       'smoke.temp-rule',
       false,
     );
-    result['importedDisabled'] = afterImport.entries
-        .firstWhere((entry) => entry.id == 'smoke.temp-rule')
-        .enabled ==
+    result['importedDisabled'] =
+        afterImport.entries
+            .firstWhere((entry) => entry.id == 'smoke.temp-rule')
+            .enabled ==
         false;
     afterImport = await WebPlaybackResolver.removeRulePack('smoke.temp-rule');
     result['removed'] = !afterImport.entries.any(
@@ -2244,9 +2232,7 @@ Future<void> _runResolverRulesSmoke(
         importedFilePath == null || !await File(importedFilePath).exists();
     if (await importFile.exists()) await importFile.delete();
 
-    final badFile = File(
-      p.join(catalog.directoryPath, 'smoke_invalid.json'),
-    );
+    final badFile = File(p.join(catalog.directoryPath, 'smoke_invalid.json'));
     await badFile.writeAsString(
       '{"id":"smoke.invalid","match":{},"extract":{"mode":"htmlRegex","pattern":"x"}}',
     );
@@ -2280,11 +2266,11 @@ Future<void> _runDownloadRemoteSmoke(
     if (target.isEmpty) {
       result['error'] = 'no url supplied';
     } else {
-      await controller.playRemoteUrl(
-        title: '远程下载演示',
-        webpageUrl: target,
+      await controller.playRemoteUrl(title: '远程下载演示', webpageUrl: target);
+      await _waitForMediaReady(
+        controller,
+        timeout: const Duration(seconds: 25),
       );
-      await _waitForMediaReady(controller, timeout: const Duration(seconds: 25));
       final progressDeadline = DateTime.now().add(const Duration(seconds: 10));
       while (DateTime.now().isBefore(progressDeadline) &&
           controller.position.inMilliseconds < 800) {
@@ -2292,7 +2278,8 @@ Future<void> _runDownloadRemoteSmoke(
       }
       await Future<void>.delayed(const Duration(milliseconds: 500));
       result['remotePlayingBeforeDownload'] = controller.playing;
-      result['remoteCurrentBeforeDownload'] = controller.current?.isRemote == true;
+      result['remoteCurrentBeforeDownload'] =
+          controller.current?.isRemote == true;
       result['positionBeforeDownloadMs'] = controller.position.inMilliseconds;
       DownloadTask? task;
       if ((Platform.environment['LUMAREEL_DOWNLOAD_REMOTE_WEB'] ?? '') == '1') {
@@ -2347,7 +2334,8 @@ Future<void> _runDownloadRemoteSmoke(
             task.downloadedBytes < 200 * 1024) {
           await Future<void>.delayed(const Duration(milliseconds: 150));
         }
-        result['chipTaskVisible'] = controller.currentDownloadTask?.id == task.id;
+        result['chipTaskVisible'] =
+            controller.currentDownloadTask?.id == task.id;
         result['chipTaskProgress'] = controller.currentDownloadTask?.progress;
         result['stillRemoteWhileDownloading'] =
             controller.current?.isRemote == true;
@@ -2377,8 +2365,7 @@ Future<void> _runDownloadRemoteSmoke(
             await File(controller.current!.path).exists();
         result['playingAfterSwitch'] = controller.playing;
         result['positionAfterSwitchMs'] = controller.position.inMilliseconds;
-        final baselineMs =
-            (result['positionBeforeDownloadMs'] as int?) ?? 0;
+        final baselineMs = (result['positionBeforeDownloadMs'] as int?) ?? 0;
         result['positionResumedFromBeforeDownload'] =
             baselineMs > 0 &&
             controller.position.inMilliseconds >= baselineMs + 1200;
@@ -2465,7 +2452,9 @@ Future<void> _runResolveFlowSmoke(
     final navContext = _appNavigatorKey.currentContext;
     final demoUrl = url.trim();
     if (navContext == null || demoUrl.isEmpty) {
-      result['error'] = navContext == null ? 'no navigator context' : 'no url supplied';
+      result['error'] = navContext == null
+          ? 'no navigator context'
+          : 'no url supplied';
     } else {
       var sawResolving = false;
       var resolvingLabelSeen = false;
@@ -2481,18 +2470,22 @@ Future<void> _runResolveFlowSmoke(
 
       final resolvingShot =
           (Platform.environment['LUMAREEL_SHOT_PATH_RESOLVING'] ?? '').trim();
-      final multiShot =
-          (Platform.environment['LUMAREEL_SHOT_PATH_MULTI'] ?? '').trim();
+      final multiShot = (Platform.environment['LUMAREEL_SHOT_PATH_MULTI'] ?? '')
+          .trim();
       final singleShot =
           (Platform.environment['LUMAREEL_SHOT_PATH_SINGLE'] ?? '').trim();
-      final errorShot =
-          (Platform.environment['LUMAREEL_SHOT_PATH_ERROR'] ?? '').trim();
+      final errorShot = (Platform.environment['LUMAREEL_SHOT_PATH_ERROR'] ?? '')
+          .trim();
 
       // 1. Multi-episode page -> import prompt -> import all + play.
       var multiDialogShown = false;
       var multiTapped = false;
       var multiShotSaved = false;
-      final multiFuture = resolveUrlForPlayback(navContext, controller, demoUrl);
+      final multiFuture = resolveUrlForPlayback(
+        navContext,
+        controller,
+        demoUrl,
+      );
       final multiDeadline = DateTime.now().add(const Duration(seconds: 90));
       while (DateTime.now().isBefore(multiDeadline)) {
         pollResolving();
@@ -2528,10 +2521,7 @@ Future<void> _runResolveFlowSmoke(
           _appNavigatorKey.currentState?.pop();
         }
       }
-      await multiFuture.timeout(
-        const Duration(seconds: 35),
-        onTimeout: () {},
-      );
+      await multiFuture.timeout(const Duration(seconds: 35), onTimeout: () {});
       result['resolvingVisibleDuringParse'] = sawResolving;
       result['resolvingLabelSeen'] = resolvingLabelSeen;
       result['resolvingShotSaved'] = resolvingShotSaved;
@@ -2539,7 +2529,10 @@ Future<void> _runResolveFlowSmoke(
       result['multiDialogShown'] = multiDialogShown;
       result['multiDialogShotSaved'] = multiShotSaved;
       result['multiDialogTapped'] = multiTapped;
-      await _waitForMediaReady(controller, timeout: const Duration(seconds: 25));
+      await _waitForMediaReady(
+        controller,
+        timeout: const Duration(seconds: 25),
+      );
       await Future<void>.delayed(const Duration(milliseconds: 1800));
       result['multiVideoListImported'] = controller.videoLists.any(
         (list) => list.title == '本地演示剧' && list.paths.length == 3,
@@ -2611,7 +2604,10 @@ Future<void> _runResolveFlowSmoke(
       result['singleDialogTapped'] = singleTapped;
       result['singleResolvingCleared'] = !controller.resolvingUrl;
       result['singleResolvingAfterTap'] = singleResolvingAfterTap;
-      await _waitForMediaReady(controller, timeout: const Duration(seconds: 25));
+      await _waitForMediaReady(
+        controller,
+        timeout: const Duration(seconds: 25),
+      );
       await Future<void>.delayed(const Duration(milliseconds: 1000));
       result['singleCurrentIsDirect'] = controller.current?.path == directUrl;
       result['singlePlaying'] = controller.playing;
@@ -2647,10 +2643,7 @@ Future<void> _runResolveFlowSmoke(
       if (!errorTapped && errorDialogShown) {
         _appNavigatorKey.currentState?.pop();
       }
-      await errorFuture.timeout(
-        const Duration(seconds: 20),
-        onTimeout: () {},
-      );
+      await errorFuture.timeout(const Duration(seconds: 20), onTimeout: () {});
       result['errorDialogShown'] = errorDialogShown;
       result['errorDialogShotSaved'] = errorShotSaved;
       result['errorDialogClosed'] = errorTapped;
@@ -2682,7 +2675,10 @@ Future<void> _runDownloadCurrentSmoke(
           : 'no navigator context';
     } else {
       await controller.playRemoteUrl(title: '远程下载联调', webpageUrl: target);
-      await _waitForMediaReady(controller, timeout: const Duration(seconds: 25));
+      await _waitForMediaReady(
+        controller,
+        timeout: const Duration(seconds: 25),
+      );
       final posDeadline = DateTime.now().add(const Duration(seconds: 8));
       while (DateTime.now().isBefore(posDeadline) &&
           controller.position.inMilliseconds < 700) {
@@ -2694,7 +2690,8 @@ Future<void> _runDownloadCurrentSmoke(
       final posBefore = controller.position.inMilliseconds;
       result['positionBeforeDownloadDialogMs'] = posBefore;
       result['playingBeforeDownloadDialog'] = controller.playing;
-      result['currentIsRemoteBeforeDialog'] = controller.current?.isRemote == true;
+      result['currentIsRemoteBeforeDialog'] =
+          controller.current?.isRemote == true;
       final dialogShot =
           (Platform.environment['LUMAREEL_SHOT_PATH_DOWNLOAD_DIALOG'] ?? '')
               .trim();
@@ -2754,8 +2751,7 @@ Future<void> _runDownloadCurrentSmoke(
           controller.current?.path == pathBefore;
       result['streamUnchangedAfterDialog'] =
           controller.currentRemoteStreamUrl == streamBefore;
-      result['stillRemoteAfterDialog'] =
-          controller.current?.isRemote == true;
+      result['stillRemoteAfterDialog'] = controller.current?.isRemote == true;
       result['playingAfterDialog'] = controller.playing;
       result['positionAfterDialogMs'] = controller.position.inMilliseconds;
       result['positionKeptAfterDialog'] =
@@ -2793,7 +2789,10 @@ Future<void> _runBatchDownloadSmoke(
           : 'no navigator context';
     } else {
       await controller.playRemoteUrl(title: '本地演示剧', webpageUrl: target);
-      await _waitForMediaReady(controller, timeout: const Duration(seconds: 25));
+      await _waitForMediaReady(
+        controller,
+        timeout: const Duration(seconds: 25),
+      );
       final episodeDeadline = DateTime.now().add(const Duration(seconds: 8));
       while (DateTime.now().isBefore(episodeDeadline) &&
           controller.remoteEpisodes.isEmpty) {
@@ -2885,8 +2884,7 @@ Future<void> _runBatchDownloadSmoke(
               .toSet();
           final newTasks = controller.downloadTasks
               .where(
-                (task) =>
-                    selectedUrls.contains(normalizeDownloadUrl(task.url)),
+                (task) => selectedUrls.contains(normalizeDownloadUrl(task.url)),
               )
               .toList();
           final ordered = List<DownloadTask>.of(newTasks)
@@ -3057,7 +3055,10 @@ Future<void> _runLoopModeSmoke(
         await controller.openPath(sibling, autoplay: false);
         await Future<void>.delayed(const Duration(milliseconds: 500));
         await controller.openPath(target, autoplay: false);
-        await _waitForMediaReady(controller, timeout: const Duration(seconds: 15));
+        await _waitForMediaReady(
+          controller,
+          timeout: const Duration(seconds: 15),
+        );
         await Future<void>.delayed(const Duration(milliseconds: 500));
         result['defaultMode'] = controller.loopMode.name;
         result['defaultOff'] = controller.loopMode == PlaybackLoopMode.off;
@@ -3110,8 +3111,7 @@ Future<void> _runLoopModeSmoke(
           }
           result['singleStayedCurrent'] = controller.current?.path == firstPath;
           result['singleReplayPlaying'] = controller.playing;
-          result['singleReplayPositionMs'] =
-              controller.position.inMilliseconds;
+          result['singleReplayPositionMs'] = controller.position.inMilliseconds;
           result['singleReplayOk'] =
               controller.current?.path == firstPath &&
               controller.playing &&
@@ -3184,15 +3184,15 @@ Future<void> _runLocalTranslationInstallSmoke(
     await controller.installLocalTranslation();
     result['installRunningAfter'] = controller.localInstallRunning;
     result['installError'] = controller.localInstallError;
-    result['localTranslationEnabledAfter'] =
-        controller.localTranslationEnabled;
+    result['localTranslationEnabledAfter'] = controller.localTranslationEnabled;
     result['localAssetsFoundAfter'] = controller.localTranslationReady;
     result['localServerPath'] = controller.localTranslationServerPath;
     result['localModelPath'] = controller.localTranslationModelPath;
     result['localSource'] = controller.localTranslationSourceLabel;
     final serverPath = controller.localTranslationServerPath;
     final modelPath = controller.localTranslationModelPath;
-    result['serverExists'] = serverPath != null && File(serverPath).existsSync();
+    result['serverExists'] =
+        serverPath != null && File(serverPath).existsSync();
     result['modelExists'] = modelPath != null && File(modelPath).existsSync();
     result['installedUnderRoot'] =
         installRoot.isNotEmpty &&
@@ -3207,7 +3207,10 @@ Future<void> _runLocalTranslationInstallSmoke(
   } catch (exception) {
     result['error'] = exception.toString();
   }
-  await _writeSmokeResult('lumareel_local_translation_install_smoke.txt', result);
+  await _writeSmokeResult(
+    'lumareel_local_translation_install_smoke.txt',
+    result,
+  );
   await controller.quitFromTray();
 }
 
@@ -3240,10 +3243,7 @@ Future<void> _runSubtitleLocalTranslateSmoke(
       if (media == null) {
         result['error'] = 'no media opened';
       } else {
-        await controller.startSubtitleJob(
-          media: media,
-          targetLanguage: '简体中文',
-        );
+        await controller.startSubtitleJob(media: media, targetLanguage: '简体中文');
         await Future<void>.delayed(const Duration(milliseconds: 400));
         final task = controller.subtitleTasks.isEmpty
             ? null
@@ -3271,9 +3271,8 @@ Future<void> _runSubtitleLocalTranslateSmoke(
           result['dualPathExists'] = dual != null && await File(dual).exists();
           if (translated != null && await File(translated).exists()) {
             final text = await File(translated).readAsString();
-            result['translatedContainsChinese'] = RegExp(
-              r'[\u4e00-\u9fff]',
-            ).hasMatch(text);
+            result['translatedContainsChinese'] = RegExp(r'[\u4e00-\u9fff]')
+                .hasMatch(text);
             final plain = text.replaceAll(RegExp(r'\s+'), ' ').trim();
             result['translatedPreview'] = plain.length > 180
                 ? '${plain.substring(0, 180)}…'
@@ -3281,9 +3280,8 @@ Future<void> _runSubtitleLocalTranslateSmoke(
           }
           if (dual != null && await File(dual).exists()) {
             final text = await File(dual).readAsString();
-            result['dualContainsChinese'] = RegExp(
-              r'[\u4e00-\u9fff]',
-            ).hasMatch(text);
+            result['dualContainsChinese'] = RegExp(r'[\u4e00-\u9fff]')
+                .hasMatch(text);
           }
           final mediaNow = controller.mediaAtPath(target);
           result['subtitleAttached'] =
@@ -3324,11 +3322,12 @@ Future<void> _runSubtitlePipelineSmoke(
     if (path == null || path.trim().isEmpty || !await File(path).exists()) {
       return null;
     }
-    final text = (await File(path).readAsString())
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
+    final text = (await File(
+      path,
+    ).readAsString()).replaceAll(RegExp(r'\s+'), ' ').trim();
     return text.length > 170 ? '${text.substring(0, 170)}…' : text;
   }
+
   try {
     final paths = [firstPath.trim(), secondPath.trim(), thirdPath.trim()];
     final missing = paths
@@ -3501,16 +3500,16 @@ Future<void> _runSavedFileSmoke(
         await controller.takeScreenshot();
         await Future<void>.delayed(const Duration(milliseconds: 600));
         final shot = controller.lastScreenshotPath;
-        result['screenshotSaved'] =
-            shot != null && await File(shot).exists();
+        result['screenshotSaved'] = shot != null && await File(shot).exists();
         result['screenshotNoticeMatches'] =
             shot != null && controller.noticeFilePath == shot;
         result['screenshotNoticeAction'] = controller.noticeFileActionLabel;
         final noticeShot =
             (Platform.environment['LUMAREEL_SHOT_PATH_NOTICE'] ?? '').trim();
         if (noticeShot.isNotEmpty) {
-          result['screenshotNoticeShotSaved'] =
-              await _captureAppScreenshot(noticeShot);
+          result['screenshotNoticeShotSaved'] = await _captureAppScreenshot(
+            noticeShot,
+          );
         }
         await controller.exportClip(
           media: controller.mediaAtPath(target) ?? media,
@@ -3550,6 +3549,7 @@ RenderBox? _findRenderBoxByKey(Key key) {
     }
     element.visitChildren(visit);
   }
+
   final root = WidgetsBinding.instance.rootElement;
   root?.visitChildren(visit);
   if (found == null && root != null && root.widget.key == key) {
@@ -3663,9 +3663,7 @@ Future<void> _runSegmentsInlineSmoke(
         result['initialOutroDurationMs'] =
             controller.segmentDraftOutroDurationMs;
         result['inlineTimelineFound'] =
-            _findRenderBoxByKey(
-              const ValueKey('segment-inline-timeline'),
-            ) !=
+            _findRenderBoxByKey(const ValueKey('segment-inline-timeline')) !=
             null;
         final introBox = _findRenderBoxByKey(
           const ValueKey('segment-inline-handle-intro'),
@@ -3712,8 +3710,7 @@ Future<void> _runSegmentsInlineSmoke(
         result['introAfterDragMs'] = controller.segmentDraftIntroEndMs;
         result['introDragIncreased'] =
             controller.segmentDraftIntroEndMs > introBefore;
-        result['positionAfterIntroDragMs'] =
-            controller.position.inMilliseconds;
+        result['positionAfterIntroDragMs'] = controller.position.inMilliseconds;
 
         final timelineBox = _findRenderBoxByKey(
           const ValueKey('segment-inline-timeline'),
@@ -3759,17 +3756,15 @@ Future<void> _runSegmentsInlineSmoke(
           -60,
         );
         result['outroBeforeMs'] = outroBefore;
-        result['outroAfterDragMs'] =
-            controller.segmentDraftOutroDurationMs;
+        result['outroAfterDragMs'] = controller.segmentDraftOutroDurationMs;
         result['outroDragIncreased'] =
             controller.segmentDraftOutroDurationMs > outroBefore;
         result['draftSumFits'] =
             controller.segmentDraftIntroEndMs +
-                    controller.segmentDraftOutroDurationMs <=
-                total;
+                controller.segmentDraftOutroDurationMs <=
+            total;
         result['editingStillActive'] = controller.segmentEditing;
-        result['positionAfterOutroDragMs'] =
-            controller.position.inMilliseconds;
+        result['positionAfterOutroDragMs'] = controller.position.inMilliseconds;
 
         final draftIntro = controller.segmentDraftIntroEndMs;
         final draftOutro = controller.segmentDraftOutroDurationMs;
@@ -3834,7 +3829,10 @@ Future<void> _runSegmentsSkipSmoke(
           ),
         );
         await controller.openPath(media.path, autoplay: false);
-        await _waitForMediaReady(controller, timeout: const Duration(seconds: 20));
+        await _waitForMediaReady(
+          controller,
+          timeout: const Duration(seconds: 20),
+        );
         await controller.seekTo(const Duration(milliseconds: 400));
         if (!controller.playing) await controller.togglePlay();
         final introDeadline = DateTime.now().add(const Duration(seconds: 8));
@@ -3880,7 +3878,10 @@ Future<void> _runSamePlaybackSmoke(
       if (controller.current?.path != target) {
         await controller.openPath(target, autoplay: true);
       }
-      await _waitForMediaReady(controller, timeout: const Duration(seconds: 20));
+      await _waitForMediaReady(
+        controller,
+        timeout: const Duration(seconds: 20),
+      );
       if (!controller.playing) await controller.togglePlay();
       await Future<void>.delayed(const Duration(milliseconds: 2200));
       final media = controller.current;
@@ -3902,8 +3903,8 @@ Future<void> _runSamePlaybackSmoke(
         result['tabDidNotRestart'] =
             controller.position.inMilliseconds >= tabPosBefore;
         result['tabError'] = controller.error;
-        final tabShot =
-            (Platform.environment['LUMAREEL_SHOT_PATH_TAB'] ?? '').trim();
+        final tabShot = (Platform.environment['LUMAREEL_SHOT_PATH_TAB'] ?? '')
+            .trim();
         if (tabShot.isNotEmpty) {
           result['tabShotSaved'] = await _captureAppScreenshot(tabShot);
         }
@@ -3974,7 +3975,10 @@ Future<void> _runMiniEndSmoke(
       if (controller.current?.path != target) {
         await controller.openPath(target, autoplay: true);
       }
-      await _waitForMediaReady(controller, timeout: const Duration(seconds: 20));
+      await _waitForMediaReady(
+        controller,
+        timeout: const Duration(seconds: 20),
+      );
       await controller.setLoopPlaylist(false);
       final total = controller.duration.inMilliseconds > 0
           ? controller.duration.inMilliseconds
@@ -4010,8 +4014,8 @@ Future<void> _runMiniEndSmoke(
 
         // Optional subtitle placement captures while the mini window is
         // playing: one with the controls shown, one after they auto-hide.
-        final miniShot =
-            (Platform.environment['LUMAREEL_SHOT_PATH_MINI'] ?? '').trim();
+        final miniShot = (Platform.environment['LUMAREEL_SHOT_PATH_MINI'] ?? '')
+            .trim();
         final miniCleanShot =
             (Platform.environment['LUMAREEL_SHOT_PATH_MINI_CLEAN'] ?? '')
                 .trim();
@@ -4038,8 +4042,7 @@ Future<void> _runMiniEndSmoke(
           await Future<void>.delayed(const Duration(milliseconds: 500));
           if (miniShot.isNotEmpty) {
             result['miniShotSaved'] = await _captureAppScreenshot(miniShot);
-            result['miniShotPositionMs'] =
-                controller.position.inMilliseconds;
+            result['miniShotPositionMs'] = controller.position.inMilliseconds;
           }
           WidgetsBinding.instance.handlePointerEvent(
             PointerHoverEvent(
@@ -4050,8 +4053,9 @@ Future<void> _runMiniEndSmoke(
           );
           await Future<void>.delayed(const Duration(milliseconds: 2600));
           if (miniCleanShot.isNotEmpty) {
-            result['miniCleanShotSaved'] =
-                await _captureAppScreenshot(miniCleanShot);
+            result['miniCleanShotSaved'] = await _captureAppScreenshot(
+              miniCleanShot,
+            );
             result['miniCleanShotPositionMs'] =
                 controller.position.inMilliseconds;
           }
@@ -4261,7 +4265,10 @@ Future<void> _runAutoRefreshSmoke(
       result['error'] = 'no url supplied';
     } else {
       await controller.playRemoteUrl(title: '自动刷新演示', webpageUrl: target);
-      await _waitForMediaReady(controller, timeout: const Duration(seconds: 30));
+      await _waitForMediaReady(
+        controller,
+        timeout: const Duration(seconds: 30),
+      );
       final deadline = DateTime.now().add(const Duration(seconds: 35));
       while (DateTime.now().isBefore(deadline)) {
         final notice = controller.notice ?? '';
@@ -4321,12 +4328,14 @@ Future<void> _runWebSmoke(LumareelController controller, String url) async {
       final direct = await YtDlpService.directUrl(target);
       result['directHost'] = Uri.tryParse(direct)?.host;
       result['directLooksHls'] = direct.toLowerCase().contains('.m3u8');
-      result['formats'] = info.formats.map((format) => format.selector).toList();
-      await controller.playRemoteUrl(
-        title: info.title,
-        webpageUrl: target,
+      result['formats'] = info.formats
+          .map((format) => format.selector)
+          .toList();
+      await controller.playRemoteUrl(title: info.title, webpageUrl: target);
+      await _waitForMediaReady(
+        controller,
+        timeout: const Duration(seconds: 25),
       );
-      await _waitForMediaReady(controller, timeout: const Duration(seconds: 25));
       await Future<void>.delayed(const Duration(milliseconds: 3500));
       result['playing'] = controller.playing;
       result['loading'] = controller.loading;
@@ -4351,9 +4360,7 @@ Future<void> _runWebSmoke(LumareelController controller, String url) async {
       );
       if ((Platform.environment['LUMAREEL_WEB_SAME_CLICK'] ?? '') == '1' &&
           episodes.isNotEmpty) {
-        final progressDeadline = DateTime.now().add(
-          const Duration(seconds: 8),
-        );
+        final progressDeadline = DateTime.now().add(const Duration(seconds: 8));
         while (DateTime.now().isBefore(progressDeadline) &&
             controller.position.inMilliseconds < 1500) {
           await Future<void>.delayed(const Duration(milliseconds: 200));
@@ -4361,9 +4368,7 @@ Future<void> _runWebSmoke(LumareelController controller, String url) async {
         var currentEpisode = episodes.first;
         for (final episode in episodes) {
           if (normalizeDownloadUrl(episode.url) ==
-              normalizeDownloadUrl(
-                controller.currentRemoteSourceUrl ?? '',
-              )) {
+              normalizeDownloadUrl(controller.currentRemoteSourceUrl ?? '')) {
             currentEpisode = episode;
             break;
           }
@@ -4396,9 +4401,7 @@ Future<void> _runWebSmoke(LumareelController controller, String url) async {
         result['sameEpisodeClickError'] = controller.error;
       }
       if ((Platform.environment['LUMAREEL_WEB_LIBRARY_RETURN'] ?? '') == '1') {
-        final progressDeadline = DateTime.now().add(
-          const Duration(seconds: 8),
-        );
+        final progressDeadline = DateTime.now().add(const Duration(seconds: 8));
         while (DateTime.now().isBefore(progressDeadline) &&
             controller.position.inMilliseconds < 1200) {
           await Future<void>.delayed(const Duration(milliseconds: 200));
@@ -4410,12 +4413,11 @@ Future<void> _runWebSmoke(LumareelController controller, String url) async {
         controller.setSection(AppSection.library);
         await Future<void>.delayed(const Duration(milliseconds: 900));
         var sawResolvingAfterReturn = false;
-        final resolveWatch = Timer.periodic(
-          const Duration(milliseconds: 20),
-          (_) {
-            if (controller.resolvingUrl) sawResolvingAfterReturn = true;
-          },
-        );
+        final resolveWatch = Timer.periodic(const Duration(milliseconds: 20), (
+          _,
+        ) {
+          if (controller.resolvingUrl) sawResolvingAfterReturn = true;
+        });
         await controller.openPath(returnPath);
         await Future<void>.delayed(const Duration(milliseconds: 1600));
         resolveWatch.cancel();
@@ -4436,20 +4438,18 @@ Future<void> _runWebSmoke(LumareelController controller, String url) async {
         final returnShot =
             (Platform.environment['LUMAREEL_SHOT_PATH_RETURN'] ?? '').trim();
         if (returnShot.isNotEmpty) {
-          result['libraryReturnShotSaved'] =
-              await _captureAppScreenshot(returnShot);
+          result['libraryReturnShotSaved'] = await _captureAppScreenshot(
+            returnShot,
+          );
         }
         controller.setSection(AppSection.library);
         await Future<void>.delayed(const Duration(milliseconds: 700));
         final tabPosBefore = controller.position.inMilliseconds;
         final tabRevBefore = controller.videoSurfaceRevision;
         var sawResolvingAfterTab = false;
-        final tabWatch = Timer.periodic(
-          const Duration(milliseconds: 20),
-          (_) {
-            if (controller.resolvingUrl) sawResolvingAfterTab = true;
-          },
-        );
+        final tabWatch = Timer.periodic(const Duration(milliseconds: 20), (_) {
+          if (controller.resolvingUrl) sawResolvingAfterTab = true;
+        });
         controller.setSection(AppSection.player);
         await Future<void>.delayed(const Duration(milliseconds: 1500));
         tabWatch.cancel();
@@ -4463,15 +4463,14 @@ Future<void> _runWebSmoke(LumareelController controller, String url) async {
         result['tabReturnResolveTriggered'] = sawResolvingAfterTab;
         result['tabReturnError'] = controller.error;
         if (returnShot.isNotEmpty) {
-          result['tabReturnShotSaved'] =
-              await _captureAppScreenshot(returnShot);
+          result['tabReturnShotSaved'] = await _captureAppScreenshot(
+            returnShot,
+          );
         }
       }
       if ((Platform.environment['LUMAREEL_WEB_REFRESH'] ?? '') == '1' &&
           episodes.isNotEmpty) {
-        final progressDeadline = DateTime.now().add(
-          const Duration(seconds: 8),
-        );
+        final progressDeadline = DateTime.now().add(const Duration(seconds: 8));
         while (DateTime.now().isBefore(progressDeadline) &&
             controller.position.inMilliseconds < 1200) {
           await Future<void>.delayed(const Duration(milliseconds: 200));
@@ -4479,7 +4478,10 @@ Future<void> _runWebSmoke(LumareelController controller, String url) async {
         final posBefore = controller.position.inMilliseconds;
         final streamBefore = controller.currentRemoteStreamUrl;
         final refreshed = await controller.refreshCurrentRemote();
-        await _waitForMediaReady(controller, timeout: const Duration(seconds: 25));
+        await _waitForMediaReady(
+          controller,
+          timeout: const Duration(seconds: 25),
+        );
         await Future<void>.delayed(const Duration(milliseconds: 1200));
         result['manualRefreshSucceeded'] = refreshed;
         result['manualRefreshCurrentKept'] = controller.current?.path == target;
@@ -4505,10 +4507,12 @@ Future<void> _runWebSmoke(LumareelController controller, String url) async {
           episodes.length > 1) {
         final second = episodes[1];
         await controller.playRemoteEpisode(second);
-        await _waitForMediaReady(controller, timeout: const Duration(seconds: 25));
+        await _waitForMediaReady(
+          controller,
+          timeout: const Duration(seconds: 25),
+        );
         await Future<void>.delayed(const Duration(milliseconds: 2600));
-        result['episodeSwitchCurrent'] =
-            controller.current?.path == second.url;
+        result['episodeSwitchCurrent'] = controller.current?.path == second.url;
         result['episodeSwitchPlaying'] = controller.playing;
         result['episodeSwitchPositionMs'] = controller.position.inMilliseconds;
         result['episodeSwitchError'] = controller.error;
@@ -4547,7 +4551,9 @@ Future<void> _runWebSmoke(LumareelController controller, String url) async {
           final output = task.outputPath;
           final exists = output != null && await File(output).exists();
           result['downloadOutputExists'] = exists;
-          result['downloadOutputBytes'] = exists ? await File(output).length() : 0;
+          result['downloadOutputBytes'] = exists
+              ? await File(output).length()
+              : 0;
         }
       }
       await controller.pause();
@@ -4559,10 +4565,7 @@ Future<void> _runWebSmoke(LumareelController controller, String url) async {
   await controller.quitFromTray();
 }
 
-Future<void> _runRemoteSmoke(
-  LumareelController controller,
-  String url,
-) async {
+Future<void> _runRemoteSmoke(LumareelController controller, String url) async {
   await Future<void>.delayed(const Duration(seconds: 2));
   final result = <String, Object?>{};
   try {
@@ -4570,7 +4573,10 @@ Future<void> _runRemoteSmoke(
       result['error'] = 'no url supplied';
     } else {
       await controller.playRemoteUrl(title: '远程演示视频', webpageUrl: url);
-      await _waitForMediaReady(controller, timeout: const Duration(seconds: 15));
+      await _waitForMediaReady(
+        controller,
+        timeout: const Duration(seconds: 15),
+      );
       final remote = controller.current;
       result['currentIsRemote'] = remote?.isRemote == true;
       result['currentPathIsSource'] = remote?.path == url.trim();
@@ -4603,7 +4609,10 @@ Future<void> _runRemoteSmoke(
       }
       if (created != null) {
         await controller.playVideoList(created);
-        await _waitForMediaReady(controller, timeout: const Duration(seconds: 15));
+        await _waitForMediaReady(
+          controller,
+          timeout: const Duration(seconds: 15),
+        );
         result['remoteListCurrentIsRemote'] =
             controller.current?.isRemote == true &&
             controller.current?.path == url.trim();
@@ -4629,10 +4638,7 @@ Future<void> _runUiShot(LumareelController controller, String target) async {
     if (first == null) {
       result['error'] = 'no media opened';
     } else {
-      final secondPath = p.join(
-        p.dirname(first.path),
-        'demo_multi_audio.mp4',
-      );
+      final secondPath = p.join(p.dirname(first.path), 'demo_multi_audio.mp4');
       if (await File(secondPath).exists()) {
         await controller.openPath(secondPath, autoplay: false);
         await Future<void>.delayed(const Duration(milliseconds: 800));
@@ -4917,6 +4923,20 @@ Future<void> _runUiShot(LumareelController controller, String target) async {
         final navContext = _appNavigatorKey.currentContext;
         if (navContext != null) {
           unawaited(showSubtitleProfileGuideDialog(navContext, controller));
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 1400));
+      } else if (target == 'subtitle-prompt-edit') {
+        controller.setSection(AppSection.studio);
+        await Future<void>.delayed(const Duration(milliseconds: 900));
+        final navContext = _appNavigatorKey.currentContext;
+        if (navContext != null) {
+          unawaited(
+            showSubtitlePromptEditorDialog(
+              navContext,
+              controller,
+              mediaPath: controller.current?.path,
+            ),
+          );
         }
         await Future<void>.delayed(const Duration(milliseconds: 1400));
       } else if (target == 'library-series') {

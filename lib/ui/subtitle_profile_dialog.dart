@@ -27,6 +27,25 @@ Future<void> showSubtitleProfileDialog(
   );
 }
 
+/// Opens the prompt editor for the current private profile, or creates a new
+/// private prompt profile when the resolved profile is the built-in cleanup
+/// (or a non-profile). Returns true when prompts were saved / created.
+Future<bool> showSubtitlePromptEditorDialog(
+  BuildContext context,
+  LumareelController controller, {
+  SubtitleOptimizationProfile? profile,
+  String? mediaPath,
+}) async {
+  final resolved =
+      profile ?? controller.subtitleProfileForPath(mediaPath ?? '');
+  final target = resolved.builtin ? null : resolved;
+  final saved = await showDialog<bool>(
+    context: context,
+    builder: (_) => _PromptEditDialog(controller: controller, profile: target),
+  );
+  return saved == true;
+}
+
 class _SubtitleProfileDialog extends StatefulWidget {
   const _SubtitleProfileDialog({required this.controller, this.mediaPath});
 
@@ -155,13 +174,21 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
 
   Future<void> _editPrompts(SubtitleOptimizationProfile profile) async {
     if (_busy) return;
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (_) =>
-          _PromptEditDialog(controller: controller, profile: profile),
+    final saved = await showSubtitlePromptEditorDialog(
+      context,
+      controller,
+      profile: profile,
     );
     if (saved == true) {
       _showMessage('已保存「${profile.name}」的用户提示词');
+    }
+  }
+
+  Future<void> _newPromptProfile() async {
+    if (_busy) return;
+    final saved = await showSubtitlePromptEditorDialog(context, controller);
+    if (saved == true) {
+      _showMessage('已创建并选用新的提示词配置');
     }
   }
 
@@ -251,11 +278,20 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
                     runSpacing: 6,
                     children: [
                       LButton(
+                        key: const ValueKey('subtitle-profile-new-prompts'),
+                        label: '新建提示词配置',
+                        icon: Icons.add_rounded,
+                        height: 30,
+                        kind: LButtonKind.primary,
+                        tooltip: '不用手工写 JSON：填写用户提示词并创建一个可用的私人配置',
+                        onTap: _busy ? null : _newPromptProfile,
+                      ),
+                      LButton(
                         key: const ValueKey('subtitle-profile-import'),
                         label: '导入配置…',
                         icon: Icons.file_open_rounded,
                         height: 30,
-                        kind: LButtonKind.primary,
+                        kind: LButtonKind.quiet,
                         onTap: _busy ? null : _importProfile,
                       ),
                       LButton(
@@ -409,7 +445,7 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
                           const Padding(
                             padding: EdgeInsets.symmetric(vertical: 10),
                             child: Text(
-                              '还没有私人配置。点「导入配置…」或「打开配置目录」放入 JSON；也可以点「说明与示例」查看字段与模板。',
+                              '还没有私人配置。点上方「新建提示词配置」即可直接填写翻译附加要求、识别后校对与译后润色提示词；也可以导入 JSON 或打开配置目录放置文件，或点「说明与示例」查看字段与模板。',
                               style: TextStyle(
                                 fontSize: 11.5,
                                 color: LColors.muted2,
@@ -941,7 +977,7 @@ class _SubtitleProfileGuideDialogState
                       ),
                       const _GuideRow(
                         field: '提示词阶段何时运行',
-                        body: '跟随当前翻译引擎（本地 llama-server 或云端 API）；仅需要翻译的任务会运行提示词阶段，云端会额外计费。识别后校对只在重新识别时运行，复用已识别原文不会重新校对；仅识别原文任务不运行提示词阶段。模型输出不合格 / 失败时，对应行会保留优化前文本并在任务完成提示中说明回退。',
+                        body: '跟随当前翻译引擎（本地 llama-server 或云端 API）；仅需要翻译的任务会运行提示词阶段，云端会额外计费。识别后校对只在重新识别时运行，复用已识别原文不会重新校对；仅识别原文任务不运行提示词阶段。模型输出不合格 / 失败时，对应行会保留优化前文本并在任务完成提示中说明回退。不用手写 JSON：字幕工坊优化配置行点「编辑提示词」，或在管理优化配置点「新建提示词配置」。',
                       ),
                       const _GuideRow(
                         field: '规则写法',
@@ -1080,38 +1116,50 @@ class _GuideRow extends StatelessWidget {
 }
 
 class _PromptEditDialog extends StatefulWidget {
-  const _PromptEditDialog({required this.controller, required this.profile});
+  const _PromptEditDialog({required this.controller, this.profile});
 
   final LumareelController controller;
-  final SubtitleOptimizationProfile profile;
+  final SubtitleOptimizationProfile? profile;
 
   @override
   State<_PromptEditDialog> createState() => _PromptEditDialogState();
 }
 
 class _PromptEditDialogState extends State<_PromptEditDialog> {
+  late final TextEditingController _nameController;
+  late final TextEditingController _keywordsController;
   late final TextEditingController _translationPromptController;
   late final TextEditingController _recognizeController;
   late final TextEditingController _postTranslateController;
   bool _saving = false;
   String? _error;
 
+  bool get _creating => widget.profile == null;
+
   @override
   void initState() {
     super.initState();
+    _nameController = TextEditingController(
+      text: widget.profile?.name ?? '我的提示词配置',
+    );
+    _keywordsController = TextEditingController(
+      text: widget.profile?.filenameKeywords.join(', ') ?? '',
+    );
     _translationPromptController = TextEditingController(
-      text: widget.profile.translationPromptSuffix,
+      text: widget.profile?.translationPromptSuffix ?? '',
     );
     _recognizeController = TextEditingController(
-      text: widget.profile.recognizeUserPrompt,
+      text: widget.profile?.recognizeUserPrompt ?? '',
     );
     _postTranslateController = TextEditingController(
-      text: widget.profile.postTranslateUserPrompt,
+      text: widget.profile?.postTranslateUserPrompt ?? '',
     );
   }
 
   @override
   void dispose() {
+    _nameController.dispose();
+    _keywordsController.dispose();
     _translationPromptController.dispose();
     _recognizeController.dispose();
     _postTranslateController.dispose();
@@ -1139,17 +1187,44 @@ class _PromptEditDialogState extends State<_PromptEditDialog> {
 
   Future<void> _save() async {
     if (_saving) return;
+    final translationPrompt = _translationPromptController.text.trim();
+    final recognizePrompt = _recognizeController.text.trim();
+    final postTranslatePrompt = _postTranslateController.text.trim();
+    if (_creating &&
+        translationPrompt.isEmpty &&
+        recognizePrompt.isEmpty &&
+        postTranslatePrompt.isEmpty) {
+      setState(() {
+        _error = '请至少填写一个提示词（翻译附加要求、识别后校对或译后润色）。';
+      });
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;
     });
     try {
-      await widget.controller.updateSubtitleProfilePrompts(
-        widget.profile.id,
-        recognizeUserPrompt: _recognizeController.text,
-        postTranslateUserPrompt: _postTranslateController.text,
-        translationPromptSuffix: _translationPromptController.text,
-      );
+      if (_creating) {
+        final keywords = _keywordsController.text
+            .split(RegExp(r'[,，、;；]'))
+            .map((keyword) => keyword.trim())
+            .where((keyword) => keyword.isNotEmpty)
+            .toList();
+        await widget.controller.createSubtitleProfileForPrompts(
+          name: _nameController.text,
+          filenameKeywords: keywords,
+          translationPromptSuffix: translationPrompt,
+          recognizeUserPrompt: recognizePrompt,
+          postTranslateUserPrompt: postTranslatePrompt,
+        );
+      } else {
+        await widget.controller.updateSubtitleProfilePrompts(
+          widget.profile!.id,
+          recognizeUserPrompt: recognizePrompt,
+          postTranslateUserPrompt: postTranslatePrompt,
+          translationPromptSuffix: translationPrompt,
+        );
+      }
       if (mounted) Navigator.of(context).pop(true);
     } catch (exception) {
       if (mounted) {
@@ -1174,7 +1249,12 @@ class _PromptEditDialogState extends State<_PromptEditDialog> {
         side: const BorderSide(color: LColors.line),
       ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 660),
+        constraints: BoxConstraints(
+          maxWidth: 660,
+          maxHeight: (MediaQuery.sizeOf(context).height - 80)
+              .clamp(420.0, 820.0)
+              .toDouble(),
+        ),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
           child: Column(
@@ -1191,7 +1271,9 @@ class _PromptEditDialogState extends State<_PromptEditDialog> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      '编辑提示词 · ${widget.profile.name}',
+                      _creating
+                          ? '新建提示词配置'
+                          : '编辑提示词 · ${widget.profile?.name ?? ''}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -1210,66 +1292,97 @@ class _PromptEditDialogState extends State<_PromptEditDialog> {
                 ],
               ),
               const SizedBox(height: 7),
-              const Text(
-                '系统提示词由应用固定。翻译阶段固定要求逐行翻译并返回等长同序 JSON 数组；识别后校对与译后润色固定要求不合并 / 拆分 / 丢弃行、不改时间轴、不输出解释，译后润色还必须保持目标语言并对照原文修正。这里只填写场景化的自定义提示词；校对 / 润色留空则关闭对应阶段。',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  color: LColors.muted2,
-                  height: 1.55,
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (_creating) ...[
+                        TextField(
+                          controller: _nameController,
+                          enabled: !_saving,
+                          style: const TextStyle(fontSize: 12.5),
+                          decoration: _decoration('配置名称', '例如：我的提示词配置'),
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: _keywordsController,
+                          enabled: !_saving,
+                          style: const TextStyle(fontSize: 12.5),
+                          decoration: _decoration(
+                            '文件名关键词（可选，用于自动匹配场景）',
+                            '例如：纪录片, 访谈；留空则仅手动选择。',
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                      const Text(
+                        '系统提示词由应用固定。翻译阶段固定要求逐行翻译并返回等长同序 JSON 数组；识别后校对与译后润色固定要求不合并 / 拆分 / 丢弃行、不改时间轴、不输出解释，译后润色还必须保持目标语言并对照原文修正。这里只填写场景化的自定义提示词；校对 / 润色留空则关闭对应阶段。',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: LColors.muted2,
+                          height: 1.55,
+                        ),
+                      ),
+                      const SizedBox(height: 11),
+                      TextField(
+                        controller: _translationPromptController,
+                        enabled: !_saving,
+                        minLines: 2,
+                        maxLines: 3,
+                        style: const TextStyle(fontSize: 12.5, height: 1.5),
+                        decoration: _decoration(
+                          '翻译阶段 · 附加翻译要求（可选）',
+                          '例如：使用自然、口语化的字幕语气；保持原文的幽默感与节奏。',
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _recognizeController,
+                        enabled: !_saving,
+                        minLines: 2,
+                        maxLines: 4,
+                        style: const TextStyle(fontSize: 12.5, height: 1.5),
+                        decoration: _decoration(
+                          '识别后校对 · 用户提示词（可选）',
+                          '例如：修正同音错词与标点，统一人名写法；不要改变语气。',
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _postTranslateController,
+                        enabled: !_saving,
+                        minLines: 3,
+                        maxLines: 5,
+                        style: const TextStyle(fontSize: 12.5, height: 1.5),
+                        decoration: _decoration(
+                          '译后润色 · 用户提示词（可选）',
+                          '例如：这是悬疑剧的紧张对白：译文要口语、简短、保留悬念；不要解释剧情，不要堆砌语气词。',
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        '提示词阶段跟随当前翻译引擎；云端会额外计费。只改清晰错误、保持意思不变；模型输出不合格时对应行会保留优化前文本，并在任务完成提示中说明回退。',
+                        style: TextStyle(
+                          fontSize: 10.8,
+                          color: LColors.muted2,
+                          height: 1.5,
+                        ),
+                      ),
+                      if (_error != null) ...[
+                        const SizedBox(height: 7),
+                        Text(
+                          _error!,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: LColors.danger,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ),
-              const SizedBox(height: 11),
-              TextField(
-                controller: _translationPromptController,
-                enabled: !_saving,
-                minLines: 2,
-                maxLines: 3,
-                style: const TextStyle(fontSize: 12.5, height: 1.5),
-                decoration: _decoration(
-                  '翻译阶段 · 附加翻译要求（可选）',
-                  '例如：使用自然、口语化的字幕语气；保持原文的幽默感与节奏。',
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _recognizeController,
-                enabled: !_saving,
-                minLines: 2,
-                maxLines: 4,
-                style: const TextStyle(fontSize: 12.5, height: 1.5),
-                decoration: _decoration(
-                  '识别后校对 · 用户提示词（可选）',
-                  '例如：修正同音错词与标点，统一人名写法；不要改变语气。',
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _postTranslateController,
-                enabled: !_saving,
-                minLines: 3,
-                maxLines: 5,
-                style: const TextStyle(fontSize: 12.5, height: 1.5),
-                decoration: _decoration(
-                  '译后润色 · 用户提示词（可选）',
-                  '例如：这是悬疑剧的紧张对白：译文要口语、简短、保留悬念；不要解释剧情，不要堆砌语气词。',
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                '提示词阶段跟随当前翻译引擎；云端会额外计费。只改清晰错误、保持意思不变；模型输出不合格时对应行会保留优化前文本，并在任务完成提示中说明回退。',
-                style: TextStyle(
-                  fontSize: 10.8,
-                  color: LColors.muted2,
-                  height: 1.5,
-                ),
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 7),
-                Text(
-                  _error!,
-                  style: const TextStyle(fontSize: 11.5, color: LColors.danger),
-                ),
-              ],
               const SizedBox(height: 11),
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
@@ -1285,7 +1398,7 @@ class _PromptEditDialogState extends State<_PromptEditDialog> {
                   const SizedBox(width: 7),
                   LButton(
                     key: const ValueKey('save-subtitle-prompts'),
-                    label: _saving ? '保存中…' : '保存提示词',
+                    label: _saving ? '保存中…' : (_creating ? '保存并启用' : '保存提示词'),
                     icon: Icons.save_rounded,
                     height: 30,
                     kind: LButtonKind.primary,

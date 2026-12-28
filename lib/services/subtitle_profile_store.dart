@@ -567,6 +567,69 @@ Future<String> saveSubtitleProfilePrompts(
   return profile.id;
 }
 
+/// Creates a new private v2 profile that only carries optional prompt settings
+/// (and optional filename matching keywords). Used by the in-app prompt editor
+/// so users do not have to hand-write a JSON file before enabling prompts.
+Future<String> createSubtitleProfileWithPrompts({
+  required String name,
+  required String recognizeUserPrompt,
+  required String postTranslateUserPrompt,
+  String translationPromptSuffix = '',
+  List<String> filenameKeywords = const [],
+  int priority = 0,
+  Directory? directory,
+}) async {
+  final dir = directory ?? await subtitleProfileDirectory();
+  await dir.create(recursive: true);
+  final catalog = await loadSubtitleProfileCatalog(directory: dir);
+  final existingIds = catalog.profiles.map((profile) => profile.id).toSet();
+  final stamp = DateTime.now().millisecondsSinceEpoch;
+  var id = 'private.prompts-$stamp';
+  var seq = 1;
+  while (existingIds.contains(id)) {
+    id = 'private.prompts-$stamp-${seq++}';
+  }
+  final trimmedName = name.trim().isEmpty ? '我的提示词配置' : name.trim();
+  final keywords = <String>[
+    for (final keyword in filenameKeywords)
+      if (keyword.trim().isNotEmpty) keyword.trim(),
+  ];
+  final stages = <String, dynamic>{};
+  final recognize = recognizeUserPrompt.trim();
+  if (recognize.isNotEmpty) {
+    stages['recognize'] = {'userPrompt': recognize};
+  }
+  final translate = translationPromptSuffix.trim();
+  if (translate.isNotEmpty) {
+    stages['translate'] = {'promptSuffix': translate};
+  }
+  final postTranslate = postTranslateUserPrompt.trim();
+  if (postTranslate.isNotEmpty) {
+    stages['postTranslate'] = {'userPrompt': postTranslate};
+  }
+  final data = <String, dynamic>{
+    'version': 2,
+    'id': id,
+    'name': trimmedName,
+    'description': '由应用内提示词编辑创建；可在管理优化配置中继续修改或导出。',
+    if (keywords.isNotEmpty)
+      'match': {'filenameKeywords': keywords, 'priority': priority},
+    'stages': stages,
+  };
+  final issues = <String>[];
+  final parsed = _parseProfile(data, '$id.json', issues);
+  if (parsed == null) {
+    throw SubtitleProfileException(
+      issues.isEmpty ? '提示词配置内容无效。' : issues.join('；'),
+    );
+  }
+  final file = File(p.join(dir.path, '$id.json'));
+  await file.writeAsString(
+    '${const JsonEncoder.withIndent('  ').convert(data)}\n',
+  );
+  return id;
+}
+
 String? _parsePromptText(
   Object? value,
   String field,

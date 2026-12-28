@@ -3048,6 +3048,63 @@ void main() {
       }
     });
 
+    test(
+      'creates a private prompt profile without hand-writing JSON',
+      () async {
+        final temp = await Directory.systemTemp.createTemp(
+          'lumareel_profile_create_test_',
+        );
+        try {
+          final firstId = await createSubtitleProfileWithPrompts(
+            name: '  我的提示词配置  ',
+            recognizeUserPrompt: '修正同音错词。',
+            postTranslateUserPrompt: '让对白更口语化。',
+            translationPromptSuffix: '保持自然的字幕语气。',
+            filenameKeywords: const ['pipeline_', '  ', '访谈'],
+            directory: temp,
+          );
+          expect(firstId, startsWith('private.prompts-'));
+          final catalog = await loadSubtitleProfileCatalog(directory: temp);
+          final created = catalog.profiles.firstWhere(
+            (candidate) => candidate.id == firstId,
+          );
+          expect(created.name, '我的提示词配置');
+          expect(created.recognizeUserPrompt, '修正同音错词。');
+          expect(created.postTranslateUserPrompt, '让对白更口语化。');
+          expect(created.translationPromptSuffix, '保持自然的字幕语气。');
+          expect(created.filenameKeywords, ['pipeline_', '访谈']);
+          expect(created.hasAnyPromptStage, isTrue);
+          expect(
+            matchSubtitleProfileByFilename(
+              catalog.profiles,
+              'pipeline_demo.mp4',
+            )?.id,
+            firstId,
+          );
+          final file = File(p.join(temp.path, '$firstId.json'));
+          expect(await file.exists(), isTrue);
+          final decoded =
+              jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+          expect(decoded['version'], 2);
+          expect(decoded['stages']['recognize']['userPrompt'], '修正同音错词。');
+          final secondId = await createSubtitleProfileWithPrompts(
+            name: '第二个配置',
+            recognizeUserPrompt: '',
+            postTranslateUserPrompt: '只润色。',
+            directory: temp,
+          );
+          expect(secondId, isNot(firstId));
+          final after = await loadSubtitleProfileCatalog(directory: temp);
+          expect(
+            after.profiles.any((profile) => profile.id == secondId),
+            isTrue,
+          );
+        } finally {
+          await temp.delete(recursive: true);
+        }
+      },
+    );
+
     test('starter profile template is valid JSON with prompt fields', () {
       final decoded =
           jsonDecode(subtitleProfileExampleTemplate) as Map<String, dynamic>;

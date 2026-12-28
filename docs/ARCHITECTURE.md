@@ -199,6 +199,12 @@ packaging/               便携版说明模板
   - 管线：`SubtitleStage` 新增 `optimizing`；`SubtitlePipeline` 新增 `promptOptimizer` 与 warnings。识别阶段在 regex 清理后、写原文 SRT 前校对；翻译阶段在翻译 + regex + termRemaps 后润色；每阶段输出都再经过 `cleanSubtitleText` 与 `applySubtitleTermRemaps` 兜底并保留原时间戳。识别 worker 按 `task.useTranslation && translationReady && recognizeUserPrompt` 创建 `promptOptimizer`（本地 `_ensureLocalTranslator()` / 云端 `cloudTranslator`）；翻译 worker 传入 `translator is SubtitlePromptOptimizer ? translator : null`。失败 / 格式不合格时保留优化前文本并写入 warnings，`_completeSubtitleTask()` 在通知中显示；仅识别原文任务跳过并说明；复用已识别原文不会重新校对。`_subtitleOptimizationLabel()` 在任务快照中追加「（提示词：识别校对 + 译后润色）」。
   - 测试与验证：`flutter analyze` 0；`test/core_test.dart` 共 108 项（新增提示词字段解析 / 保存 / 非法类型 / 模板合法性，固定系统提示词与用户提示词构建，mock chat HTTP 请求，分批失败回退，管线译后润色与术语兜底 / 失败回退 / 部分回退警告，识别后校对与失败回退）。确定性 mock chat server + 隔离 APPDATA + 环境变量测试 Key 的 `--subtitle-pipeline-smoke`：9 次请求 = 3 翻译 + 3 识别校对 + 3 译后润色；识别 / 润色系统提示词含 `HARD RULES`、精确条数与目标语言，用户消息含对应自定义提示词；原文 `sub-title`→`subtitle`，译文带 `润色：` 且 glossary「语音识别」生效；3/3 完成，约 13.4 秒。本地真实模型管线 3/3 完成、`overlapSeen=true`、约 106.7 秒，任务标签显示两阶段提示词。`--ui-shot studio / subtitle-profiles / subtitle-profile-guide` 确认界面；未用真实云端模型验证润色质量，本地 4B 模型效果取决于提示词遵循能力。主程序版本号 0.37.12+50。
 
+- 0.37.13 提示词配置直接新建与编辑入口：
+  - 问题：0.37.12 的提示词编辑入口只挂在私人配置卡片上；默认配置目录只有 README 与 `.example`，没有 `.json` 私人配置，管理弹窗只显示内置「默认清理」，看不到提示词编辑入口。
+  - 新建：`subtitle_profile_store.dart` 新增 `createSubtitleProfileWithPrompts()`，生成 `private.prompts-<时间戳>.json`（version 2，可带名称、`match.filenameKeywords`、识别校对 / 翻译附加要求 / 译后润色三项提示词），校验后写入并返回 id；控制器新增 `createSubtitleProfileForPrompts()`，创建后刷新配置并自动选用。`_PromptEditDialog` 支持新建 / 编辑两种模式（新建含配置名称、关键词、三项提示词；至少一项提示词，否则显示错误；内容过长时弹窗内部滚动）；`showSubtitlePromptEditorDialog()` 对内置或未命中自动匹配的配置打开新建弹窗，对已有私人配置直接编辑。
+  - 入口：`studio_page.dart` 优化配置行新增「编辑提示词」按钮，未启用提示词时显示「提示词：未启用」；`subtitle_profile_dialog.dart` 顶部新增「新建提示词配置」主按钮，空态提示与说明文案同步更新。`main.dart` 新增 `--ui-shot subtitle-prompt-edit` 截图分支。
+  - 验证：`flutter analyze` 0；`test/core_test.dart` 共 109 项（新增直接新建提示词配置、关键词匹配、文件回读与连续创建 id 唯一性测试）；`--ui-shot studio / subtitle-profiles / subtitle-prompt-edit / subtitle-profile-guide`（空配置目录）确认入口、新建弹窗与说明；主程序版本号 0.37.13+51。
+
 ## 2. 能力提供方（Provider）与可选组件包（Pack）
 
 用户已确认的方向：字幕/语音识别、大模型、下载等能力可以**选择性安装或替换**，但不要把所有东西都做成不受控的任意代码插件。
