@@ -28,6 +28,7 @@ theme.dart               设计 token 与全局主题
   subtitle_pipeline.dart  ffmpeg 抽音 → ASR → 翻译 → SRT 导出流水线
   subtitle_layout.dart   字幕底部锚定 / 画面黑边内缩 / 位置迁移纯函数
   subtitle_audio.dart    字幕识别抽音增强（关闭 / 轻量 / 人声优先）ffmpeg 滤镜配置
+  video_tone.dart         影调 5 轴设置、自研预设与 libmpv 属性映射
   playback_loop_mode.dart 三态循环枚举（不循环 / 列表循环 / 单视频循环）与文案
   recording.dart         ffmpeg 录制片段参数构建（MP4/GIF、字幕烧录）与安全文件名
   subtitle_timing.dart   字幕延迟换算与延迟标签格式化
@@ -41,6 +42,7 @@ ui/
   player_page.dart       播放舞台、字幕定位、控制条、字幕列表、文件信息、迷你置顶小窗
   subtitle_overlay.dart  字幕描边渲染组件（无背景卡片，内容定高）
   subtitle_profile_dialog.dart 字幕优化配置管理弹窗（卡片、提示词编辑、导入导出删除、说明与示例）
+  video_tone_dialog.dart 影调面板（5 轴滑块、预设、此视频 / 全局范围、还原与实时预览）
   library_page.dart      媒体库卡片与空状态
   lists_page.dart        视频列表 / 剧集页
   downloads_page.dart    链接解析、格式选择、下载队列
@@ -214,6 +216,12 @@ packaging/               便携版说明模板
   - 本地速度：`LocalLlamaServer.parallelSlots` / `buildLocalLlamaArgs()` 支持 1–4 slots（>1 时 `-c 4096*slots -np N --cont-batching`）；`OpenAiCompatibleTranslationProvider.batchConcurrency` 支持并行发送独立批次并按下标重组（并行时无上一批上下文）；控制器新增 `localTranslationConcurrency` / `localPromptOptimizationEnabled` 设置与 `setLocalTranslationConcurrency()` / `setLocalPromptOptimizationEnabled()`；`SubtitlePipeline.promptStagesEnabled` 在本地关闭提示词优化时静默跳过校对/润色并不写入任务标签。设置页新增并行批次与本地提示词优化开关。
   - 私有包与路线图：`packs/av/` 19 个通用 v2 包（A 4 + B 10 + C 5）、`packs/README.md`、`packs/templates/term-overlay.example.json`、`docs/TRANSBUB_OPTIMIZATION.md`、`docs/PLAYER_IMPROVEMENTS.md`；本次不改影调实现。
   - 验证：`flutter analyze` 0；`test/core_test.dart` 共 121 项（含多包组合 / 多关键词匹配 / 19 包加载、响应式字号与迷你长行换行、翻译一致性多批 mock、并行批次顺序、llama-server 参数、Whisper 参数、音频滤镜、纯发声过滤、反向引用）。本地真实模型（自动叠加 2 包 + 音频 voice + 关闭本地提示词优化）3/3 完成约 18.4 秒；mock chat + 叠加 2 包 + 提示词开启 9 请求、约 8 秒；服务器基准 4×8 行串行 21.15 秒 vs 2 slots 并行 16.9 秒；`--ui-shot studio / subtitle-profiles / subtitle-profile-guide / translation-settings` 确认界面；主程序版本号 0.37.14+52。
+
+- 0.37.15 影调基础面板 v1（mpv 原生 5 轴 + 预设 + 全局 / 按视频保存）：
+  - 模型：新增 `services/video_tone.dart`：`VideoToneSettings`（brightness / contrast / saturation / gamma / hue 整数，-100..100，默认 0，`normalized()` / `fromMap` / `toMpvProperties()` / 等值比较）、`VideoTonePreset` 与 5 个自研预设（原片 / 柔和 / 鲜明 / 高对比 / 电影）、`videoTonePresetIdFor()`、`videoToneSummary()`。
+  - 播放与持久化：控制器新增 `videoToneGlobal`、`_videoToneByPath`、`activeVideoTone`、`previewVideoTone()`、`saveVideoTone(tone, global:)`、`resetVideoToneForScope()`、`applyCurrentVideoTone()`；通过 `player.platform`（NativePlayer）调用 `setProperty('brightness'|'contrast'|'saturation'|'gamma'|'hue', value)`；在 `_openMedia()` 的 `player.open` 后与临时下载重开后调用，确保重开保持。全局默认写 `app_settings.videoToneGlobal`；按视频覆盖写 SQLite `video_tone(media_path, settings_json, updated_at)`（`PRAGMA user_version = 13`；随 media 删除级联，`renameMediaPath` 同步更新；`removeFromLibrary` 清理内存 map）。按视频覆盖优先于全局；清除视频覆盖回落全局；临时下载视频只存内存覆盖。
+  - UI：新增 `ui/video_tone_dialog.dart`：5 个滑块（实时预览，45ms 防抖）、5 个预设、此视频 / 全局默认切换、还原原片、取消恢复已保存影调、保存并应用；播放页右键菜单新增「影调（画面）…」，设置页新增「影调（画面）」面板与「编辑全局影调…」。`main.dart` 新增 `--ui-shot video-tone` 截图分支与 `--tone-smoke <video>` 验证入口（`_runToneSmoke` 读取 libmpv 属性并测试保存、重开、回退、清除）。
+  - 测试与验证：`flutter analyze` 0；`test/core_test.dart` 共 123 项（新增影调归一化 / mpv 属性映射 / 预设匹配 / summary、SQLite 持久化 / 重命名 / 级联删除测试）。`--tone-smoke` 真实 libmpv：保存后 brightness=12、contrast=8、saturation=16、gamma=4、hue=3；全局 -5 下视频覆盖仍为 12；`reloadCurrentMedia` 后仍为 12 / 8；清除视频覆盖后回落 -5；清除全局后归 0；`ok=true`。`--ui-shot video-tone` 确认弹窗。`docs/PLAYER_IMPROVEMENTS.md` 标记 P0 已实现；P1/P2（LUT、自研 shader/CAS、HDR、性能、音频/章节/快捷键、AI 等）仍未实现。主程序版本号 0.37.15+53。
 
 ## 2. 能力提供方（Provider）与可选组件包（Pack）
 

@@ -34,6 +34,7 @@ import 'player_tools.dart';
 import 'segments_dialog.dart';
 import 'subtitle_overlay.dart';
 import 'subtitle_dialog.dart';
+import 'video_tone_dialog.dart';
 import 'widgets.dart';
 import 'window_drag_region.dart';
 
@@ -1681,6 +1682,7 @@ Future<void> _showStageContextMenu(
       ),
       item('reload', Icons.refresh_rounded, '重新加载当前视频', hint: 'F5'),
       item('screenshot', Icons.photo_camera_outlined, '截图当前帧', hint: 'S'),
+      item('tone', Icons.gradient_rounded, '影调（画面）…'),
       item(
         'record',
         c.recording
@@ -1780,6 +1782,8 @@ Future<void> _showStageContextMenu(
       await c.reloadCurrentMedia();
     case 'screenshot':
       await c.takeScreenshot();
+    case 'tone':
+      if (context.mounted) await showVideoToneDialog(context, c);
     case 'record':
       if (c.recording) {
         await c.stopRecording();

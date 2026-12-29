@@ -41,6 +41,7 @@ import 'package:lumareel/services/subtitle_profile_store.dart';
 import 'package:lumareel/services/subtitle_timing.dart';
 import 'package:lumareel/ui/subtitle_overlay.dart';
 import 'package:lumareel/services/tool_manager.dart';
+import 'package:lumareel/services/video_tone.dart';
 import 'package:lumareel/services/web_playback_resolver.dart';
 import 'package:lumareel/services/ytdlp_service.dart';
 import 'package:path/path.dart' as p;
@@ -4037,6 +4038,76 @@ void main() {
           expect(result.warnings.first, contains('mock proofread failure'));
         } finally {
           await temp.delete(recursive: true);
+        }
+      },
+    );
+  });
+
+  group('video tone', () {
+    test(
+      'normalizes tone settings, maps mpv properties and matches presets',
+      () {
+        const tone = VideoToneSettings(
+          brightness: 12,
+          contrast: 150,
+          saturation: -8,
+          gamma: 4,
+          hue: -3,
+        );
+        final normalized = tone.normalized();
+        expect(normalized.contrast, 100);
+        expect(normalized.brightness, 12);
+        expect(normalized.toMpvProperties(), {
+          'brightness': '12',
+          'contrast': '100',
+          'saturation': '-8',
+          'gamma': '4',
+          'hue': '-3',
+        });
+        expect(VideoToneSettings.fromMap(tone.toMap()), normalized);
+        expect(VideoToneSettings.fromMap({'brightness': '5'}).brightness, 5);
+        expect(VideoToneSettings.fromMap(null), VideoToneSettings.neutral);
+        expect(VideoToneSettings.neutral.isNeutral, isTrue);
+        expect(
+          videoTonePresetIdFor(
+            videoTonePresets
+                .firstWhere((preset) => preset.id == 'vivid')
+                .settings,
+          ),
+          'vivid',
+        );
+        expect(videoToneSummary(VideoToneSettings.neutral), '原片');
+        expect(videoToneSummary(normalized), contains('亮度 +12'));
+      },
+    );
+
+    test(
+      'persists per-video tone overrides across rename and delete',
+      () async {
+        final db = LumareelDatabase(inMemory: true);
+        await db.init();
+        try {
+          final item = MediaItem(path: r'D:\videos\a.mp4', title: 'A');
+          db.upsertMedia(item);
+          const tone = VideoToneSettings(
+            brightness: 8,
+            contrast: 12,
+            saturation: -4,
+            gamma: 2,
+            hue: 1,
+          );
+          db.saveVideoTone(item.path, tone);
+          expect(db.loadVideoTones()[item.path], tone);
+
+          const moved = r'D:\videos\b.mp4';
+          db.renameMediaPath(item.path, moved);
+          expect(db.loadVideoTones().containsKey(item.path), isFalse);
+          expect(db.loadVideoTones()[moved], tone);
+
+          db.deleteMedia(moved);
+          expect(db.loadVideoTones(), isEmpty);
+        } finally {
+          db.close();
         }
       },
     );

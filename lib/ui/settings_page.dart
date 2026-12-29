@@ -7,10 +7,12 @@ import '../app_controller.dart';
 import '../services/playback_loop_mode.dart';
 import '../services/providers.dart';
 import '../services/subtitle_audio.dart';
+import '../services/video_tone.dart';
 import '../services/ytdlp_service.dart';
 import '../theme.dart';
 import 'subtitle_profile_dialog.dart';
 import 'tool_manager_dialog.dart';
+import 'video_tone_dialog.dart';
 import 'web_resolver_dialog.dart';
 import 'widgets.dart';
 
@@ -553,6 +555,53 @@ class _SettingsPageState extends State<SettingsPage> {
                               activeThumbColor: LColors.onAccent,
                               onChanged: (value) =>
                                   c.setClipboardMonitoring(value),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    LPanel(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.gradient_rounded,
+                                size: 18,
+                                color: LColors.accent,
+                              ),
+                              const SizedBox(width: 8),
+                              const Text(
+                                '影调（画面）',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const Spacer(),
+                              LButton(
+                                key: const ValueKey('settings-tone-open'),
+                                label: '编辑全局影调…',
+                                icon: Icons.tune_rounded,
+                                height: 28,
+                                onTap: () => showVideoToneDialog(
+                                  context,
+                                  c,
+                                  globalOnly: true,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '当前全局默认：${videoToneSummary(c.videoToneGlobal)}。使用 libmpv 原生 5 轴（亮度 / 对比度 / 饱和度 / Gamma / 色相），不改变硬解路径；每个视频可在播放页右键 →「影调（画面）…」单独设置，视频独立设置优先于全局。默认关闭（原片）。',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: LColors.muted2,
+                              height: 1.55,
                             ),
                           ),
                         ],
@@ -1274,7 +1323,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const SizedBox(height: 10),
                           const _InfoLine(
                             label: '版本',
-                            value: '0.37.14 · 字幕多包叠加、翻译一致性、本地并行与音频增强',
+                            value: '0.37.15 · 影调基础面板（mpv 5 轴 + 预设 + 按视频保存）',
                           ),
                           const _InfoLine(
                             label: 'Flutter',

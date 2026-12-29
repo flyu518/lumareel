@@ -49,6 +49,7 @@ import 'services/subtitle_parser.dart';
 import 'services/subtitle_profile_store.dart';
 import 'services/subtitle_timing.dart';
 import 'services/tool_manager.dart';
+import 'services/video_tone.dart';
 import 'services/web_playback_resolver.dart';
 import 'services/ytdlp_service.dart';
 
@@ -158,6 +159,25 @@ class LumareelController extends ChangeNotifier with TrayListener {
   bool subtitleOutline = true;
   SubtitleAudioEnhanceMode subtitleAudioEnhanceMode =
       SubtitleAudioEnhanceMode.voice;
+  VideoToneSettings videoToneGlobal = const VideoToneSettings();
+  final Map<String, VideoToneSettings> _videoToneByPath = {};
+
+  VideoToneSettings? videoToneOverrideFor(String path) =>
+      _videoToneByPath[path];
+
+  /// Effective tone for the current video: per-video override if present,
+  /// otherwise the global default. With no current media, returns global.
+  VideoToneSettings get activeVideoTone {
+    final media = current;
+    if (media != null) {
+      final override = _videoToneByPath[media.path];
+      if (override != null) return override;
+    }
+    return videoToneGlobal;
+  }
+
+  bool get currentVideoHasToneOverride =>
+      current != null && _videoToneByPath.containsKey(current!.path);
 
   /// Built-in cleanup plus private scene profiles loaded from
   /// `<app support>/subtitle_profiles/*.json`.
@@ -790,6 +810,10 @@ class LumareelController extends ChangeNotifier with TrayListener {
       ..addAll(_db.loadMedia());
 
     final settings = _db.loadSettings();
+    _videoToneByPath
+      ..clear()
+      ..addAll(_db.loadVideoTones());
+    videoToneGlobal = VideoToneSettings.fromMap(settings['videoToneGlobal']);
     volume = ((settings['volume'] as num?)?.toDouble() ?? 1.0).clamp(0.0, 1.0);
     // Legacy builds persisted 0 after pressing the mute button. Treat that as
     // muted with a sensible restore level; future mute toggles never overwrite
@@ -1427,6 +1451,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
       );
       await player.open(Media(media.path), play: false);
       await player.setSubtitleTrack(mk.SubtitleTrack.no());
+      await applyCurrentVideoTone();
       await player.seek(target);
       await player.play();
     } catch (_) {
@@ -2100,6 +2125,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
       // Subtitles are parsed and rendered by the Flutter overlay; disable
       // mpv's automatic sidecar rendering so the same SRT is not drawn twice.
       await player.setSubtitleTrack(mk.SubtitleTrack.no());
+      await applyCurrentVideoTone();
       if (!item.isRemote && !item.transient) await _loadSubtitleFor(item);
       _lastSavedAt = DateTime.now();
       _persistMedia(item);
@@ -3072,6 +3098,78 @@ class LumareelController extends ChangeNotifier with TrayListener {
     _setNotice('字幕识别音频增强：${subtitleAudioEnhanceLabel(mode)}');
   }
 
+  /// Applies picture-tone properties directly to libmpv (through media_kit's
+  /// NativePlayer). Failures are non-fatal: playback continues untouched.
+  Future<void> _applyVideoTone(VideoToneSettings tone) async {
+    try {
+      final dynamic native = player.platform;
+      if (native == null) return;
+      final settings = tone.normalized();
+      for (final entry in settings.toMpvProperties().entries) {
+        await native.setProperty(entry.key, entry.value);
+      }
+    } catch (_) {
+      // Older/unsupported platforms keep playing without tone adjustments.
+    }
+  }
+
+  Future<void> applyCurrentVideoTone() => _applyVideoTone(activeVideoTone);
+
+  /// Live preview while a tone slider is moving; nothing is persisted until
+  /// [saveVideoTone] is called.
+  Future<void> previewVideoTone(VideoToneSettings tone) =>
+      _applyVideoTone(tone);
+
+  Future<void> saveVideoTone(
+    VideoToneSettings tone, {
+    required bool global,
+  }) async {
+    final normalized = tone.normalized();
+    if (!global && current != null) {
+      final media = current!;
+      _videoToneByPath[media.path] = normalized;
+      if (!media.transient) {
+        try {
+          _db.saveVideoTone(media.path, normalized);
+        } catch (_) {}
+      }
+      _notify();
+      await _applyVideoTone(normalized);
+      _setNotice('已保存此视频影调');
+      return;
+    }
+    videoToneGlobal = normalized;
+    await _saveSettings();
+    _notify();
+    await _applyVideoTone(activeVideoTone);
+    _setNotice('已保存全局影调');
+  }
+
+  /// Restores neutral for the chosen scope. For per-video scope this removes
+  /// the override so the video follows the global tone again (use
+  /// [saveVideoTone] with neutral to force this video to 原片 against a
+  /// non-neutral global preset).
+  Future<void> resetVideoToneForScope({required bool global}) async {
+    if (global) {
+      videoToneGlobal = VideoToneSettings.neutral;
+      await _saveSettings();
+      _notify();
+      await _applyVideoTone(activeVideoTone);
+      _setNotice('全局影调已还原为原片');
+      return;
+    }
+    final media = current;
+    if (media != null) {
+      _videoToneByPath.remove(media.path);
+      try {
+        _db.deleteVideoTone(media.path);
+      } catch (_) {}
+      _notify();
+      await _applyVideoTone(activeVideoTone);
+    }
+    _setNotice('此视频影调已还原（跟随全局）');
+  }
+
   // ---------------------------------------------------------------------------
   // Bookmarks
   // ---------------------------------------------------------------------------
@@ -3715,6 +3813,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     }
     _library.removeWhere((entry) => entry.path == item.path);
     _db.deleteMedia(item.path);
+    _videoToneByPath.remove(item.path);
     _reloadCollections();
     _notify();
   }
@@ -4792,6 +4891,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
         try {
           if (index >= 0) {
             _db.renameMediaPath(oldPath, newPath, title: newTitle);
+            final toneOverride = _videoToneByPath.remove(oldPath);
+            if (toneOverride != null) _videoToneByPath[newPath] = toneOverride;
             final oldItem = _library[index];
             _library[index] = oldItem.copyWith(path: newPath, title: newTitle);
             final queue = _playQueue;
@@ -6272,6 +6373,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
         'subtitlePositionVersion': subtitlePositionLayoutVersion,
         'subtitleOutline': subtitleOutline,
         'subtitleAudioEnhanceMode': subtitleAudioEnhanceMode.name,
+        'videoToneGlobal': videoToneGlobal.toMap(),
         'subtitleProfile': subtitleProfileId,
         'subtitleProfileIds': subtitleProfileIds,
         'minimizeToTray': minimizeToTray,

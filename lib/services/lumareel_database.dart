@@ -12,6 +12,7 @@ import '../models/media_item.dart';
 import '../models/bookmark.dart';
 import '../models/playback_segments.dart';
 import '../models/subtitle_task.dart';
+import 'video_tone.dart';
 
 /// Local SQLite store for Lumareel.
 ///
@@ -169,6 +170,14 @@ class LumareelDatabase {
         FOREIGN KEY (media_path) REFERENCES media(path) ON DELETE CASCADE
       );
     ''');
+    db.execute('''
+      CREATE TABLE IF NOT EXISTS video_tone (
+        media_path TEXT PRIMARY KEY,
+        settings_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        FOREIGN KEY (media_path) REFERENCES media(path) ON DELETE CASCADE
+      );
+    ''');
     db.execute(
       'CREATE INDEX IF NOT EXISTS idx_media_series ON media(series_id);',
     );
@@ -180,18 +189,22 @@ class LumareelDatabase {
     _ensureColumn('download_tasks', 'partial_path', 'TEXT');
     _ensureColumn('download_tasks', 'file_base', 'TEXT');
     _ensureColumn('download_tasks', 'ext', "TEXT NOT NULL DEFAULT 'mp4'");
-  _ensureColumn('download_tasks', 'watchable', 'INTEGER NOT NULL DEFAULT 0');
-  _ensureColumn('download_tasks', 'resolved_url', 'TEXT');
-  _ensureColumn('download_tasks', 'resolve_page', 'INTEGER NOT NULL DEFAULT 0');
-  _ensureColumn(
-    'media_segments',
-    'outro_duration_ms',
-    'INTEGER NOT NULL DEFAULT 0',
-  );
-  _ensureColumn('subtitle_tasks', 'asr_model', 'TEXT');
-  _ensureColumn('subtitle_tasks', 'translator_model', 'TEXT');
-  _ensureColumn('subtitle_tasks', 'optimization_profile', 'TEXT');
-  db.execute('PRAGMA user_version = 12;');
+    _ensureColumn('download_tasks', 'watchable', 'INTEGER NOT NULL DEFAULT 0');
+    _ensureColumn('download_tasks', 'resolved_url', 'TEXT');
+    _ensureColumn(
+      'download_tasks',
+      'resolve_page',
+      'INTEGER NOT NULL DEFAULT 0',
+    );
+    _ensureColumn(
+      'media_segments',
+      'outro_duration_ms',
+      'INTEGER NOT NULL DEFAULT 0',
+    );
+    _ensureColumn('subtitle_tasks', 'asr_model', 'TEXT');
+    _ensureColumn('subtitle_tasks', 'translator_model', 'TEXT');
+    _ensureColumn('subtitle_tasks', 'optimization_profile', 'TEXT');
+    db.execute('PRAGMA user_version = 13;');
   }
 
   void _ensureColumn(String table, String column, String definition) {
@@ -279,10 +292,10 @@ class LumareelDatabase {
         'UPDATE video_list_items SET media_path = ? WHERE media_path = ?;',
         [newPath, oldPath],
       );
-      db.execute(
-        'UPDATE bookmarks SET media_path = ? WHERE media_path = ?;',
-        [newPath, oldPath],
-      );
+      db.execute('UPDATE bookmarks SET media_path = ? WHERE media_path = ?;', [
+        newPath,
+        oldPath,
+      ]);
       db.execute(
         'UPDATE media_segments SET media_path = ? WHERE media_path = ?;',
         [newPath, oldPath],
@@ -291,6 +304,10 @@ class LumareelDatabase {
         'UPDATE subtitle_tasks SET media_path = ? WHERE media_path = ?;',
         [newPath, oldPath],
       );
+      db.execute('UPDATE video_tone SET media_path = ? WHERE media_path = ?;', [
+        newPath,
+        oldPath,
+      ]);
       db.execute('COMMIT;');
     } catch (_) {
       try {
@@ -303,6 +320,50 @@ class LumareelDatabase {
   void deleteMedia(String path) {
     _database.execute('DELETE FROM media WHERE path = ?;', [path]);
     cleanupOrphanSeries();
+  }
+
+  /// Per-video tone overrides keyed by media path (local or remote). The table
+  /// cascades on media deletion and is updated by [renameMediaPath].
+  Map<String, VideoToneSettings> loadVideoTones() {
+    final rows = _database.select(
+      'SELECT media_path, settings_json FROM video_tone;',
+    );
+    final result = <String, VideoToneSettings>{};
+    for (final row in rows) {
+      final path = row['media_path'] as String? ?? '';
+      if (path.isEmpty) continue;
+      try {
+        result[path] = VideoToneSettings.fromMap(
+          jsonDecode(row['settings_json'] as String? ?? '{}'),
+        );
+      } catch (_) {
+        // Ignore malformed rows; global/neutral tone remains usable.
+      }
+    }
+    return result;
+  }
+
+  void saveVideoTone(String mediaPath, VideoToneSettings settings) {
+    _database.execute(
+      '''
+      INSERT INTO video_tone (media_path, settings_json, updated_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT(media_path) DO UPDATE SET
+        settings_json = excluded.settings_json,
+        updated_at = excluded.updated_at;
+      ''',
+      [
+        mediaPath,
+        jsonEncode(settings.normalized().toMap()),
+        DateTime.now().millisecondsSinceEpoch,
+      ],
+    );
+  }
+
+  void deleteVideoTone(String mediaPath) {
+    _database.execute('DELETE FROM video_tone WHERE media_path = ?;', [
+      mediaPath,
+    ]);
   }
 
   // ---------------------------------------------------------------------------

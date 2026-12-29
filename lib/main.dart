@@ -39,6 +39,7 @@ import 'services/series_grouping.dart';
 import 'services/ytdlp_service.dart';
 import 'services/secret_store.dart';
 import 'services/tool_manager.dart';
+import 'services/video_tone.dart';
 import 'services/web_playback_resolver.dart';
 import 'theme.dart';
 import 'ui/app_shell.dart';
@@ -53,6 +54,7 @@ import 'ui/resolver_guide_dialog.dart';
 import 'ui/segments_dialog.dart';
 import 'ui/subtitle_dialog.dart';
 import 'ui/subtitle_profile_dialog.dart';
+import 'ui/video_tone_dialog.dart';
 import 'ui/url_resolve_flow.dart';
 import 'ui/video_list_detail_dialog.dart';
 import 'ui/web_resolver_dialog.dart';
@@ -73,6 +75,7 @@ const Set<String> _devInvocationFlags = {
   '--cloud-smoke',
   '--tools-smoke',
   '--volume-smoke',
+  '--tone-smoke',
   '--loop-smoke',
   '--loop-edit-shot',
   '--download-smoke',
@@ -315,6 +318,13 @@ Future<void> main(List<String> args) async {
   }
   if (args.contains('--loop-smoke')) {
     unawaited(_runLoopSmoke(controller));
+  }
+  final toneSmokeIndex = args.indexOf('--tone-smoke');
+  if (toneSmokeIndex >= 0) {
+    final target = toneSmokeIndex + 1 < args.length
+        ? args[toneSmokeIndex + 1]
+        : '';
+    unawaited(_runToneSmoke(controller, target));
   }
   if (args.contains('--loop-edit-shot')) {
     unawaited(_runLoopEditShot(controller));
@@ -870,6 +880,76 @@ Future<void> _runCloudSmoke(LumareelController controller) async {
     await File('${Directory.systemTemp.path}/lumareel_cloud_smoke.txt')
         .writeAsString('$lines\n');
   } catch (_) {}
+  await controller.quitFromTray();
+}
+
+/// Verifies that the five mpv-native tone properties are actually accepted,
+/// re-applied after reopening, and that per-video overrides take precedence
+/// over the global tone without persisting to the source video.
+Future<void> _runToneSmoke(LumareelController controller, String target) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  try {
+    if (target.trim().isEmpty) {
+      result['error'] = 'no video path supplied';
+    } else {
+      await controller.openPath(target.trim(), autoplay: false);
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+      result['media'] = controller.current?.path;
+      Future<double?> read(String name) async {
+        try {
+          final dynamic native = controller.player.platform;
+          final value = await native.getProperty(name);
+          result['prop_$name'] = '$value';
+          return double.tryParse('$value'.trim());
+        } catch (exception) {
+          result['prop_${name}_error'] = '$exception';
+          return null;
+        }
+      }
+
+      await read('brightness');
+      const perVideo = VideoToneSettings(
+        brightness: 12,
+        contrast: 8,
+        saturation: 16,
+        gamma: 4,
+        hue: 3,
+      );
+      await controller.saveVideoTone(perVideo, global: false);
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      result['perVideo_brightness'] = await read('brightness');
+      result['perVideo_contrast'] = await read('contrast');
+      result['perVideo_saturation'] = await read('saturation');
+      result['perVideo_gamma'] = await read('gamma');
+      result['perVideo_hue'] = await read('hue');
+      result['overrideAfterSave'] = controller.currentVideoHasToneOverride;
+
+      await controller.saveVideoTone(
+        const VideoToneSettings(brightness: -5),
+        global: true,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      result['globalUnderOverride_brightness'] = await read('brightness');
+
+      await controller.reloadCurrentMedia();
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+      result['afterReload_brightness'] = await read('brightness');
+      result['afterReload_contrast'] = await read('contrast');
+
+      await controller.resetVideoToneForScope(global: false);
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      result['afterResetVideoOverride_brightness'] = await read('brightness');
+
+      await controller.resetVideoToneForScope(global: true);
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      result['afterResetGlobal_brightness'] = await read('brightness');
+      result['ok'] = true;
+    }
+  } catch (exception) {
+    result['error'] = '$exception';
+  }
+  await _writeSmokeResult('lumareel_tone_smoke.txt', result);
   await controller.quitFromTray();
 }
 
@@ -4937,6 +5017,14 @@ Future<void> _runUiShot(LumareelController controller, String target) async {
               mediaPath: controller.current?.path,
             ),
           );
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 1400));
+      } else if (target == 'video-tone') {
+        controller.setSection(AppSection.player);
+        await Future<void>.delayed(const Duration(milliseconds: 900));
+        final navContext = _appNavigatorKey.currentContext;
+        if (navContext != null) {
+          unawaited(showVideoToneDialog(navContext, controller));
         }
         await Future<void>.delayed(const Duration(milliseconds: 1400));
       } else if (target == 'library-series') {
