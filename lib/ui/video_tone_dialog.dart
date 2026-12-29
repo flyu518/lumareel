@@ -41,6 +41,7 @@ class _VideoToneDialogState extends State<_VideoToneDialog> {
   late VideoToneSettings _settings;
   Timer? _previewTimer;
   bool _saving = false;
+  bool _comparing = false;
   String? _error;
 
   LumareelController get controller => widget.controller;
@@ -58,7 +59,24 @@ class _VideoToneDialogState extends State<_VideoToneDialog> {
   @override
   void dispose() {
     _previewTimer?.cancel();
+    if (_comparing) {
+      _comparing = false;
+      unawaited(controller.previewVideoTone(_settings));
+    }
     super.dispose();
+  }
+
+  void _beginCompare() {
+    if (_saving || _comparing) return;
+    _previewTimer?.cancel();
+    setState(() => _comparing = true);
+    unawaited(controller.previewVideoTone(VideoToneSettings.neutral));
+  }
+
+  void _endCompare() {
+    if (!_comparing) return;
+    setState(() => _comparing = false);
+    unawaited(controller.previewVideoTone(_settings));
   }
 
   void _preview(VideoToneSettings next) {
@@ -551,7 +569,7 @@ class _VideoToneDialogState extends State<_VideoToneDialog> {
                       ],
                       const SizedBox(height: 2),
                       Text(
-                        '$note 当前范围：$scopeLabel。LUT 仅使用你主动导入的 .cube 文件（保存在应用数据 luts/）；LUT 与滤镜可能影响硬解/性能；截图/录制暂不包含影调。',
+                        '$note 当前范围：$scopeLabel。按住「对比原片」会临时把全部轴归零并卸下 LUT/滤镜，松开恢复当前预览。LUT 仅使用你主动导入的 .cube 文件（保存在应用数据 luts/）；LUT 与滤镜可能影响硬解/性能；截图/录制暂不包含影调。',
                         style: const TextStyle(
                           fontSize: 10.8,
                           color: LColors.muted2,
@@ -573,6 +591,23 @@ class _VideoToneDialogState extends State<_VideoToneDialog> {
                     kind: LButtonKind.quiet,
                     tooltip: '将$scopeLabel 的全部轴归零并保存',
                     onTap: _saving ? null : _resetOriginal,
+                  ),
+                  const SizedBox(width: 6),
+                  Listener(
+                    onPointerDown: (_) => _beginCompare(),
+                    onPointerUp: (_) => _endCompare(),
+                    onPointerCancel: (_) => _endCompare(),
+                    child: LButton(
+                      key: const ValueKey('tone-compare'),
+                      label: _comparing ? '原片中…' : '按住对比原片',
+                      icon: Icons.compare_rounded,
+                      height: 30,
+                      kind: _comparing
+                          ? LButtonKind.primary
+                          : LButtonKind.ghost,
+                      tooltip: '按住临时恢复原片（旁路全部轴与 LUT），松开恢复当前预览',
+                      onTap: () {},
+                    ),
                   ),
                   const Spacer(),
                   LButton(

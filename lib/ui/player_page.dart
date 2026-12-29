@@ -16,6 +16,7 @@ import '../models/download_task.dart';
 import '../models/media_item.dart';
 import '../models/playback_segments.dart';
 import '../services/download_utils.dart';
+import '../services/playback_extras.dart';
 import '../services/playback_buffer.dart';
 import '../services/playback_loop_mode.dart';
 import '../services/series_grouping.dart';
@@ -31,6 +32,7 @@ import 'loop_timeline.dart';
 import 'media_cover.dart';
 import 'media_settings_dialog.dart';
 import 'player_tools.dart';
+import 'playback_extras_dialog.dart';
 import 'segments_dialog.dart';
 import 'subtitle_overlay.dart';
 import 'subtitle_dialog.dart';
@@ -1170,9 +1172,11 @@ class _PlayerControlsState extends State<_PlayerControls> {
                 const SizedBox(width: 2),
               ],
               _TextControl(
-                label: '${c.speed}x',
-                tooltip: '播放速度',
+                label: formatPlaybackSpeed(c.speed),
+                tooltip: '播放速度（点击循环；右键或长按展开倍速面板）',
                 onTap: c.cycleSpeed,
+                onLongPress: () => showSpeedDialog(context, c),
+                onSecondaryTap: () => showSpeedDialog(context, c),
               ),
               const SizedBox(width: 2),
               MiniIconButton(
@@ -1261,6 +1265,8 @@ class _TextControl extends StatelessWidget {
     this.active = false,
     this.tooltip,
     this.onTap,
+    this.onLongPress,
+    this.onSecondaryTap,
   });
 
   final String label;
@@ -1268,6 +1274,8 @@ class _TextControl extends StatelessWidget {
   final bool active;
   final String? tooltip;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final VoidCallback? onSecondaryTap;
 
   @override
   Widget build(BuildContext context) {
@@ -1283,6 +1291,8 @@ class _TextControl extends StatelessWidget {
             ? SystemMouseCursors.click
             : SystemMouseCursors.basic,
         onTap: onTap,
+        onLongPress: onLongPress,
+        onSecondaryTap: onSecondaryTap,
         hoverColor: const Color(0x1AFFFFFF),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
@@ -1684,6 +1694,13 @@ Future<void> _showStageContextMenu(
       item('screenshot', Icons.photo_camera_outlined, '截图当前帧', hint: 'S'),
       item('tone', Icons.gradient_rounded, '影调（画面）…'),
       item(
+        'chapters',
+        Icons.list_alt_rounded,
+        '章节…',
+        hint: c.chapters.isEmpty ? null : '${c.chapters.length} 章',
+      ),
+      item('speed', Icons.speed_rounded, '播放速度…'),
+      item(
         'record',
         c.recording
             ? Icons.stop_circle_outlined
@@ -1742,6 +1759,7 @@ Future<void> _showStageContextMenu(
       if (c.loopAms != null && !c.loopEditing)
         item('loop_clear', Icons.loop_rounded, '清除 A-B 循环'),
       item('tools', Icons.tune_rounded, '播放工具（片头片尾 / 字幕 / 睡眠）', hint: 'T'),
+      item('diagnostics', Icons.monitor_heart_outlined, '播放与性能诊断…'),
       item('info', Icons.info_outline_rounded, '视频信息'),
       if (c.current?.isRemote == true)
         item(
@@ -1784,6 +1802,12 @@ Future<void> _showStageContextMenu(
       await c.takeScreenshot();
     case 'tone':
       if (context.mounted) await showVideoToneDialog(context, c);
+    case 'chapters':
+      if (context.mounted) await showChaptersDialog(context, c);
+    case 'speed':
+      if (context.mounted) await showSpeedDialog(context, c);
+    case 'diagnostics':
+      if (context.mounted) await showPlaybackDiagnosticsDialog(context, c);
     case 'record':
       if (c.recording) {
         await c.stopRecording();
@@ -4648,6 +4672,24 @@ class _TimelineScrubberState extends State<_TimelineScrubber> {
                                 blurRadius: 3,
                               ),
                             ],
+                          ),
+                        ),
+                      ),
+                  for (final chapter in c.chapters)
+                    if (!editing && total > 0 && chapter.timeMs > 0)
+                      Positioned(
+                        left:
+                            ((chapter.timeMs / total).clamp(0.0, 1.0) * width -
+                                    0.75)
+                                .clamp(0.0, math.max(0.0, width - 1.5))
+                                .toDouble(),
+                        top: trackTop + trackHeight + 2,
+                        width: 1.5,
+                        height: 4,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: LColors.mint.withValues(alpha: 0.78),
+                            borderRadius: BorderRadius.circular(1),
                           ),
                         ),
                       ),

@@ -4,12 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
 import '../app_controller.dart';
+import '../app_version.dart';
+import '../services/playback_extras.dart';
 import '../services/playback_loop_mode.dart';
 import '../services/providers.dart';
 import '../services/subtitle_audio.dart';
 import '../services/video_tone.dart';
 import '../services/ytdlp_service.dart';
 import '../theme.dart';
+import 'playback_extras_dialog.dart';
 import 'subtitle_profile_dialog.dart';
 import 'tool_manager_dialog.dart';
 import 'video_tone_dialog.dart';
@@ -555,6 +558,134 @@ class _SettingsPageState extends State<SettingsPage> {
                               activeThumbColor: LColors.onAccent,
                               onChanged: (value) =>
                                   c.setClipboardMonitoring(value),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    LPanel(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.graphic_eq_rounded,
+                                size: 18,
+                                color: LColors.accent,
+                              ),
+                              const SizedBox(width: 8),
+                              const Text(
+                                '播放与声音',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const Spacer(),
+                              const LTag(label: '全局偏好', color: LColors.muted),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          _SettingRow(
+                            title: '音频延迟',
+                            subtitle: '口型 / 声音不同步时微调：正值让声音更晚，负值更早；与字幕延迟独立；切换视频与重启后保持。',
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                MiniIconButton(
+                                  key: const ValueKey(
+                                    'settings-audio-delay-minus',
+                                  ),
+                                  icon: Icons.remove_rounded,
+                                  tooltip: '音频提前 0.1 秒',
+                                  onTap: () async {
+                                    await c.adjustAudioDelay(-100);
+                                    if (mounted) setState(() {});
+                                  },
+                                  size: 28,
+                                  iconSize: 16,
+                                ),
+                                SizedBox(
+                                  width: 60,
+                                  child: Text(
+                                    formatAudioDelayMs(c.audioDelayMs),
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                MiniIconButton(
+                                  key: const ValueKey(
+                                    'settings-audio-delay-plus',
+                                  ),
+                                  icon: Icons.add_rounded,
+                                  tooltip: '音频延后 0.1 秒',
+                                  onTap: () async {
+                                    await c.adjustAudioDelay(100);
+                                    if (mounted) setState(() {});
+                                  },
+                                  size: 28,
+                                  iconSize: 16,
+                                ),
+                                const SizedBox(width: 4),
+                                LButton(
+                                  key: const ValueKey(
+                                    'settings-audio-delay-reset',
+                                  ),
+                                  label: '归零',
+                                  height: 28,
+                                  kind: LButtonKind.quiet,
+                                  onTap: c.audioDelayMs == 0
+                                      ? null
+                                      : () async {
+                                          await c.resetAudioDelay();
+                                          if (mounted) setState(() {});
+                                        },
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Divider(height: 20, color: LColors.line),
+                          _SettingRow(
+                            title: '按文件响度标签自动调整音量（ReplayGain）',
+                            subtitle: '仅对带 ReplayGain / R128 标签的文件生效，不分析音频、不上传；开启时启用 replaygain-clip 限制增益削波；不改变应用音量与静音逻辑。',
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                for (final mode in ReplayGainMode.values) ...[
+                                  _SettingPill(
+                                    label: mode.label,
+                                    selected: c.replayGainMode == mode,
+                                    onTap: () async {
+                                      await c.setReplayGainMode(mode);
+                                      if (mounted) setState(() {});
+                                    },
+                                  ),
+                                  if (mode != ReplayGainMode.values.last)
+                                    const SizedBox(width: 5),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const Divider(height: 20, color: LColors.line),
+                          _SettingRow(
+                            title: '播放与性能诊断',
+                            subtitle: '查看当前视频的硬解、像素格式、HDR、帧率、丢帧与近似首帧耗时；复制内容不含文件路径、标题或链接。',
+                            trailing: LButton(
+                              key: const ValueKey('settings-diagnostics-open'),
+                              label: '查看诊断…',
+                              icon: Icons.monitor_heart_outlined,
+                              height: 28,
+                              onTap: () =>
+                                  showPlaybackDiagnosticsDialog(context, c),
                             ),
                           ),
                         ],
@@ -1352,7 +1483,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const _InfoLine(
                             label: '版本',
                             value:
-                                '0.37.16 · 影调 v2（LUT/滤镜/HDR 保护）、译后质量门禁、长音频分段',
+                                '$lumareelVersionShort · 音轨记忆 / 音频延迟 / 倍速面板 / 章节 / ReplayGain / 播放诊断',
                           ),
                           const _InfoLine(
                             label: 'Flutter',

@@ -7,10 +7,12 @@ import 'package:path/path.dart' as p;
 
 import '../app_controller.dart';
 import '../models/bookmark.dart';
+import '../services/playback_extras.dart';
 import '../services/sleep_timer.dart';
 import '../services/subtitle_timing.dart';
 import '../theme.dart';
 import 'bookmarks_dialog.dart';
+import 'playback_extras_dialog.dart';
 import 'segments_dialog.dart';
 import 'widgets.dart';
 
@@ -405,7 +407,7 @@ Future<void> showPlayerToolsDialog(
                         },
                       ),
                       const Text(
-                            '字幕样式、延迟和字号是全局播放偏好；位置 0% 贴近画面底部（默认），100% 靠上，拖动即时生效。延迟 +0.5s 表示字幕晚 0.5 秒出现，[ / ] 每次调整 0.1 秒。字幕文件与轨道则在播放页字幕按钮或「视频设置 → 字幕」中管理。',
+                        '字幕样式、延迟和字号是全局播放偏好；位置 0% 贴近画面底部（默认），100% 靠上，拖动即时生效。延迟 +0.5s 表示字幕晚 0.5 秒出现，[ / ] 每次调整 0.1 秒。字幕文件与轨道则在播放页字幕按钮或「视频设置 → 字幕」中管理。',
                         style: TextStyle(
                           fontSize: 11,
                           color: LColors.muted2,
@@ -476,6 +478,253 @@ Future<void> showPlayerToolsDialog(
                               ),
                           ],
                         ),
+                      const SizedBox(height: 6),
+                      Text(
+                        controller.currentAudioTrackRemembered
+                            ? '已记住此视频上次选择的音轨；再次打开或重新加载时会自动恢复（仅本地媒体）。'
+                            : '多音轨视频选择一次后会自动记住，下次打开或重新加载时恢复；远程 / 临时下载不写入记忆。',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: LColors.muted2,
+                          height: 1.45,
+                        ),
+                      ),
+                      const Divider(height: 22, color: LColors.line),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.graphic_eq_rounded,
+                            size: 17,
+                            color: LColors.muted,
+                          ),
+                          const SizedBox(width: 6),
+                          const Text(
+                            '音频延迟与响度',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          LTag(
+                            label: formatAudioDelayMs(controller.audioDelayMs),
+                            color: controller.audioDelayMs == 0
+                                ? LColors.muted
+                                : LColors.mint,
+                            dot: controller.audioDelayMs != 0,
+                          ),
+                          const Spacer(),
+                          const Text(
+                            '全局偏好',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: LColors.muted2,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          const SizedBox(
+                            width: 38,
+                            child: Text(
+                              '延迟',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: LColors.muted,
+                              ),
+                            ),
+                          ),
+                          MiniIconButton(
+                            key: const ValueKey('audio-delay-minus'),
+                            icon: Icons.remove_rounded,
+                            tooltip: '音频提前 0.1 秒（声音更早）',
+                            onTap: () async {
+                              await controller.adjustAudioDelay(-100);
+                              if (dialogContext.mounted) setState(() {});
+                            },
+                            size: 28,
+                            iconSize: 16,
+                          ),
+                          SizedBox(
+                            width: 64,
+                            child: Text(
+                              formatAudioDelayMs(controller.audioDelayMs),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ),
+                          MiniIconButton(
+                            key: const ValueKey('audio-delay-plus'),
+                            icon: Icons.add_rounded,
+                            tooltip: '音频延后 0.1 秒（声音更晚）',
+                            onTap: () async {
+                              await controller.adjustAudioDelay(100);
+                              if (dialogContext.mounted) setState(() {});
+                            },
+                            size: 28,
+                            iconSize: 16,
+                          ),
+                          const SizedBox(width: 6),
+                          LButton(
+                            key: const ValueKey('audio-delay-reset'),
+                            label: '归零',
+                            height: 28,
+                            kind: LButtonKind.quiet,
+                            onTap: controller.audioDelayMs == 0
+                                ? null
+                                : () async {
+                                    await controller.resetAudioDelay();
+                                    if (dialogContext.mounted) setState(() {});
+                                  },
+                          ),
+                          const Spacer(),
+                          const Text(
+                            '正值 = 声音更晚',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: LColors.muted2,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const SizedBox(
+                            width: 38,
+                            child: Padding(
+                              padding: EdgeInsets.only(top: 5),
+                              child: Text(
+                                '响度',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: LColors.muted,
+                                ),
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Wrap(
+                              spacing: 5,
+                              runSpacing: 6,
+                              children: [
+                                for (final mode in ReplayGainMode.values)
+                                  _FormatChip(
+                                    label: mode.label,
+                                    selected: controller.replayGainMode == mode,
+                                    onTap: () async {
+                                      await controller.setReplayGainMode(mode);
+                                      if (dialogContext.mounted) {
+                                        setState(() {});
+                                      }
+                                    },
+                                  ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          const Padding(
+                            padding: EdgeInsets.only(top: 4),
+                            child: Text(
+                              'ReplayGain',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: LColors.muted2,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        '音频延迟与字幕延迟相互独立；正值让声音更晚，负值更早。ReplayGain 仅对带响度标签的文件生效，不分析、不上传；开启时自动限制增益削波，应用音量与静音逻辑不变。',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: LColors.muted2,
+                          height: 1.45,
+                        ),
+                      ),
+                      const Divider(height: 22, color: LColors.line),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.speed_rounded,
+                            size: 17,
+                            color: LColors.muted,
+                          ),
+                          const SizedBox(width: 6),
+                          const Text(
+                            '播放速度',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          LTag(
+                            label: formatPlaybackSpeed(controller.speed),
+                            color: controller.speed == 1.0
+                                ? LColors.muted
+                                : LColors.accent,
+                            dot: controller.speed != 1.0,
+                          ),
+                          const Spacer(),
+                          LButton(
+                            key: const ValueKey('tools-speed-panel'),
+                            label: '倍速面板…',
+                            icon: Icons.open_in_new_rounded,
+                            height: 28,
+                            onTap: () {
+                              Navigator.of(dialogContext).pop();
+                              unawaited(
+                                showSpeedDialog(hostContext, controller),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final preset in const [
+                            0.5,
+                            0.75,
+                            1.0,
+                            1.25,
+                            1.5,
+                            2.0,
+                            2.5,
+                            3.0,
+                          ])
+                            _FormatChip(
+                              label: formatPlaybackSpeed(preset),
+                              selected:
+                                  (controller.speed - preset).abs() < 0.005,
+                              onTap: () async {
+                                await controller.setSpeed(preset);
+                                if (dialogContext.mounted) setState(() {});
+                              },
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        '底栏倍速按钮仍按原 0.75 / 1.0 / 1.25 / 1.5 / 2.0 循环；长按画面 2× 后松开恢复原速；倍速面板支持 0.25×–3.0× 细调。',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: LColors.muted2,
+                          height: 1.45,
+                        ),
+                      ),
                       const Divider(height: 22, color: LColors.line),
                       Row(
                         children: [
@@ -548,6 +797,114 @@ Future<void> showPlayerToolsDialog(
                       const SizedBox(height: 5),
                       const Text(
                         '快捷键 , / . 每次后退 / 前进一帧；±0.1 秒用于精确微调。',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: LColors.muted2,
+                          height: 1.45,
+                        ),
+                      ),
+                      const Divider(height: 22, color: LColors.line),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.list_alt_rounded,
+                            size: 17,
+                            color: LColors.muted,
+                          ),
+                          const SizedBox(width: 6),
+                          const Text(
+                            '章节',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          LTag(
+                            label: controller.chapters.isEmpty
+                                ? '无章节'
+                                : '${controller.chapters.length} 章',
+                            color: controller.chapters.isEmpty
+                                ? LColors.muted
+                                : LColors.mint,
+                            dot: controller.chapters.isNotEmpty,
+                          ),
+                          const Spacer(),
+                          LButton(
+                            key: const ValueKey('tools-chapters-panel'),
+                            label: '章节面板…',
+                            icon: Icons.open_in_new_rounded,
+                            height: 28,
+                            onTap: () {
+                              Navigator.of(dialogContext).pop();
+                              unawaited(
+                                showChaptersDialog(hostContext, controller),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          LButton(
+                            key: const ValueKey('tools-chapter-previous'),
+                            label: '上一章',
+                            icon: Icons.skip_previous_rounded,
+                            height: 28,
+                            kind: LButtonKind.quiet,
+                            onTap: () async {
+                              await controller.goToPreviousChapter();
+                              if (dialogContext.mounted) setState(() {});
+                            },
+                          ),
+                          const SizedBox(width: 4),
+                          LButton(
+                            key: const ValueKey('tools-chapter-next'),
+                            label: '下一章',
+                            icon: Icons.skip_next_rounded,
+                            height: 28,
+                            kind: LButtonKind.quiet,
+                            onTap: () async {
+                              await controller.goToNextChapter();
+                              if (dialogContext.mounted) setState(() {});
+                            },
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: ValueListenableBuilder<int>(
+                              valueListenable: controller.playheadTick,
+                              builder: (_, _, _) {
+                                final chapters = controller.chapters;
+                                if (chapters.isEmpty) {
+                                  return const Text(
+                                    '当前视频没有内嵌章节',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: LColors.muted2,
+                                    ),
+                                  );
+                                }
+                                final current = controller.currentChapter;
+                                return Text(
+                                  current == null
+                                      ? '尚未进入第一章'
+                                      : '当前：${current.displayTitle}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: LColors.muted,
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        '有内嵌章节的 MKV / MP4 会自动读取并在时间轴显示刻度；点击章节跳转，不会自动跳过，也不影响 A-B 与片头片尾。',
                         style: TextStyle(
                           fontSize: 11,
                           color: LColors.muted2,
@@ -747,9 +1104,7 @@ Future<void> showPlayerToolsDialog(
                             tooltip: '关闭弹窗，在播放页真实进度条上拖动两个点并预览画面',
                             onTap: () {
                               Navigator.of(dialogContext).pop();
-                              unawaited(
-                                beginSegmentsInline(controller, media),
-                              );
+                              unawaited(beginSegmentsInline(controller, media));
                             },
                           ),
                         ],
@@ -833,6 +1188,49 @@ Future<void> showPlayerToolsDialog(
                       const SizedBox(height: 5),
                       const Text(
                         '「时间轴调整」会在播放页底部时间轴显示 A / B 两个可拖动标记，拖动时画面和帧预览实时跟随。A-B 循环优先于片头片尾自动跳过：播放到 B 点会回到 A 点，直到你点「清除」。',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: LColors.muted2,
+                          height: 1.45,
+                        ),
+                      ),
+                      const Divider(height: 22, color: LColors.line),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.monitor_heart_outlined,
+                            size: 17,
+                            color: LColors.muted,
+                          ),
+                          const SizedBox(width: 6),
+                          const Text(
+                            '播放与性能诊断',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const Spacer(),
+                          LButton(
+                            key: const ValueKey('tools-diagnostics'),
+                            label: '查看诊断…',
+                            icon: Icons.open_in_new_rounded,
+                            height: 28,
+                            onTap: () {
+                              Navigator.of(dialogContext).pop();
+                              unawaited(
+                                showPlaybackDiagnosticsDialog(
+                                  hostContext,
+                                  controller,
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        '只读查看当前 libmpv 的硬解、像素格式、HDR、丢帧、帧率与近似首帧耗时；复制内容不含路径或标题，不改变播放设置。',
                         style: TextStyle(
                           fontSize: 11,
                           color: LColors.muted2,
@@ -998,7 +1396,6 @@ class _FormatChip extends StatelessWidget {
         child: Container(
           height: 26,
           padding: const EdgeInsets.symmetric(horizontal: 10),
-          alignment: Alignment.center,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(7),
             border: Border.all(

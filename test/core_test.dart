@@ -24,6 +24,7 @@ import 'package:lumareel/services/playlist_queue.dart';
 import 'package:lumareel/services/providers.dart';
 import 'package:lumareel/services/player_gestures.dart';
 import 'package:lumareel/services/playback_buffer.dart';
+import 'package:lumareel/services/playback_extras.dart';
 import 'package:lumareel/services/playback_loop_mode.dart';
 import 'package:lumareel/services/recording.dart';
 import 'package:lumareel/services/resolver_rule_examples.dart';
@@ -4396,6 +4397,141 @@ void main() {
 
           db.deleteMedia(moved);
           expect(db.loadVideoTones(), isEmpty);
+        } finally {
+          db.close();
+        }
+      },
+    );
+  });
+
+  group('playback extras', () {
+    test('formats audio delay, playback speed and chapter navigation', () {
+      expect(formatAudioDelayMs(0), '0.0 s');
+      expect(formatAudioDelayMs(300), '+0.3 s');
+      expect(formatAudioDelayMs(-300), '-0.3 s');
+      expect(formatPlaybackSpeed(1.0), '1.0x');
+      expect(formatPlaybackSpeed(0.25), '0.25x');
+      expect(formatPlaybackSpeed(0.75), '0.75x');
+      expect(formatPlaybackSpeed(1.25), '1.25x');
+      expect(formatPlaybackSpeed(1.75), '1.75x');
+      expect(formatPlaybackSpeed(2.0), '2.0x');
+      expect(formatPlaybackSpeed(3.0), '3.0x');
+      expect(replayGainModeFromSetting('track'), ReplayGainMode.track);
+      expect(replayGainModeFromSetting('album'), ReplayGainMode.album);
+      expect(replayGainModeFromSetting('off'), ReplayGainMode.off);
+      expect(replayGainModeFromSetting('bogus'), ReplayGainMode.off);
+      expect(ReplayGainMode.values.map((mode) => mode.mpvValue).toList(), [
+        'no',
+        'track',
+        'album',
+      ]);
+
+      const chapters = [
+        PlaybackChapter(index: 0, title: '开场', timeMs: 0),
+        PlaybackChapter(index: 1, title: '', timeMs: 3000),
+        PlaybackChapter(index: 2, title: '结尾', timeMs: 8000),
+      ];
+      expect(chapterIndexAt(chapters, 0), 0);
+      expect(chapterIndexAt(chapters, 2999), 0);
+      expect(chapterIndexAt(chapters, 3000), 1);
+      expect(chapterIndexAt(chapters, 9000), 2);
+      expect(chapterIndexAt(const [], 0), -1);
+      expect(nextPlaybackChapter(chapters, 0)?.index, 1);
+      expect(nextPlaybackChapter(chapters, 3000)?.index, 2);
+      expect(nextPlaybackChapter(chapters, 8000), isNull);
+      expect(previousPlaybackChapter(chapters, 8000)?.index, 1);
+      expect(previousPlaybackChapter(chapters, 3000)?.index, 0);
+      expect(previousPlaybackChapter(chapters, 1000), isNull);
+      expect(chapters[1].displayTitle, '第 2 章');
+      expect(previousPlaybackChapter(const [], 0), isNull);
+    });
+
+    test('normalizes audio track memory and survives JSON maps', () {
+      const memory = AudioTrackMemory(
+        trackId: ' 2 ',
+        language: ' jpn ',
+        title: ' 日语原声 ',
+        order: 1,
+      );
+      final normalized = memory.normalized();
+      expect(normalized.trackId, '2');
+      expect(normalized.language, 'jpn');
+      expect(normalized.title, '日语原声');
+      expect(normalized.order, 1);
+      final roundTrip = AudioTrackMemory.fromMap(normalized.toMap());
+      expect(roundTrip, normalized);
+      expect(roundTrip.hashCode, normalized.hashCode);
+      expect(
+        AudioTrackMemory.fromMap(null),
+        const AudioTrackMemory(trackId: ''),
+      );
+      expect(AudioTrackMemory.fromMap({'trackId': 'x', 'order': -4}).order, 0);
+    });
+
+    test('formats privacy-safe playback diagnostics', () {
+      const diagnostics = PlaybackDiagnostics(
+        hwdecCurrent: 'd3d11va',
+        hwdecRequested: 'auto-safe',
+        vo: 'gpu',
+        pixelFormat: 'nv12',
+        primaries: 'bt.709',
+        gamma: 'bt.1886',
+        sigPeak: '1.0',
+        videoCodec: 'h264',
+        audioCodec: 'aac',
+        containerFps: '30',
+        estimatedVfFps: '30.0',
+        frameDrops: 2,
+        decoderDrops: 1,
+        width: 1920,
+        height: 1080,
+        audioChannels: 2,
+        firstFrameMs: 123,
+        isHdr: false,
+      );
+      final text = diagnostics.toCopyText(version: '0.37.17-test');
+      expect(text, contains('Lumareel 播放诊断 · 0.37.17-test'));
+      expect(text, contains('d3d11va'));
+      expect(text, contains('auto-safe'));
+      expect(text, contains('1920×1080'));
+      expect(text, contains('bt.709/bt.1886'));
+      expect(text, contains('HDR=否'));
+      expect(text, contains('丢帧=2'));
+      expect(text, contains('解码丢帧=1'));
+      expect(text, contains('123 ms'));
+      expect(text, contains('声道=2'));
+      expect(diagnostics.resolution, '1920×1080');
+      expect(const PlaybackDiagnostics().resolution, '未知');
+      expect(text, isNot(contains(r'D:\')));
+    });
+
+    test(
+      'persists per-video audio preference across rename and delete',
+      () async {
+        final db = LumareelDatabase(inMemory: true);
+        await db.init();
+        try {
+          final item = MediaItem(path: r'D:\videos\a.mkv', title: 'A');
+          db.upsertMedia(item);
+          const pref = AudioTrackMemory(
+            trackId: '2',
+            language: 'jpn',
+            title: '日语原声',
+            order: 1,
+          );
+          db.saveAudioTrackPreference(item.path, pref);
+          expect(db.loadAudioTrackPreferences()[item.path], pref);
+
+          const moved = r'D:\videos\b.mkv';
+          db.renameMediaPath(item.path, moved);
+          expect(
+            db.loadAudioTrackPreferences().containsKey(item.path),
+            isFalse,
+          );
+          expect(db.loadAudioTrackPreferences()[moved], pref);
+
+          db.deleteMedia(moved);
+          expect(db.loadAudioTrackPreferences(), isEmpty);
         } finally {
           db.close();
         }

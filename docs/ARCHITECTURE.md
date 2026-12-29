@@ -7,6 +7,7 @@
 ```text
 main.dart                入口：绑定初始化、media_kit、window_manager、命令行打开文件
 app_controller.dart      唯一状态源：播放、进度、字幕、媒体库、设置、持久化
+app_version.dart         应用版本文本（关于页与诊断复制共用）
 theme.dart               设计 token 与全局主题
   models/                  MediaItem、SubtitleCue、Bookmark、AudioTrackOption、VideoList/Series、DownloadTask
   services/
@@ -30,6 +31,7 @@ theme.dart               设计 token 与全局主题
   subtitle_audio.dart    字幕识别抽音增强（关闭 / 轻量 / 人声优先）与长音频分段计划
   translation_quality.dart 译后质量门禁（提示词回显 / 拒绝 / 编号 / 重复 / 目标脚本）
   video_tone.dart         影调 9 轴 + LUT 设置、自研预设、v2 lavfi 滤镜链与 HDR 检测
+  playback_extras.dart    音轨记忆、ReplayGain 模式、章节模型与导航、播放诊断文本
   playback_loop_mode.dart 三态循环枚举（不循环 / 列表循环 / 单视频循环）与文案
   recording.dart         ffmpeg 录制片段参数构建（MP4/GIF、字幕烧录）与安全文件名
   subtitle_timing.dart   字幕延迟换算与延迟标签格式化
@@ -44,6 +46,7 @@ ui/
   subtitle_overlay.dart  字幕描边渲染组件（无背景卡片，内容定高）
   subtitle_profile_dialog.dart 字幕优化配置管理弹窗（卡片、提示词编辑、导入导出删除、说明与示例）
   video_tone_dialog.dart 影调面板（9 轴滑块、LUT 导入与强度、HDR 提示、预设、范围、还原与预览）
+  playback_extras_dialog.dart 倍速面板、章节面板与播放 / 性能诊断弹窗
   library_page.dart      媒体库卡片与空状态
   lists_page.dart        视频列表 / 剧集页
   downloads_page.dart    链接解析、格式选择、下载队列
@@ -231,6 +234,13 @@ packaging/               便携版说明模板
   - 长音频分段：`subtitle_audio.dart` 新增 `AudioChunkPlan` / `buildAudioChunkPlans()` / `wavDurationMsFromBytes()`：按 chunkSeconds 连续分配 `startMs`、`includeMs`，非尾块带 overlap 预读，尾端小于 250ms 或 overlap 的碎片并入最后一块。`SubtitlePipeline` 新增 `chunkLongAudio / audioChunkSeconds / audioChunkOverlapSeconds / audioChunkConcurrency`；仅本地 ASR 且 WAV 超阈值时 `_transcribeChunkedAudio()` 用 ffmpeg 切块并并行识别，按偏移回填、夹取到块边界、排序并近似去重边界重复；云端 ASR 不分段。控制器 `longAudioChunkingEnabled`（默认 true，设置页开关）并支持 `LUMAREEL_AUDIO_CHUNK_SECONDS / OVERLAP_SECONDS / CONCURRENCY` 环境覆盖。
   - Transub 可读表导入：`tool/import_transub_tables.py`（只读、stdlib）与 `docs/TRANSBUB_IMPORT.md`；支持 `--transub-root / --out-dir / --target-lang / --id-prefix / --backup / --force / --dry-run / --user-glossary / --dart-check`；可读 `ja-asr-general-fixes.json` 245 条→`stages.recognize.sourceReplacements`，`ja-name-zh-fixes.json` 37 条→`stages.translate.glossary`（仅 zh-Hans）；不读取 `domain-pack.seal` 或 `settings.json` 的 `glossaryPath`，生成的私人配置写入用户 `subtitle_profiles` 目录，不提交仓库。
   - 验证：`flutter analyze` 0；`test/core_test.dart` 共 130 项（新增 v2 滤镜链 / HDR 检测、质量门禁与管线回退、提示词并行顺序、长音频计划与真实 ffmpeg 分段、Transub 脚本 14 项自测在仓库外）。`--tone-smoke` 真实验证 `vf` 滤镜链、LUT 导入、重开保持、清除后 `vf` 空；真实本地 Whisper 4s 分段 / 2s 重叠 / 并发 2 下 3/3 完成约 31.1s（边界截断为已知限制）；Transub dry-run 245/37 与 Dart RegExp 校验通过，真实私人配置 2 个已写入本机用户目录。主程序版本号 0.37.16+54。
+
+- 0.37.17 播放体验（音轨记忆 / 音频延迟 / 倍速面板 / ReplayGain / 章节 / 诊断 / 对比原片）：
+  - 模型：新增 `services/playback_extras.dart`：`AudioTrackMemory`（trackId / language / title / order，JSON 往返）、`ReplayGainMode`（off / track / album → no / track / album）、`PlaybackChapter` 与 `chapterIndexAt()` / `nextPlaybackChapter()` / `previousPlaybackChapter()`、`formatAudioDelayMs()`、`formatPlaybackSpeed()`、`PlaybackDiagnostics` 与隐私安全 `toCopyText()`；`app_version.dart` 统一版本字符串。
+  - 持久化：`lumareel_database.dart` 新增 `media_audio_pref(media_path PRIMARY KEY, pref_json, updated_at, FK media ON DELETE CASCADE)`，`PRAGMA user_version = 14`；`renameMediaPath()` 同步迁移；`loadAudioTrackPreferences()` / `saveAudioTrackPreference()` / `deleteAudioTrackPreference()`。`app_settings` 新增 `audioDelayMs` 与 `replayGainMode`。
+  - 控制器：音轨记忆在 `_tracksSub` 收到音轨后按 id → title + language → language + order 匹配并恢复，`selectAudioTrack()` 成功后保存；`_syncSelectedAudioTrackFromMpv()` 通过 `current-tracks/audio/id` 回退 `aid` 处理暂停时 media_kit 报 `auto`；远程 / 临时下载不写入；`removeFromLibrary()` 清理内存，`renameMediaPath` 同步内存。新增 `_applyAudioDelay()` / `setAudioDelayMs()` / `adjustAudioDelay()` / `resetAudioDelay()` 写 `audio-delay`（秒）；新增 `_applyReplayGain()` / `setReplayGainMode()` 写 `replaygain` 与 `replaygain-clip`。新增 `chapters`、`currentChapter`、`nextChapter`、`previousChapter`、`refreshCurrentChapters()`、`goToChapter()`、`goToNextChapter()`、`goToPreviousChapter()`，在 `_openMedia()` 后经 `_refreshChaptersAfterOpen()` 延迟读取；`readPlaybackDiagnostics()` 顺序读取 mpv 诊断属性并生成 `PlaybackDiagnostics`，`firstFrameLatencyMs` 由打开请求到首次 width > 0 计算（近似）。`setSpeed(value, persist:)` 支持滑块实时预览与提交保存，`cycleSpeed()` 保持原 5 档循环。`_openMedia()` 重置章节 / 诊断 / 首帧 / 音轨恢复状态并应用延迟与 ReplayGain。
+  - UI：新增 `ui/playback_extras_dialog.dart`：倍速面板（0.25×–3.0× 滑块 + 10 预设）、章节面板（当前高亮、上一章 / 下一章、刷新、点击跳转）、播放与性能诊断弹窗（刷新 / 复制 / 关闭）。`player_tools.dart` 新增音轨记忆提示、音频延迟 ±0.1s / 归零、ReplayGain 三档、倍速预设 / 面板入口、章节入口 / 上下一章、诊断入口；`_FormatChip` 去掉居中展开使 Wrap 中紧凑显示。`player_page.dart` 底栏倍速按钮保持点击循环，右键 / 长按打开倍速面板；右键菜单新增章节、倍速、诊断；`_TimelineScrubber` 在非编辑态绘制章节刻度。`settings_page.dart` 新增「播放与声音」面板（音频延迟、ReplayGain、诊断）并更新版本。`video_tone_dialog.dart` 新增 Listener 包装的「按住对比原片」（按下预览中性、松开恢复当前预览、dispose 兜底）。`main.dart` 新增 `--player-extras-smoke <video>`、`--ui-shot chapters / speed / diagnostics / playback-settings / player-tools-extras` 分支与 `app_version` 相关显示。
+  - 验证：`flutter analyze` 0；`test/core_test.dart` 共 134 项（新增音轨记忆 JSON / DB 迁移重命名级联、章节索引与导航、延迟 / 倍速格式化、ReplayGain 解析、诊断隐私文本测试）。`--player-extras-smoke` 在真实多音轨 3 章节 MKV 上验证：默认音轨 1 → 选中文 2 → 重载恢复 2 → 退出进程重开后 `selectedBefore=2` 且 `verifyOnlyPass=true`；`audio-delay` 0.300 / -0.300 / 0.000；`replaygain` track / album / no、`replaygain-clip=yes`；章节 3 章读取、下一章到中段（3566ms）、上一章回第 1 章；诊断 `d3d11va-copy` / `auto-safe` / `nv12` / `bt.709/bt.1886` / `1280×720` / 丢帧 0 / 首帧约 371ms，复制文本不含路径或标题。`--ui-shot chapters / speed / diagnostics / playback-settings / player-tools-extras` 截图检查；`video-tone` 重新截图确认对比按钮。未验证听感 / 响度计量、真实鼠标长按对比、4K / HDR / 10bit、P1-4 预设管理、P1-5 截图录制一致性、P1-9 自定义快捷键与 P2 / AI。主程序版本号 0.37.17+55。
 
 ## 2. 能力提供方（Provider）与可选组件包（Pack）
 

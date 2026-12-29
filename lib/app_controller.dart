@@ -34,6 +34,7 @@ import 'services/local_translation_installer.dart';
 import 'services/loop_range.dart';
 import 'services/media_cover.dart';
 import 'services/playlist_queue.dart';
+import 'services/playback_extras.dart';
 import 'services/playback_loop_mode.dart';
 import 'services/providers.dart';
 import 'services/recording.dart';
@@ -164,6 +165,14 @@ class LumareelController extends ChangeNotifier with TrayListener {
   final Map<String, VideoToneSettings> _videoToneByPath = {};
   bool videoToneHdrGuard = true;
   bool currentVideoIsHdr = false;
+  int audioDelayMs = 0;
+  ReplayGainMode replayGainMode = ReplayGainMode.off;
+  List<PlaybackChapter> chapters = const [];
+  PlaybackDiagnostics? diagnostics;
+  int? firstFrameLatencyMs;
+  DateTime? _openStartedAt;
+  String? _audioMemoryAppliedForPath;
+  final Map<String, AudioTrackMemory> _audioTrackPrefs = {};
 
   VideoToneSettings? videoToneOverrideFor(String path) =>
       _videoToneByPath[path];
@@ -181,6 +190,26 @@ class LumareelController extends ChangeNotifier with TrayListener {
 
   bool get currentVideoHasToneOverride =>
       current != null && _videoToneByPath.containsKey(current!.path);
+
+  AudioTrackMemory? audioTrackMemoryFor(String path) => _audioTrackPrefs[path];
+
+  bool get currentAudioTrackRemembered =>
+      current != null && _audioTrackPrefs.containsKey(current!.path);
+
+  int get currentChapterIndex =>
+      chapterIndexAt(chapters, position.inMilliseconds);
+
+  PlaybackChapter? get currentChapter {
+    final index = currentChapterIndex;
+    if (index < 0 || index >= chapters.length) return null;
+    return chapters[index];
+  }
+
+  PlaybackChapter? get nextChapter =>
+      nextPlaybackChapter(chapters, position.inMilliseconds);
+
+  PlaybackChapter? get previousChapter =>
+      previousPlaybackChapter(chapters, position.inMilliseconds);
 
   /// Built-in cleanup plus private scene profiles loaded from
   /// `<app support>/subtitle_profiles/*.json`.
@@ -816,8 +845,15 @@ class LumareelController extends ChangeNotifier with TrayListener {
     _videoToneByPath
       ..clear()
       ..addAll(_db.loadVideoTones());
+    _audioTrackPrefs
+      ..clear()
+      ..addAll(_db.loadAudioTrackPreferences());
     videoToneGlobal = VideoToneSettings.fromMap(settings['videoToneGlobal']);
     videoToneHdrGuard = (settings['videoToneHdrGuard'] as bool?) ?? true;
+    audioDelayMs = ((settings['audioDelayMs'] as num?)?.toInt() ?? 0)
+        .clamp(-5000, 5000)
+        .toInt();
+    replayGainMode = replayGainModeFromSetting(settings['replayGainMode']);
     volume = ((settings['volume'] as num?)?.toDouble() ?? 1.0).clamp(0.0, 1.0);
     // Legacy builds persisted 0 after pressing the mute button. Treat that as
     // muted with a sensible restore level; future mute toggles never overwrite
@@ -956,6 +992,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
     try {
       await player.setVolume(playerVolumeFromNormalized(volume));
       await player.setRate(speed);
+      await _applyAudioDelay();
+      await _applyReplayGain();
     } catch (_) {
       // Re-applied when a media item is opened.
     }
@@ -1283,6 +1321,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
       audioTracks = options;
       selectedAudioTrackId = player.state.track.audio.id;
       _notify();
+      unawaited(_syncSelectedAudioTrackFromMpv());
+      unawaited(_restoreAudioTrackMemoryForCurrent());
     });
     _trackSub = player.stream.track.listen((track) {
       if (selectedAudioTrackId == track.audio.id) return;
@@ -1290,6 +1330,12 @@ class LumareelController extends ChangeNotifier with TrayListener {
       _notify();
     });
     _widthSub = player.stream.width.listen((value) {
+      if (value != null && value > 0 && _openStartedAt != null) {
+        firstFrameLatencyMs = DateTime.now()
+            .difference(_openStartedAt!)
+            .inMilliseconds;
+        _openStartedAt = null;
+      }
       if (videoWidth == value) return;
       videoWidth = value;
       _notify();
@@ -2053,6 +2099,11 @@ class LumareelController extends ChangeNotifier with TrayListener {
 
     current = item;
     currentVideoIsHdr = false;
+    chapters = const [];
+    diagnostics = null;
+    firstFrameLatencyMs = null;
+    _openStartedAt = null;
+    _audioMemoryAppliedForPath = null;
     currentRemoteSourceUrl = item.isRemote ? item.path : null;
     currentRemoteStreamUrl = item.isRemote ? (streamUrl ?? item.path) : null;
     videoSurfaceRevision++;
@@ -2126,6 +2177,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     }
 
     try {
+      _openStartedAt = DateTime.now();
       await player.open(
         Media(item.isRemote ? (streamUrl ?? item.path) : item.path),
         play: autoplay,
@@ -2134,13 +2186,17 @@ class LumareelController extends ChangeNotifier with TrayListener {
       // mpv's automatic sidecar rendering so the same SRT is not drawn twice.
       await player.setSubtitleTrack(mk.SubtitleTrack.no());
       await applyCurrentVideoTone();
+      await _applyAudioDelay();
+      await _applyReplayGain();
       unawaited(_refreshVideoHdrAfterOpen(item.path));
+      unawaited(_refreshChaptersAfterOpen(item.path));
       if (!item.isRemote && !item.transient) await _loadSubtitleFor(item);
       _lastSavedAt = DateTime.now();
       _persistMedia(item);
       loading = false;
       _notify();
     } catch (exception) {
+      _openStartedAt = null;
       loading = false;
       playing = false;
       error = '无法打开视频：$exception';
@@ -2322,6 +2378,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     try {
       await player.setAudioTrack(target);
       selectedAudioTrackId = id;
+      await _rememberAudioTrack(target);
       _notify();
       String label = id;
       for (final option in audioTracks) {
@@ -2333,6 +2390,136 @@ class LumareelController extends ChangeNotifier with TrayListener {
       _setNotice('已切换音轨：$label');
     } catch (exception) {
       _setNotice('切换音轨失败：$exception');
+    }
+  }
+
+  String _audioTrackLabel(String id) {
+    for (final option in audioTracks) {
+      if (option.id == id) return option.label;
+    }
+    return id;
+  }
+
+  /// media_kit can report `auto` while paused even after the audio tracks are
+  /// known; ask mpv for the resolved track id so UI chips and memory matching
+  /// highlight/select the actual track. Best effort only.
+  Future<void> _syncSelectedAudioTrackFromMpv() async {
+    if (audioTracks.isEmpty) return;
+    try {
+      final dynamic native = player.platform;
+      if (native == null) return;
+      var id = '${await native.getProperty('current-tracks/audio/id')}'.trim();
+      if (id.isEmpty || id == 'auto' || id == 'no') {
+        id = '${await native.getProperty('aid')}'.trim();
+      }
+      if (id.isEmpty || id == 'auto' || id == 'no') return;
+      if (!audioTracks.any((track) => track.id == id)) return;
+      if (selectedAudioTrackId == id) return;
+      selectedAudioTrackId = id;
+      _notify();
+    } catch (_) {
+      // Older mpv builds may not expose these properties; track stream wins.
+    }
+  }
+
+  /// Persists the selected audio track for local library media only. Remote
+  /// and transient downloads keep the current selection in memory.
+  Future<void> _rememberAudioTrack(AudioTrack track) async {
+    final media = current;
+    if (media == null || media.isRemote || media.transient) return;
+    final candidates = player.state.tracks.audio
+        .where((item) => item.id != 'auto' && item.id != 'no')
+        .toList();
+    final order = candidates.indexWhere((item) => item.id == track.id);
+    final memory = AudioTrackMemory(
+      trackId: track.id,
+      language: (track.language ?? '').trim(),
+      title: (track.title ?? '').trim(),
+      order: order < 0 ? 0 : order,
+    );
+    _audioTrackPrefs[media.path] = memory;
+    _audioMemoryAppliedForPath = media.path;
+    try {
+      _db.saveAudioTrackPreference(media.path, memory);
+    } catch (_) {
+      // Keep the in-memory preference even if the database write fails.
+    }
+  }
+
+  Future<void> _restoreAudioTrackMemoryForCurrent() async {
+    final media = current;
+    if (media == null || media.isRemote || media.transient) return;
+    final path = media.path;
+    if (_audioMemoryAppliedForPath == path) return;
+    final memory = _audioTrackPrefs[path];
+    if (memory == null) {
+      _audioMemoryAppliedForPath = path;
+      return;
+    }
+    if (audioTracks.isEmpty) return;
+    _audioMemoryAppliedForPath = path;
+    final candidates = player.state.tracks.audio
+        .where((item) => item.id != 'auto' && item.id != 'no')
+        .toList();
+    AudioTrack? match;
+    for (final track in candidates) {
+      if (track.id == memory.trackId) {
+        match = track;
+        break;
+      }
+    }
+    if (match == null && memory.title.isNotEmpty) {
+      final title = memory.title.toLowerCase();
+      final language = memory.language.toLowerCase();
+      for (final track in candidates) {
+        final trackTitle = (track.title ?? '').trim().toLowerCase();
+        final trackLanguage = (track.language ?? '').trim().toLowerCase();
+        if (trackTitle == title &&
+            (language.isEmpty || trackLanguage == language)) {
+          match = track;
+          break;
+        }
+      }
+    }
+    if (match == null && memory.language.isNotEmpty) {
+      final language = memory.language.toLowerCase();
+      final sameLanguage = candidates
+          .where(
+            (track) => (track.language ?? '').trim().toLowerCase() == language,
+          )
+          .toList();
+      if (sameLanguage.isNotEmpty) {
+        match = sameLanguage[memory.order.clamp(0, sameLanguage.length - 1)];
+      }
+    }
+    if (match == null) return;
+    final alreadySelected = player.state.track.audio.id == match.id;
+    if (!alreadySelected) {
+      try {
+        await player.setAudioTrack(match);
+      } catch (_) {
+        return;
+      }
+    }
+    final restored = match;
+    selectedAudioTrackId = restored.id;
+    final order = candidates.indexWhere((item) => item.id == restored.id);
+    final updated = AudioTrackMemory(
+      trackId: restored.id,
+      language: (restored.language ?? '').trim(),
+      title: (restored.title ?? '').trim(),
+      order: order < 0 ? 0 : order,
+    );
+    if (updated != memory) {
+      _audioTrackPrefs[path] = updated;
+      try {
+        _db.saveAudioTrackPreference(path, updated);
+      } catch (_) {}
+    }
+    if (current?.path != path) return;
+    _notify();
+    if (!alreadySelected) {
+      _setNotice('已恢复上次音轨：${_audioTrackLabel(restored.id)}');
     }
   }
 
@@ -2435,14 +2622,29 @@ class LumareelController extends ChangeNotifier with TrayListener {
     _setNotice('音量 ${(next * 100).round()}%');
   }
 
+  /// Sets playback speed within 0.25x–3.0x (0.05x granularity). When [persist]
+  /// is false the new speed is previewed live (used while dragging the slider)
+  /// without writing app settings on every tick.
+  Future<void> setSpeed(double value, {bool persist = true}) async {
+    if (holdingSpeed) return;
+    final normalized =
+        (value.clamp(0.25, 3.0).toDouble() * 100).round() / 100.0;
+    speed = normalized;
+    try {
+      await player.setRate(speed);
+    } catch (_) {}
+    if (persist) {
+      await _saveSettings();
+      _setNotice('播放速度：${formatPlaybackSpeed(speed)}');
+    }
+    _notify();
+  }
+
   Future<void> cycleSpeed() async {
     if (holdingSpeed) return;
     const speeds = [0.75, 1.0, 1.25, 1.5, 2.0];
     final index = speeds.indexOf(speed);
-    speed = speeds[(index + 1) % speeds.length];
-    await player.setRate(speed);
-    unawaited(_saveSettings());
-    _setNotice('播放速度：${speed}x');
+    await setSpeed(speeds[(index + 1) % speeds.length]);
   }
 
   /// Long-press on the video temporarily speeds playback to 2× without
@@ -2466,7 +2668,228 @@ class LumareelController extends ChangeNotifier with TrayListener {
       await player.setRate(speed);
     } catch (_) {}
     _notify();
-    _setNotice('已恢复 ${speed}x');
+    _setNotice('已恢复 ${formatPlaybackSpeed(speed)}');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Audio delay / ReplayGain (global playback preferences)
+  // ---------------------------------------------------------------------------
+
+  Future<void> _applyAudioDelay() async {
+    try {
+      final dynamic native = player.platform;
+      if (native == null) return;
+      await native.setProperty(
+        'audio-delay',
+        (audioDelayMs / 1000).toStringAsFixed(3),
+      );
+    } catch (_) {
+      // Older/unsupported platforms keep playing without audio delay control.
+    }
+  }
+
+  Future<void> _applyReplayGain() async {
+    try {
+      final dynamic native = player.platform;
+      if (native == null) return;
+      await native.setProperty('replaygain', replayGainMode.mpvValue);
+      await native.setProperty(
+        'replaygain-clip',
+        replayGainMode == ReplayGainMode.off ? 'no' : 'yes',
+      );
+    } catch (_) {
+      // ReplayGain depends on the bundled libmpv build.
+    }
+  }
+
+  Future<void> setAudioDelayMs(int value) async {
+    final next = value.clamp(-5000, 5000).toInt();
+    if (next == audioDelayMs) return;
+    audioDelayMs = next;
+    await _applyAudioDelay();
+    await _saveSettings();
+    _notify();
+    _setNotice(
+      next == 0
+          ? '音频延迟已归零'
+          : '音频延迟：${formatAudioDelayMs(next)}（${next > 0 ? '声音更晚' : '声音更早'}）',
+    );
+  }
+
+  Future<void> adjustAudioDelay(int deltaMs) =>
+      setAudioDelayMs(audioDelayMs + deltaMs);
+
+  Future<void> resetAudioDelay() => setAudioDelayMs(0);
+
+  Future<void> setReplayGainMode(ReplayGainMode mode) async {
+    if (replayGainMode == mode) return;
+    replayGainMode = mode;
+    await _applyReplayGain();
+    await _saveSettings();
+    _notify();
+    _setNotice(
+      mode == ReplayGainMode.off
+          ? 'ReplayGain 已关闭'
+          : 'ReplayGain：${mode.label}（仅对带标签文件生效）',
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Embedded chapters (read-only, memory only)
+  // ---------------------------------------------------------------------------
+
+  Future<void> _refreshChaptersAfterOpen(String path) async {
+    for (final delay in const [
+      Duration(milliseconds: 350),
+      Duration(milliseconds: 900),
+    ]) {
+      await Future<void>.delayed(delay);
+      if (current?.path != path) return;
+      await refreshCurrentChapters();
+      if (chapters.isNotEmpty) return;
+    }
+  }
+
+  /// Reads `chapter-list/count` and each chapter's title/time from libmpv.
+  /// Titles are optional; missing titles become `第 N 章`. Empty results clear
+  /// the list without showing an error.
+  Future<void> refreshCurrentChapters() async {
+    final path = current?.path;
+    if (path == null) {
+      if (chapters.isNotEmpty) {
+        chapters = const [];
+        _notify();
+      }
+      return;
+    }
+    try {
+      final dynamic native = player.platform;
+      if (native == null) return;
+      final countRaw = await native.getProperty('chapter-list/count');
+      final count = int.tryParse('$countRaw'.trim()) ?? 0;
+      final loaded = <PlaybackChapter>[];
+      for (var i = 0; i < count && i < 1000; i++) {
+        final titleRaw = await native.getProperty('chapter-list/$i/title');
+        final timeRaw = await native.getProperty('chapter-list/$i/time');
+        final seconds = double.tryParse('$timeRaw'.trim()) ?? 0;
+        loaded.add(
+          PlaybackChapter(
+            index: i,
+            title: '$titleRaw'.trim(),
+            timeMs: (seconds * 1000).round().clamp(0, 1 << 40).toInt(),
+          ),
+        );
+      }
+      if (current?.path != path) return;
+      loaded.sort((a, b) => a.timeMs.compareTo(b.timeMs));
+      chapters = [
+        for (var i = 0; i < loaded.length; i++)
+          PlaybackChapter(
+            index: i,
+            title: loaded[i].title,
+            timeMs: loaded[i].timeMs,
+          ),
+      ];
+      _notify();
+    } catch (_) {
+      if (current?.path == path && chapters.isNotEmpty) {
+        chapters = const [];
+        _notify();
+      }
+    }
+  }
+
+  Future<void> goToChapter(PlaybackChapter chapter) async {
+    await seekTo(Duration(milliseconds: chapter.timeMs));
+    _setNotice('章节：${chapter.displayTitle}');
+  }
+
+  Future<void> goToNextChapter() async {
+    final chapter = nextChapter;
+    if (chapter == null) {
+      _setNotice(chapters.isEmpty ? '当前视频没有内嵌章节' : '已是最后一章');
+      return;
+    }
+    await goToChapter(chapter);
+  }
+
+  Future<void> goToPreviousChapter() async {
+    final chapter = previousChapter;
+    if (chapter == null) {
+      _setNotice(chapters.isEmpty ? '当前视频没有内嵌章节' : '已是第一章');
+      return;
+    }
+    await goToChapter(chapter);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Playback diagnostics (read-only, no paths/titles)
+  // ---------------------------------------------------------------------------
+
+  Future<PlaybackDiagnostics> readPlaybackDiagnostics() async {
+    Future<String> read(String key) async {
+      try {
+        final dynamic native = player.platform;
+        if (native == null) return '';
+        final value = await native.getProperty(key);
+        return '$value'.trim();
+      } catch (_) {
+        return '';
+      }
+    }
+
+    int parseInt(String value) {
+      final parsed = num.tryParse(value.trim());
+      return parsed == null || !parsed.isFinite ? 0 : parsed.toInt();
+    }
+
+    String cleanCodec(String value) =>
+        value.replaceAll(RegExp(r'\s+\(\(null\)\)$'), '').trim();
+
+    final values = <String, String>{};
+    for (final key in const [
+      'hwdec-current',
+      'hwdec',
+      'current-vo',
+      'video-params/pixelformat',
+      'video-params/primaries',
+      'video-params/gamma',
+      'video-params/sig-peak',
+      'video-codec',
+      'audio-codec',
+      'container-fps',
+      'estimated-vf-fps',
+      'frame-drop-count',
+      'decoder-frame-drop-count',
+      'width',
+      'height',
+      'audio-params/channel-count',
+    ]) {
+      values[key] = await read(key);
+    }
+    final snapshot = PlaybackDiagnostics(
+      hwdecCurrent: values['hwdec-current'] ?? '',
+      hwdecRequested: values['hwdec'] ?? '',
+      vo: values['current-vo'] ?? '',
+      pixelFormat: values['video-params/pixelformat'] ?? '',
+      primaries: values['video-params/primaries'] ?? '',
+      gamma: values['video-params/gamma'] ?? '',
+      sigPeak: values['video-params/sig-peak'] ?? '',
+      videoCodec: cleanCodec(values['video-codec'] ?? ''),
+      audioCodec: cleanCodec(values['audio-codec'] ?? ''),
+      containerFps: values['container-fps'] ?? '',
+      estimatedVfFps: values['estimated-vf-fps'] ?? '',
+      frameDrops: parseInt(values['frame-drop-count'] ?? ''),
+      decoderDrops: parseInt(values['decoder-frame-drop-count'] ?? ''),
+      width: parseInt(values['width'] ?? ''),
+      height: parseInt(values['height'] ?? ''),
+      audioChannels: parseInt(values['audio-params/channel-count'] ?? ''),
+      firstFrameMs: firstFrameLatencyMs,
+      isHdr: currentVideoIsHdr,
+    );
+    diagnostics = snapshot;
+    _notify();
+    return snapshot;
   }
 
   void toggleSubtitles() {
@@ -3930,6 +4353,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     _library.removeWhere((entry) => entry.path == item.path);
     _db.deleteMedia(item.path);
     _videoToneByPath.remove(item.path);
+    _audioTrackPrefs.remove(item.path);
     _reloadCollections();
     _notify();
   }
@@ -5009,6 +5433,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
             _db.renameMediaPath(oldPath, newPath, title: newTitle);
             final toneOverride = _videoToneByPath.remove(oldPath);
             if (toneOverride != null) _videoToneByPath[newPath] = toneOverride;
+            final audioPref = _audioTrackPrefs.remove(oldPath);
+            if (audioPref != null) _audioTrackPrefs[newPath] = audioPref;
             final oldItem = _library[index];
             _library[index] = oldItem.copyWith(path: newPath, title: newTitle);
             final queue = _playQueue;
@@ -6509,6 +6935,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
         'longAudioChunkingEnabled': longAudioChunkingEnabled,
         'videoToneGlobal': videoToneGlobal.toMap(),
         'videoToneHdrGuard': videoToneHdrGuard,
+        'audioDelayMs': audioDelayMs,
+        'replayGainMode': replayGainMode.name,
         'subtitleProfile': subtitleProfileId,
         'subtitleProfileIds': subtitleProfileIds,
         'minimizeToTray': minimizeToTray,

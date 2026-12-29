@@ -34,6 +34,7 @@ import 'models/playback_segments.dart';
 import 'models/subtitle_task.dart';
 import 'services/download_utils.dart';
 import 'services/lumareel_database.dart';
+import 'services/playback_extras.dart';
 import 'services/playback_loop_mode.dart';
 import 'services/series_grouping.dart';
 import 'services/ytdlp_service.dart';
@@ -50,6 +51,7 @@ import 'ui/library_series_dialog.dart';
 import 'ui/media_settings_dialog.dart';
 import 'ui/player_page.dart';
 import 'ui/player_tools.dart';
+import 'ui/playback_extras_dialog.dart';
 import 'ui/resolver_guide_dialog.dart';
 import 'ui/segments_dialog.dart';
 import 'ui/subtitle_dialog.dart';
@@ -76,6 +78,7 @@ const Set<String> _devInvocationFlags = {
   '--tools-smoke',
   '--volume-smoke',
   '--tone-smoke',
+  '--player-extras-smoke',
   '--loop-smoke',
   '--loop-edit-shot',
   '--download-smoke',
@@ -325,6 +328,13 @@ Future<void> main(List<String> args) async {
         ? args[toneSmokeIndex + 1]
         : '';
     unawaited(_runToneSmoke(controller, target));
+  }
+  final extrasSmokeIndex = args.indexOf('--player-extras-smoke');
+  if (extrasSmokeIndex >= 0) {
+    final target = extrasSmokeIndex + 1 < args.length
+        ? args[extrasSmokeIndex + 1]
+        : '';
+    unawaited(_runPlayerExtrasSmoke(controller, target));
   }
   if (args.contains('--loop-edit-shot')) {
     unawaited(_runLoopEditShot(controller));
@@ -998,6 +1008,180 @@ Future<void> _runToneSmoke(LumareelController controller, String target) async {
     result['error'] = '$exception';
   }
   await _writeSmokeResult('lumareel_tone_smoke.txt', result);
+  await controller.quitFromTray();
+}
+
+/// Exercises the 0.37.17 playback extras against a real libmpv instance:
+/// audio-track memory across reload, audio delay property readback, ReplayGain
+/// property readback, embedded chapter navigation and privacy-safe diagnostics.
+Future<void> _runPlayerExtrasSmoke(
+  LumareelController controller,
+  String target,
+) async {
+  await Future<void>.delayed(const Duration(seconds: 2));
+  final result = <String, Object?>{};
+  final verifyOnly = Platform.environment['LUMAREEL_EXTRAS_VERIFY_ONLY'] == '1';
+  try {
+    if (target.trim().isEmpty) {
+      result['error'] = 'no video path supplied';
+    } else {
+      await controller.openPath(target.trim(), autoplay: false);
+      for (
+        var i = 0;
+        i < 24 &&
+            (controller.audioTracks.length < 2 ||
+                controller.selectedAudioTrackId == null ||
+                controller.selectedAudioTrackId == 'auto');
+        i++
+      ) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      result['media'] = controller.current?.path;
+      result['audioCount'] = controller.audioTracks.length;
+      result['tracks'] = controller.audioTracks
+          .map((track) => track.displayName)
+          .join(' | ');
+      Future<String> readRaw(String key) async {
+        try {
+          final dynamic native = controller.player.platform;
+          return '${await native.getProperty(key)}';
+        } catch (exception) {
+          return 'error:$exception';
+        }
+      }
+
+      final selectedBefore = controller.selectedAudioTrackId;
+      result['selectedBefore'] = selectedBefore;
+      result['prop_currentTracksAudioId'] = await readRaw(
+        'current-tracks/audio/id',
+      );
+      result['prop_aid'] = await readRaw('aid');
+      final openedPath = controller.current?.path;
+      final memoryAtOpen = openedPath == null
+          ? null
+          : controller.audioTrackMemoryFor(openedPath);
+      result['memoryAtOpen'] = memoryAtOpen?.toMap().toString();
+      if (verifyOnly) {
+        result['verifyOnlySelected'] = selectedBefore;
+        result['verifyOnlyPass'] =
+            memoryAtOpen?.trackId == selectedBefore && selectedBefore == '2';
+        result['ok'] = result['verifyOnlyPass'] == true;
+        await _writeSmokeResult('lumareel_player_extras_smoke.txt', result);
+        await controller.quitFromTray();
+        return;
+      }
+
+      String? alternateId;
+      for (final track in controller.audioTracks.reversed) {
+        if (track.id != selectedBefore) {
+          alternateId = track.id;
+          break;
+        }
+      }
+      if (alternateId != null) {
+        await controller.selectAudioTrack(alternateId);
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+        result['selectedAfterPick'] = controller.selectedAudioTrackId;
+        final path = controller.current?.path;
+        final memory = path == null
+            ? null
+            : controller.audioTrackMemoryFor(path);
+        result['audioMemorySaved'] = memory?.toMap().toString();
+        await controller.reloadCurrentMedia();
+        for (
+          var i = 0;
+          i < 30 && controller.selectedAudioTrackId != alternateId;
+          i++
+        ) {
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        result['selectedAfterReload'] = controller.selectedAudioTrackId;
+        result['audioTrackRestored'] =
+            controller.selectedAudioTrackId == alternateId;
+        result['audioMemoryNotice'] = controller.notice;
+      } else {
+        result['audioTrackError'] = 'no alternate audio track';
+      }
+
+      await controller.seekTo(Duration.zero);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+
+      await controller.setAudioDelayMs(300);
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      result['audioDelayPlus_prop'] = await readRaw('audio-delay');
+      result['audioDelayPlus_label'] = formatAudioDelayMs(
+        controller.audioDelayMs,
+      );
+      await controller.setAudioDelayMs(-300);
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      result['audioDelayMinus_prop'] = await readRaw('audio-delay');
+      await controller.resetAudioDelay();
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      result['audioDelayReset_prop'] = await readRaw('audio-delay');
+
+      await controller.setReplayGainMode(ReplayGainMode.track);
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      result['replayGainTrack_prop'] = await readRaw('replaygain');
+      result['replayGainTrack_clip'] = await readRaw('replaygain-clip');
+      await controller.setReplayGainMode(ReplayGainMode.album);
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      result['replayGainAlbum_prop'] = await readRaw('replaygain');
+      await controller.setReplayGainMode(ReplayGainMode.off);
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      result['replayGainOff_prop'] = await readRaw('replaygain');
+
+      await controller.refreshCurrentChapters();
+      result['chapterCount'] = controller.chapters.length;
+      result['chapterTitles'] = controller.chapters
+          .map(
+            (chapter) =>
+                '${chapter.index + 1}:${chapter.displayTitle}@${chapter.timeMs}',
+          )
+          .join(' | ');
+      result['chapterCurrentAtZero'] =
+          controller.currentChapter?.displayTitle ?? '';
+      final beforeNextIndex = controller.currentChapterIndex;
+      if (controller.chapters.length >= 2) {
+        await controller.goToNextChapter();
+        await Future<void>.delayed(const Duration(milliseconds: 800));
+        result['chapterAfterNext'] =
+            controller.currentChapter?.displayTitle ?? '';
+        result['chapterPositionAfterNextMs'] =
+            controller.position.inMilliseconds;
+        result['chapterNextMatchesTarget'] =
+            controller.currentChapterIndex ==
+            (beforeNextIndex < 0 ? 0 : beforeNextIndex + 1);
+        await controller.goToPreviousChapter();
+        await Future<void>.delayed(const Duration(milliseconds: 800));
+        result['chapterAfterPreviousIndex'] = controller.currentChapterIndex;
+      }
+
+      final diagnostics = await controller.readPlaybackDiagnostics();
+      result['diag_hwdec'] = diagnostics.hwdecCurrent;
+      result['diag_hwdecRequested'] = diagnostics.hwdecRequested;
+      result['diag_vo'] = diagnostics.vo;
+      result['diag_pixelFormat'] = diagnostics.pixelFormat;
+      result['diag_primaries'] = diagnostics.primaries;
+      result['diag_gamma'] = diagnostics.gamma;
+      result['diag_resolution'] = diagnostics.resolution;
+      result['diag_containerFps'] = diagnostics.containerFps;
+      result['diag_frameDrops'] = diagnostics.frameDrops;
+      result['diag_firstFrameMs'] = diagnostics.firstFrameMs;
+      final copyText = diagnostics.toCopyText(version: '0.37.17-smoke');
+      result['diagCopy'] = copyText;
+      final currentMedia = controller.current;
+      result['diagCopyHasPathOrTitle'] =
+          copyText.contains(target.trim()) ||
+          (currentMedia != null && copyText.contains(currentMedia.title));
+      result['notice'] = controller.notice;
+      result['ok'] = true;
+    }
+  } catch (exception) {
+    result['error'] = '$exception';
+  }
+  await _writeSmokeResult('lumareel_player_extras_smoke.txt', result);
   await controller.quitFromTray();
 }
 
@@ -4974,6 +5158,35 @@ Future<void> _runUiShot(LumareelController controller, String target) async {
       } else if (target == 'translation-settings') {
         controller.setSection(AppSection.settings);
         await Future<void>.delayed(const Duration(milliseconds: 1600));
+      } else if (target == 'playback-settings') {
+        controller.setSection(AppSection.settings);
+        await Future<void>.delayed(const Duration(milliseconds: 1400));
+        final view = WidgetsBinding.instance.platformDispatcher.views.first;
+        final logicalSize = view.physicalSize / view.devicePixelRatio;
+        const pointer = 993;
+        WidgetsBinding.instance.handlePointerEvent(
+          const PointerAddedEvent(
+            pointer: pointer,
+            kind: PointerDeviceKind.mouse,
+          ),
+        );
+        for (var i = 0; i < 3; i++) {
+          WidgetsBinding.instance.handlePointerEvent(
+            PointerScrollEvent(
+              position: Offset(
+                logicalSize.width * 0.28,
+                logicalSize.height * 0.6,
+              ),
+              kind: PointerDeviceKind.mouse,
+              scrollDelta: const Offset(0, 200),
+            ),
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+        WidgetsBinding.instance.handlePointerEvent(
+          const PointerRemovedEvent(pointer: pointer),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 800));
       } else if (target == 'download-settings') {
         controller.setSection(AppSection.settings);
         await Future<void>.delayed(const Duration(milliseconds: 1200));
@@ -5015,6 +5228,44 @@ Future<void> _runUiShot(LumareelController controller, String target) async {
           unawaited(showPlayerToolsDialog(navContext, controller));
         }
         await Future<void>.delayed(const Duration(milliseconds: 1400));
+      } else if (target == 'player-tools-extras') {
+        await controller.openPath(first.path, autoplay: false);
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+        await controller.seekTo(const Duration(milliseconds: 3500));
+        await controller.pause();
+        controller.setSection(AppSection.player);
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        final navContext = _appNavigatorKey.currentContext;
+        if (navContext != null) {
+          unawaited(showPlayerToolsDialog(navContext, controller));
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 1000));
+        final view = WidgetsBinding.instance.platformDispatcher.views.first;
+        final logicalSize = view.physicalSize / view.devicePixelRatio;
+        const pointer = 994;
+        WidgetsBinding.instance.handlePointerEvent(
+          const PointerAddedEvent(
+            pointer: pointer,
+            kind: PointerDeviceKind.mouse,
+          ),
+        );
+        for (var i = 0; i < 2; i++) {
+          WidgetsBinding.instance.handlePointerEvent(
+            PointerScrollEvent(
+              position: Offset(
+                logicalSize.width * 0.5,
+                logicalSize.height * 0.45,
+              ),
+              kind: PointerDeviceKind.mouse,
+              scrollDelta: const Offset(0, 200),
+            ),
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+        WidgetsBinding.instance.handlePointerEvent(
+          const PointerRemovedEvent(pointer: pointer),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 900));
       } else if (target == 'subtitle-dialog') {
         controller.setSection(AppSection.player);
         await Future<void>.delayed(const Duration(milliseconds: 900));
@@ -5075,6 +5326,41 @@ Future<void> _runUiShot(LumareelController controller, String target) async {
           unawaited(showVideoToneDialog(navContext, controller));
         }
         await Future<void>.delayed(const Duration(milliseconds: 1400));
+      } else if (target == 'chapters') {
+        final shotMedia = (Platform.environment['LUMAREEL_SHOT_MEDIA'] ?? '')
+            .trim();
+        if (shotMedia.isNotEmpty) {
+          await controller.openPath(shotMedia, autoplay: false);
+          await Future<void>.delayed(const Duration(milliseconds: 1400));
+        }
+        controller.setSection(AppSection.player);
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+        await controller.refreshCurrentChapters();
+        result['chapterCount'] = controller.chapters.length;
+        result['chapterTitles'] = controller.chapters
+            .map((chapter) => chapter.displayTitle)
+            .join(' | ');
+        final navContext = _appNavigatorKey.currentContext;
+        if (navContext != null) {
+          unawaited(showChaptersDialog(navContext, controller));
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 1500));
+      } else if (target == 'speed') {
+        controller.setSection(AppSection.player);
+        await Future<void>.delayed(const Duration(milliseconds: 900));
+        final navContext = _appNavigatorKey.currentContext;
+        if (navContext != null) {
+          unawaited(showSpeedDialog(navContext, controller));
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 1400));
+      } else if (target == 'diagnostics') {
+        controller.setSection(AppSection.player);
+        await Future<void>.delayed(const Duration(milliseconds: 900));
+        final navContext = _appNavigatorKey.currentContext;
+        if (navContext != null) {
+          unawaited(showPlaybackDiagnosticsDialog(navContext, controller));
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 1800));
       } else if (target == 'library-series') {
         controller.setSection(AppSection.library);
         await Future<void>.delayed(const Duration(milliseconds: 900));

@@ -12,6 +12,7 @@ import '../models/media_item.dart';
 import '../models/bookmark.dart';
 import '../models/playback_segments.dart';
 import '../models/subtitle_task.dart';
+import 'playback_extras.dart';
 import 'video_tone.dart';
 
 /// Local SQLite store for Lumareel.
@@ -178,6 +179,14 @@ class LumareelDatabase {
         FOREIGN KEY (media_path) REFERENCES media(path) ON DELETE CASCADE
       );
     ''');
+    db.execute('''
+      CREATE TABLE IF NOT EXISTS media_audio_pref (
+        media_path TEXT PRIMARY KEY,
+        pref_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        FOREIGN KEY (media_path) REFERENCES media(path) ON DELETE CASCADE
+      );
+    ''');
     db.execute(
       'CREATE INDEX IF NOT EXISTS idx_media_series ON media(series_id);',
     );
@@ -204,7 +213,7 @@ class LumareelDatabase {
     _ensureColumn('subtitle_tasks', 'asr_model', 'TEXT');
     _ensureColumn('subtitle_tasks', 'translator_model', 'TEXT');
     _ensureColumn('subtitle_tasks', 'optimization_profile', 'TEXT');
-    db.execute('PRAGMA user_version = 13;');
+    db.execute('PRAGMA user_version = 14;');
   }
 
   void _ensureColumn(String table, String column, String definition) {
@@ -308,6 +317,10 @@ class LumareelDatabase {
         newPath,
         oldPath,
       ]);
+      db.execute(
+        'UPDATE media_audio_pref SET media_path = ? WHERE media_path = ?;',
+        [newPath, oldPath],
+      );
       db.execute('COMMIT;');
     } catch (_) {
       try {
@@ -362,6 +375,51 @@ class LumareelDatabase {
 
   void deleteVideoTone(String mediaPath) {
     _database.execute('DELETE FROM video_tone WHERE media_path = ?;', [
+      mediaPath,
+    ]);
+  }
+
+  /// Per-video audio track preferences keyed by media path. Cascades on media
+  /// deletion and is moved by [renameMediaPath].
+  Map<String, AudioTrackMemory> loadAudioTrackPreferences() {
+    final rows = _database.select(
+      'SELECT media_path, pref_json FROM media_audio_pref;',
+    );
+    final result = <String, AudioTrackMemory>{};
+    for (final row in rows) {
+      final path = row['media_path'] as String? ?? '';
+      if (path.isEmpty) continue;
+      try {
+        final pref = AudioTrackMemory.fromMap(
+          jsonDecode(row['pref_json'] as String? ?? '{}'),
+        );
+        if (pref.trackId.isNotEmpty) result[path] = pref;
+      } catch (_) {
+        // Ignore malformed rows; the default audio track remains usable.
+      }
+    }
+    return result;
+  }
+
+  void saveAudioTrackPreference(String mediaPath, AudioTrackMemory pref) {
+    _database.execute(
+      '''
+      INSERT INTO media_audio_pref (media_path, pref_json, updated_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT(media_path) DO UPDATE SET
+        pref_json = excluded.pref_json,
+        updated_at = excluded.updated_at;
+      ''',
+      [
+        mediaPath,
+        jsonEncode(pref.normalized().toMap()),
+        DateTime.now().millisecondsSinceEpoch,
+      ],
+    );
+  }
+
+  void deleteAudioTrackPreference(String mediaPath) {
+    _database.execute('DELETE FROM media_audio_pref WHERE media_path = ?;', [
       mediaPath,
     ]);
   }
