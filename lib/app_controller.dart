@@ -159,8 +159,11 @@ class LumareelController extends ChangeNotifier with TrayListener {
   bool subtitleOutline = true;
   SubtitleAudioEnhanceMode subtitleAudioEnhanceMode =
       SubtitleAudioEnhanceMode.voice;
+  bool longAudioChunkingEnabled = true;
   VideoToneSettings videoToneGlobal = const VideoToneSettings();
   final Map<String, VideoToneSettings> _videoToneByPath = {};
+  bool videoToneHdrGuard = true;
+  bool currentVideoIsHdr = false;
 
   VideoToneSettings? videoToneOverrideFor(String path) =>
       _videoToneByPath[path];
@@ -814,6 +817,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
       ..clear()
       ..addAll(_db.loadVideoTones());
     videoToneGlobal = VideoToneSettings.fromMap(settings['videoToneGlobal']);
+    videoToneHdrGuard = (settings['videoToneHdrGuard'] as bool?) ?? true;
     volume = ((settings['volume'] as num?)?.toDouble() ?? 1.0).clamp(0.0, 1.0);
     // Legacy builds persisted 0 after pressing the mute button. Treat that as
     // muted with a sensible restore level; future mute toggles never overwrite
@@ -861,6 +865,8 @@ class LumareelController extends ChangeNotifier with TrayListener {
     subtitleAudioEnhanceMode = savedAudioEnhance == null
         ? SubtitleAudioEnhanceMode.voice
         : subtitleAudioEnhanceModeFromSetting(savedAudioEnhance);
+    longAudioChunkingEnabled =
+        (settings['longAudioChunkingEnabled'] as bool?) ?? true;
     final savedSubtitleProfile = (settings['subtitleProfile'] as String? ?? '')
         .trim();
     final rawSubtitleProfileIds = settings['subtitleProfileIds'];
@@ -1452,6 +1458,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
       await player.open(Media(media.path), play: false);
       await player.setSubtitleTrack(mk.SubtitleTrack.no());
       await applyCurrentVideoTone();
+      unawaited(_refreshVideoHdrAfterOpen(media.path));
       await player.seek(target);
       await player.play();
     } catch (_) {
@@ -2045,6 +2052,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     }
 
     current = item;
+    currentVideoIsHdr = false;
     currentRemoteSourceUrl = item.isRemote ? item.path : null;
     currentRemoteStreamUrl = item.isRemote ? (streamUrl ?? item.path) : null;
     videoSurfaceRevision++;
@@ -2126,6 +2134,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
       // mpv's automatic sidecar rendering so the same SRT is not drawn twice.
       await player.setSubtitleTrack(mk.SubtitleTrack.no());
       await applyCurrentVideoTone();
+      unawaited(_refreshVideoHdrAfterOpen(item.path));
       if (!item.isRemote && !item.transient) await _loadSubtitleFor(item);
       _lastSavedAt = DateTime.now();
       _persistMedia(item);
@@ -3098,16 +3107,41 @@ class LumareelController extends ChangeNotifier with TrayListener {
     _setNotice('字幕识别音频增强：${subtitleAudioEnhanceLabel(mode)}');
   }
 
+  Future<void> setLongAudioChunkingEnabled(bool value) async {
+    if (longAudioChunkingEnabled == value) return;
+    longAudioChunkingEnabled = value;
+    _notify();
+    await _saveSettings();
+    _setNotice(value ? '长音频分段识别已开启（本地 Whisper，约 10 分钟以上）' : '长音频分段识别已关闭');
+  }
+
   /// Applies picture-tone properties directly to libmpv (through media_kit's
   /// NativePlayer). Failures are non-fatal: playback continues untouched.
-  Future<void> _applyVideoTone(VideoToneSettings tone) async {
+  Future<void> _applyVideoTone(
+    VideoToneSettings tone, {
+    bool force = false,
+  }) async {
     try {
       final dynamic native = player.platform;
       if (native == null) return;
       final settings = tone.normalized();
-      for (final entry in settings.toMpvProperties().entries) {
+      final guardedHdr =
+          currentVideoIsHdr &&
+          videoToneHdrGuard &&
+          !force &&
+          !currentVideoHasToneOverride &&
+          !settings.isNeutral;
+      final effective = guardedHdr ? VideoToneSettings.neutral : settings;
+      for (final entry in effective.toMpvProperties().entries) {
         await native.setProperty(entry.key, entry.value);
       }
+      final lut = effective.lutPath.trim();
+      final lutAvailable = lut.isNotEmpty && File(lut).existsSync();
+      final filterTone = lutAvailable
+          ? effective
+          : effective.copyWith(lutPath: '');
+      final graph = videoToneFilterChain(filterTone);
+      await native.setProperty('vf', graph.isEmpty ? '' : 'lavfi=[$graph]');
     } catch (_) {
       // Older/unsupported platforms keep playing without tone adjustments.
     }
@@ -3118,7 +3152,89 @@ class LumareelController extends ChangeNotifier with TrayListener {
   /// Live preview while a tone slider is moving; nothing is persisted until
   /// [saveVideoTone] is called.
   Future<void> previewVideoTone(VideoToneSettings tone) =>
-      _applyVideoTone(tone);
+      _applyVideoTone(tone, force: true);
+
+  /// Reads libmpv's video parameters and detects SDR/HDR for the HDR guard.
+  Future<void> _detectVideoHdr() async {
+    try {
+      final dynamic native = player.platform;
+      if (native == null) return;
+      final primaries = await native.getProperty('video-params/primaries');
+      final gamma = await native.getProperty('video-params/gamma');
+      final sigPeak = await native.getProperty('video-params/sig-peak');
+      final detected = mpvParamsIndicateHdr(
+        primaries: '$primaries',
+        gamma: '$gamma',
+        sigPeak: '$sigPeak',
+      );
+      if (currentVideoIsHdr != detected) {
+        currentVideoIsHdr = detected;
+        _notify();
+      }
+    } catch (_) {
+      // Keep previous detection when the properties are unavailable.
+    }
+  }
+
+  Future<void> _refreshVideoHdrAfterOpen(String path) async {
+    for (final delay in const [
+      Duration(milliseconds: 350),
+      Duration(milliseconds: 900),
+    ]) {
+      await Future<void>.delayed(delay);
+      if (current?.path != path) return;
+      await _detectVideoHdr();
+    }
+    if (current?.path == path) {
+      await _applyVideoTone(activeVideoTone);
+    }
+  }
+
+  Future<void> setVideoToneHdrGuard(bool value) async {
+    if (videoToneHdrGuard == value) return;
+    videoToneHdrGuard = value;
+    await _saveSettings();
+    _notify();
+    await _applyVideoTone(activeVideoTone);
+    _setNotice(
+      value ? 'HDR 保护已开启：全局影调不会自动用于 HDR 视频' : 'HDR 保护已关闭：全局影调也会用于 HDR 视频',
+    );
+  }
+
+  /// Copies a user-selected `.cube` file into the app-private `luts/` folder
+  /// with a filesystem-safe name. Returns the stored absolute path.
+  Future<String> importVideoToneLut(String sourcePath) async {
+    final source = File(sourcePath);
+    if (!await source.exists()) {
+      throw const FormatException('找不到 LUT 文件。');
+    }
+    if (!sourcePath.toLowerCase().endsWith('.cube')) {
+      throw const FormatException('仅支持 .cube 3D LUT 文件。');
+    }
+    final length = await source.length();
+    if (length <= 0 || length > 100 * 1024 * 1024) {
+      throw const FormatException('LUT 文件为空或超过 100 MB。');
+    }
+    final lines = await source.readAsLines();
+    final hasHeader = lines
+        .take(60)
+        .any((line) => line.trim().toLowerCase().startsWith('lut_3d_size'));
+    if (!hasHeader) {
+      throw const FormatException('不是有效的 .cube LUT（缺少 LUT_3D_SIZE）。');
+    }
+    final support = await getApplicationSupportDirectory();
+    final dir = Directory(p.join(support.path, 'luts'));
+    if (!await dir.exists()) await dir.create(recursive: true);
+    final rawBase = p.basenameWithoutExtension(sourcePath);
+    final safeBase = rawBase.replaceAll(RegExp(r'[^A-Za-z0-9._-]+'), '_');
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    final target = p.join(
+      dir.path,
+      '${safeBase.isEmpty ? 'lut' : safeBase}_$stamp.cube',
+    );
+    await source.copy(target);
+    return target;
+  }
 
   Future<void> saveVideoTone(
     VideoToneSettings tone, {
@@ -5767,6 +5883,23 @@ class LumareelController extends ChangeNotifier with TrayListener {
           promptOptimizer: promptOptimizer,
           promptStagesEnabled: promptStagesForCurrentEngineEnabled,
           audioEnhanceMode: subtitleAudioEnhanceMode,
+          chunkLongAudio: longAudioChunkingEnabled,
+          audioChunkSeconds:
+              int.tryParse(
+                Platform.environment['LUMAREEL_AUDIO_CHUNK_SECONDS'] ?? '',
+              ) ??
+              600,
+          audioChunkOverlapSeconds:
+              int.tryParse(
+                Platform.environment['LUMAREEL_AUDIO_CHUNK_OVERLAP_SECONDS'] ??
+                    '',
+              ) ??
+              2,
+          audioChunkConcurrency:
+              int.tryParse(
+                Platform.environment['LUMAREEL_AUDIO_CHUNK_CONCURRENCY'] ?? '',
+              ) ??
+              2,
         );
         recognized = await pipeline.recognize(
           task.mediaPath,
@@ -6373,7 +6506,9 @@ class LumareelController extends ChangeNotifier with TrayListener {
         'subtitlePositionVersion': subtitlePositionLayoutVersion,
         'subtitleOutline': subtitleOutline,
         'subtitleAudioEnhanceMode': subtitleAudioEnhanceMode.name,
+        'longAudioChunkingEnabled': longAudioChunkingEnabled,
         'videoToneGlobal': videoToneGlobal.toMap(),
+        'videoToneHdrGuard': videoToneHdrGuard,
         'subtitleProfile': subtitleProfileId,
         'subtitleProfileIds': subtitleProfileIds,
         'minimizeToTray': minimizeToTray,

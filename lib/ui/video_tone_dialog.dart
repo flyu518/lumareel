@@ -2,7 +2,9 @@
 
 import 'dart:async';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 
 import '../app_controller.dart';
 import '../services/video_tone.dart';
@@ -39,6 +41,7 @@ class _VideoToneDialogState extends State<_VideoToneDialog> {
   late VideoToneSettings _settings;
   Timer? _previewTimer;
   bool _saving = false;
+  String? _error;
 
   LumareelController get controller => widget.controller;
   bool get _canChooseScope => !widget.globalOnly && controller.current != null;
@@ -80,7 +83,48 @@ class _VideoToneDialogState extends State<_VideoToneDialog> {
 
   void _applyPreset(VideoTonePreset preset) {
     setState(() {
-      _settings = preset.settings;
+      _settings = preset.settings.copyWith(
+        lutPath: _settings.lutPath,
+        lutStrength: _settings.lutStrength,
+      );
+    });
+    _previewTimer?.cancel();
+    unawaited(controller.previewVideoTone(_settings));
+  }
+
+  Future<void> _importLut() async {
+    if (_saving) return;
+    try {
+      final file = await openFile(
+        acceptedTypeGroups: const [
+          XTypeGroup(label: '3D LUT (.cube)', extensions: ['cube']),
+        ],
+        confirmButtonText: '选择 LUT',
+      );
+      if (file == null) return;
+      final stored = await controller.importVideoToneLut(file.path);
+      if (!mounted) return;
+      setState(() {
+        _error = null;
+        _settings = _settings.copyWith(
+          lutPath: stored,
+          lutStrength: _settings.lutStrength <= 0 ? 100 : _settings.lutStrength,
+        );
+      });
+      _previewTimer?.cancel();
+      unawaited(controller.previewVideoTone(_settings));
+    } catch (exception) {
+      if (mounted) {
+        setState(() => _error = '导入 LUT 失败：$exception');
+      }
+    }
+  }
+
+  void _removeLut() {
+    if (_saving) return;
+    setState(() {
+      _error = null;
+      _settings = _settings.copyWith(lutPath: '');
     });
     _previewTimer?.cancel();
     unawaited(controller.previewVideoTone(_settings));
@@ -214,6 +258,10 @@ class _VideoToneDialogState extends State<_VideoToneDialog> {
                     color: _settings.isNeutral ? LColors.muted : LColors.accent,
                     dot: true,
                   ),
+                  if (controller.currentVideoIsHdr) ...[
+                    const SizedBox(width: 6),
+                    const LTag(label: 'HDR', color: LColors.amber, dot: true),
+                  ],
                   const Spacer(),
                   MiniIconButton(
                     icon: Icons.close_rounded,
@@ -224,7 +272,7 @@ class _VideoToneDialogState extends State<_VideoToneDialog> {
               ),
               const SizedBox(height: 5),
               const Text(
-                '使用 libmpv 原生 5 轴调节（亮度 / 对比度 / 饱和度 / Gamma / 色相），实时预览，不改动原视频文件或硬件解码路径。',
+                '5 个主轴走 libmpv 原生；色温 / 高光 / 阴影 / 锐化与 LUT 通过自建 lavfi 滤镜链叠加（可能影响硬解/性能）。实时预览，不改动原视频文件。',
                 style: TextStyle(
                   fontSize: 11.5,
                   color: LColors.muted2,
@@ -270,6 +318,35 @@ class _VideoToneDialogState extends State<_VideoToneDialog> {
                   ],
                 ),
               ],
+              if (controller.currentVideoIsHdr) ...[
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: LColors.amber.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(
+                      color: LColors.amber.withValues(alpha: 0.25),
+                    ),
+                  ),
+                  child: Text(
+                    controller.videoToneHdrGuard
+                        ? (_global
+                              ? '检测到 HDR 视频，HDR 保护已开启：全局影调不会自动应用；请切到「此视频」显式保存覆盖。'
+                              : '检测到 HDR 视频，HDR 保护已开启：此视频独立影调将显式应用；建议先切到原片对比。')
+                        : '检测到 HDR 视频，HDR 保护已关闭：全局/视频影调会直接应用，请自行评估亮度与色彩。',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: LColors.amber,
+                      height: 1.45,
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 9),
               Wrap(
                 spacing: 6,
@@ -285,7 +362,7 @@ class _VideoToneDialogState extends State<_VideoToneDialog> {
                           : LButtonKind.quiet,
                       tooltip: preset.id == 'original'
                           ? '全部轴归零，恢复原片观感'
-                          : '应用自研五轴预设（可继续微调）',
+                          : '应用自研影调预设（可继续微调；保留当前 LUT）',
                       onTap: _saving ? null : () => _applyPreset(preset),
                     ),
                 ],
@@ -326,9 +403,155 @@ class _VideoToneDialogState extends State<_VideoToneDialog> {
                         onChanged: (value) =>
                             _preview(_settings.copyWith(hue: value)),
                       ),
+                      _sliderRow(
+                        label: '色温',
+                        value: _settings.temperature,
+                        onChanged: (value) =>
+                            _preview(_settings.copyWith(temperature: value)),
+                      ),
+                      _sliderRow(
+                        label: '高光',
+                        value: _settings.highlights,
+                        onChanged: (value) =>
+                            _preview(_settings.copyWith(highlights: value)),
+                      ),
+                      _sliderRow(
+                        label: '阴影',
+                        value: _settings.shadows,
+                        onChanged: (value) =>
+                            _preview(_settings.copyWith(shadows: value)),
+                      ),
+                      _sliderRow(
+                        label: '锐化',
+                        value: _settings.sharpness,
+                        onChanged: (value) =>
+                            _preview(_settings.copyWith(sharpness: value)),
+                      ),
+                      const Divider(height: 18, color: LColors.line),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.auto_awesome_motion_rounded,
+                            size: 15,
+                            color: LColors.muted,
+                          ),
+                          const SizedBox(width: 6),
+                          const Text(
+                            '3D LUT（.cube）',
+                            style: TextStyle(fontSize: 12, color: LColors.text),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _settings.lutPath.trim().isEmpty
+                                  ? '未使用（仅使用上方滑块与预设）'
+                                  : p.basename(_settings.lutPath),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: LColors.muted2,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          LButton(
+                            key: const ValueKey('tone-lut-import'),
+                            label: _settings.lutPath.trim().isEmpty
+                                ? '导入 LUT…'
+                                : '更换 LUT…',
+                            height: 26,
+                            kind: LButtonKind.quiet,
+                            onTap: _saving ? null : _importLut,
+                          ),
+                          if (_settings.lutPath.trim().isNotEmpty) ...[
+                            const SizedBox(width: 4),
+                            LButton(
+                              key: const ValueKey('tone-lut-remove'),
+                              label: '移除',
+                              height: 26,
+                              kind: LButtonKind.quiet,
+                              onTap: _saving ? null : _removeLut,
+                            ),
+                          ],
+                        ],
+                      ),
+                      if (_settings.lutPath.trim().isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Row(
+                            children: [
+                              const SizedBox(
+                                width: 62,
+                                child: Text(
+                                  'LUT 强度',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: LColors.text,
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: SliderTheme(
+                                  data: SliderTheme.of(context).copyWith(
+                                    trackHeight: 3,
+                                    thumbShape: const RoundSliderThumbShape(
+                                      enabledThumbRadius: 6,
+                                    ),
+                                    overlayShape: const RoundSliderOverlayShape(
+                                      overlayRadius: 12,
+                                    ),
+                                    activeTrackColor: LColors.accent,
+                                    inactiveTrackColor: LColors.line,
+                                    thumbColor: LColors.accent,
+                                  ),
+                                  child: Slider(
+                                    value: _settings.lutStrength
+                                        .toDouble()
+                                        .clamp(0, 100),
+                                    min: 0,
+                                    max: 100,
+                                    divisions: 100,
+                                    onChanged: _saving
+                                        ? null
+                                        : (raw) => _preview(
+                                            _settings.copyWith(
+                                              lutStrength: raw.round(),
+                                            ),
+                                          ),
+                                  ),
+                                ),
+                              ),
+                              SizedBox(
+                                width: 42,
+                                child: Text(
+                                  '${_settings.lutStrength}%',
+                                  textAlign: TextAlign.right,
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: LColors.muted,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (_error != null) ...[
+                        const SizedBox(height: 5),
+                        Text(
+                          _error!,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: LColors.danger,
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 2),
                       Text(
-                        '$note 当前范围：$scopeLabel。调节仅作用于本机播放画面；截图/录制是否包含影调取决于 mpv 输出路径，本轮未单独验证。',
+                        '$note 当前范围：$scopeLabel。LUT 仅使用你主动导入的 .cube 文件（保存在应用数据 luts/）；LUT 与滤镜可能影响硬解/性能；截图/录制暂不包含影调。',
                         style: const TextStyle(
                           fontSize: 10.8,
                           color: LColors.muted2,

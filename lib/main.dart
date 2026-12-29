@@ -908,7 +908,20 @@ Future<void> _runToneSmoke(LumareelController controller, String target) async {
         }
       }
 
+      Future<String> readRaw(String name) async {
+        try {
+          final dynamic native = controller.player.platform;
+          final value = await native.getProperty(name);
+          return '$value';
+        } catch (exception) {
+          return 'error:$exception';
+        }
+      }
+
       await read('brightness');
+      result['hdrDetected'] = controller.currentVideoIsHdr;
+      result['primaries'] = await readRaw('video-params/primaries');
+      result['gamma'] = await readRaw('video-params/gamma');
       const perVideo = VideoToneSettings(
         brightness: 12,
         contrast: 8,
@@ -925,6 +938,39 @@ Future<void> _runToneSmoke(LumareelController controller, String target) async {
       result['perVideo_hue'] = await read('hue');
       result['overrideAfterSave'] = controller.currentVideoHasToneOverride;
 
+      final lutDir = await Directory.systemTemp.createTemp('lumareel_lut_');
+      final lutSource = File('${lutDir.path}/smoke_identity.cube');
+      await lutSource.writeAsString(
+        'TITLE "Smoke identity"\n'
+        'LUT_3D_SIZE 2\n'
+        '0.0 0.0 0.0\n1.0 0.0 0.0\n0.0 1.0 0.0\n1.0 1.0 0.0\n'
+        '0.0 0.0 1.0\n1.0 0.0 1.0\n0.0 1.0 1.0\n1.0 1.0 1.0\n',
+      );
+      final importedLut = await controller.importVideoToneLut(lutSource.path);
+      result['lutImported'] =
+          importedLut.endsWith('.cube') && await File(importedLut).exists();
+      final perVideoV2 = perVideo.copyWith(
+        temperature: 20,
+        highlights: 15,
+        shadows: -10,
+        sharpness: 25,
+        lutPath: importedLut,
+        lutStrength: 60,
+      );
+      await controller.saveVideoTone(perVideoV2, global: false);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      final vfV2 = await readRaw('vf');
+      result['vfV2'] = vfV2;
+      result['vfV2_hasTemperature'] = vfV2.contains('colortemperature');
+      result['vfV2_hasCurves'] = vfV2.contains('curves');
+      result['vfV2_hasUnsharp'] = vfV2.contains('unsharp');
+      result['vfV2_hasLut'] = vfV2.contains('lut3d');
+      result['vfV2_hasBlend'] = vfV2.contains('blend');
+      result['vfV2_hasError'] = vfV2.startsWith('error:');
+      try {
+        await lutDir.delete(recursive: true);
+      } catch (_) {}
+
       await controller.saveVideoTone(
         const VideoToneSettings(brightness: -5),
         global: true,
@@ -936,6 +982,7 @@ Future<void> _runToneSmoke(LumareelController controller, String target) async {
       await Future<void>.delayed(const Duration(milliseconds: 900));
       result['afterReload_brightness'] = await read('brightness');
       result['afterReload_contrast'] = await read('contrast');
+      result['afterReload_vf'] = await readRaw('vf');
 
       await controller.resetVideoToneForScope(global: false);
       await Future<void>.delayed(const Duration(milliseconds: 350));
@@ -944,6 +991,7 @@ Future<void> _runToneSmoke(LumareelController controller, String target) async {
       await controller.resetVideoToneForScope(global: true);
       await Future<void>.delayed(const Duration(milliseconds: 350));
       result['afterResetGlobal_brightness'] = await read('brightness');
+      result['afterResetGlobal_vf'] = await readRaw('vf');
       result['ok'] = true;
     }
   } catch (exception) {

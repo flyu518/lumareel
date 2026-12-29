@@ -953,8 +953,7 @@ class OpenAiCompatibleTranslationProvider
           ? (stage == SubtitlePromptStage.recognize ? 6 : 4)
           : (stage == SubtitlePromptStage.recognize ? 20 : 12);
       final maxChars = local ? 700 : 2800;
-      final lines = <String>[];
-      var fallbackCount = 0;
+      final batches = <(List<String>, List<String>)>[];
       var index = 0;
       while (index < texts.length) {
         final batchTexts = <String>[];
@@ -974,23 +973,65 @@ class OpenAiCompatibleTranslationProvider
           chars += weight;
           index++;
         }
-        final result = await _optimizePromptBatch(
-          client,
-          endpoint,
-          stage,
-          batchTexts,
-          batchSources,
-          targetLanguage,
-          prompt,
-          sceneContext,
-          terms,
-        );
-        lines.addAll(result.lines);
-        fallbackCount += result.fallbackCount;
+        batches.add((batchTexts, batchSources));
       }
+      final concurrency = batchConcurrency.clamp(1, 4);
+      if (concurrency <= 1 || batches.length <= 1) {
+        final lines = <String>[];
+        var fallbackCount = 0;
+        for (final batch in batches) {
+          final result = await _optimizePromptBatch(
+            client,
+            endpoint,
+            stage,
+            batch.$1,
+            batch.$2,
+            targetLanguage,
+            prompt,
+            sceneContext,
+            terms,
+          );
+          lines.addAll(result.lines);
+          fallbackCount += result.fallbackCount;
+        }
+        return SubtitlePromptOptimizationResult(
+          lines: lines,
+          fallbackCount: fallbackCount,
+        );
+      }
+      final batchResults = List<SubtitlePromptOptimizationResult?>.filled(
+        batches.length,
+        null,
+      );
+      var nextBatch = 0;
+      Future<void> worker() async {
+        while (true) {
+          final batchIndex = nextBatch++;
+          if (batchIndex >= batches.length) return;
+          final batch = batches[batchIndex];
+          batchResults[batchIndex] = await _optimizePromptBatch(
+            client,
+            endpoint,
+            stage,
+            batch.$1,
+            batch.$2,
+            targetLanguage,
+            prompt,
+            sceneContext,
+            terms,
+          );
+        }
+      }
+
+      await Future.wait([
+        for (var i = 0; i < concurrency && i < batches.length; i++) worker(),
+      ]);
       return SubtitlePromptOptimizationResult(
-        lines: lines,
-        fallbackCount: fallbackCount,
+        lines: [for (final result in batchResults) ...result!.lines],
+        fallbackCount: batchResults.fold(
+          0,
+          (sum, result) => sum + result!.fallbackCount,
+        ),
       );
     } finally {
       client.close(force: true);

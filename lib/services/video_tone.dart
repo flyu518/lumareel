@@ -1,5 +1,10 @@
-/// Five-axis picture tone controls mapped 1:1 to libmpv's native video
-/// equalizer properties. Values use mpv's -100..100 scale with 0 = neutral.
+/// Picture tone controls.
+///
+/// Five primary axes (brightness / contrast / saturation / gamma / hue) map
+/// directly to libmpv video equalizer properties. Four optional axes
+/// (temperature / highlights / shadows / sharpness) and a user-selected
+/// `.cube` LUT are rendered through a self-built FFmpeg `lavfi` chain applied
+/// as an mpv `vf` filter. All presets are original Lumareel parameters.
 class VideoToneSettings {
   const VideoToneSettings({
     this.brightness = 0,
@@ -7,6 +12,12 @@ class VideoToneSettings {
     this.saturation = 0,
     this.gamma = 0,
     this.hue = 0,
+    this.temperature = 0,
+    this.highlights = 0,
+    this.shadows = 0,
+    this.sharpness = 0,
+    this.lutPath = '',
+    this.lutStrength = 100,
   });
 
   final int brightness;
@@ -14,15 +25,44 @@ class VideoToneSettings {
   final int saturation;
   final int gamma;
   final int hue;
+  final int temperature;
+  final int highlights;
+  final int shadows;
+  final int sharpness;
+
+  /// Absolute path to a user-imported `.cube` LUT; empty means no LUT.
+  final String lutPath;
+  final int lutStrength;
 
   static const VideoToneSettings neutral = VideoToneSettings();
+
+  bool get usesLut => lutPath.trim().isNotEmpty && lutStrength > 0;
 
   bool get isNeutral =>
       brightness == 0 &&
       contrast == 0 &&
       saturation == 0 &&
       gamma == 0 &&
-      hue == 0;
+      hue == 0 &&
+      temperature == 0 &&
+      highlights == 0 &&
+      shadows == 0 &&
+      sharpness == 0 &&
+      !usesLut;
+
+  bool get hasNativeAxes =>
+      brightness != 0 ||
+      contrast != 0 ||
+      saturation != 0 ||
+      gamma != 0 ||
+      hue != 0;
+
+  bool get hasFilterAxes =>
+      temperature != 0 ||
+      highlights != 0 ||
+      shadows != 0 ||
+      sharpness != 0 ||
+      usesLut;
 
   VideoToneSettings copyWith({
     int? brightness,
@@ -30,6 +70,12 @@ class VideoToneSettings {
     int? saturation,
     int? gamma,
     int? hue,
+    int? temperature,
+    int? highlights,
+    int? shadows,
+    int? sharpness,
+    String? lutPath,
+    int? lutStrength,
   }) {
     return VideoToneSettings(
       brightness: brightness ?? this.brightness,
@@ -37,6 +83,12 @@ class VideoToneSettings {
       saturation: saturation ?? this.saturation,
       gamma: gamma ?? this.gamma,
       hue: hue ?? this.hue,
+      temperature: temperature ?? this.temperature,
+      highlights: highlights ?? this.highlights,
+      shadows: shadows ?? this.shadows,
+      sharpness: sharpness ?? this.sharpness,
+      lutPath: lutPath ?? this.lutPath,
+      lutStrength: lutStrength ?? this.lutStrength,
     );
   }
 
@@ -46,6 +98,12 @@ class VideoToneSettings {
     saturation: saturation.clamp(-100, 100),
     gamma: gamma.clamp(-100, 100),
     hue: hue.clamp(-100, 100),
+    temperature: temperature.clamp(-100, 100),
+    highlights: highlights.clamp(-100, 100),
+    shadows: shadows.clamp(-100, 100),
+    sharpness: sharpness.clamp(-100, 100),
+    lutPath: lutPath.trim(),
+    lutStrength: lutStrength.clamp(0, 100),
   );
 
   Map<String, dynamic> toMap() => {
@@ -54,6 +112,12 @@ class VideoToneSettings {
     'saturation': saturation,
     'gamma': gamma,
     'hue': hue,
+    'temperature': temperature,
+    'highlights': highlights,
+    'shadows': shadows,
+    'sharpness': sharpness,
+    'lutPath': lutPath,
+    'lutStrength': lutStrength,
   };
 
   static int _read(Object? raw) {
@@ -63,17 +127,26 @@ class VideoToneSettings {
 
   factory VideoToneSettings.fromMap(Object? raw) {
     if (raw is! Map) return VideoToneSettings.neutral;
+    final rawStrength = raw['lutStrength'];
+    final strength = rawStrength is num
+        ? rawStrength.round().clamp(0, 100)
+        : int.tryParse('${rawStrength ?? ''}'.trim())?.clamp(0, 100) ?? 100;
     return VideoToneSettings(
       brightness: _read(raw['brightness']),
       contrast: _read(raw['contrast']),
       saturation: _read(raw['saturation']),
       gamma: _read(raw['gamma']),
       hue: _read(raw['hue']),
+      temperature: _read(raw['temperature']),
+      highlights: _read(raw['highlights']),
+      shadows: _read(raw['shadows']),
+      sharpness: _read(raw['sharpness']),
+      lutPath: (raw['lutPath']?.toString() ?? '').trim(),
+      lutStrength: strength,
     );
   }
 
-  /// Properties for `NativePlayer.setProperty`. Values are decimal strings;
-  /// libmpv accepts the same range for brightness/contrast/saturation/gamma/hue.
+  /// Properties for `NativePlayer.setProperty` on the five native axes.
   Map<String, String> toMpvProperties() => {
     'brightness': '$brightness',
     'contrast': '$contrast',
@@ -82,21 +155,42 @@ class VideoToneSettings {
     'hue': '$hue',
   };
 
-  @override
-  bool operator ==(Object other) =>
-      other is VideoToneSettings &&
+  bool hasSameAxes(VideoToneSettings other) =>
       other.brightness == brightness &&
       other.contrast == contrast &&
       other.saturation == saturation &&
       other.gamma == gamma &&
-      other.hue == hue;
+      other.hue == hue &&
+      other.temperature == temperature &&
+      other.highlights == highlights &&
+      other.shadows == shadows &&
+      other.sharpness == sharpness;
 
   @override
-  int get hashCode => Object.hash(brightness, contrast, saturation, gamma, hue);
+  bool operator ==(Object other) =>
+      other is VideoToneSettings &&
+      hasSameAxes(other) &&
+      other.lutPath.trim() == lutPath.trim() &&
+      other.lutStrength == lutStrength;
+
+  @override
+  int get hashCode => Object.hash(
+    brightness,
+    contrast,
+    saturation,
+    gamma,
+    hue,
+    temperature,
+    highlights,
+    shadows,
+    sharpness,
+    lutPath.trim(),
+    lutStrength,
+  );
 
   @override
   String toString() =>
-      'VideoToneSettings(b=$brightness, c=$contrast, s=$saturation, g=$gamma, h=$hue)';
+      'VideoToneSettings(b=$brightness, c=$contrast, s=$saturation, g=$gamma, h=$hue, temp=$temperature, hi=$highlights, sh=$shadows, sharp=$sharpness, lut=$lutPath@$lutStrength)';
 }
 
 class VideoTonePreset {
@@ -111,8 +205,7 @@ class VideoTonePreset {
   final VideoToneSettings settings;
 }
 
-/// Self-developed presets derived from the five mpv-native axes (not copied
-/// from any third-party presets or LUTs).
+/// Self-developed presets (not copied from any third-party presets or LUTs).
 const List<VideoTonePreset> videoTonePresets = [
   VideoTonePreset(
     id: 'original',
@@ -127,17 +220,34 @@ const List<VideoTonePreset> videoTonePresets = [
       contrast: -6,
       saturation: -8,
       gamma: 6,
+      temperature: 4,
+      highlights: -5,
+      shadows: 6,
+      sharpness: -5,
     ),
   ),
   VideoTonePreset(
     id: 'vivid',
     label: '鲜明',
-    settings: VideoToneSettings(contrast: 8, saturation: 16),
+    settings: VideoToneSettings(
+      contrast: 8,
+      saturation: 16,
+      temperature: -3,
+      highlights: 4,
+      sharpness: 8,
+    ),
   ),
   VideoTonePreset(
     id: 'high_contrast',
     label: '高对比',
-    settings: VideoToneSettings(brightness: -2, contrast: 18, saturation: 6),
+    settings: VideoToneSettings(
+      brightness: -2,
+      contrast: 18,
+      saturation: 6,
+      highlights: 8,
+      shadows: -6,
+      sharpness: 6,
+    ),
   ),
   VideoTonePreset(
     id: 'cinematic',
@@ -147,13 +257,17 @@ const List<VideoTonePreset> videoTonePresets = [
       contrast: 12,
       saturation: -6,
       gamma: 4,
+      temperature: -3,
+      highlights: -4,
+      shadows: 4,
+      sharpness: 4,
     ),
   ),
 ];
 
 String? videoTonePresetIdFor(VideoToneSettings settings) {
   for (final preset in videoTonePresets) {
-    if (preset.settings == settings) return preset.id;
+    if (preset.settings.hasSameAxes(settings)) return preset.id;
   }
   return null;
 }
@@ -171,5 +285,81 @@ String videoToneSummary(VideoToneSettings settings) {
   add('饱和度', settings.saturation);
   add('Gamma', settings.gamma);
   add('色相', settings.hue);
+  add('色温', settings.temperature);
+  add('高光', settings.highlights);
+  add('阴影', settings.shadows);
+  add('锐化', settings.sharpness);
+  if (settings.usesLut) {
+    final pathParts = settings.lutPath
+        .replaceAll('\\', '/')
+        .split('/')
+        .where((part) => part.isNotEmpty)
+        .toList();
+    final name = pathParts.isEmpty ? null : pathParts.last;
+    parts.add('LUT ${name ?? '自定义'} ${settings.lutStrength}%');
+  }
   return parts.join(' · ');
+}
+
+String _formatCurvePoint(double value) {
+  final text = value.toStringAsFixed(3);
+  final trimmed = text
+      .replaceFirst(RegExp(r'0+$'), '')
+      .replaceFirst(RegExp(r'\.$'), '');
+  return trimmed.isEmpty ? '0' : trimmed;
+}
+
+/// Builds the FFmpeg `lavfi` graph for the optional axes + LUT. Returns an
+/// empty string when only the five native axes (or nothing) are active.
+/// The returned graph is passed to libmpv as `vf=lavfi=[<graph>]`; the LUT path
+/// is copied safely into single quotes with forward slashes.
+String videoToneFilterChain(VideoToneSettings settings) {
+  final s = settings.normalized();
+  final filters = <String>[];
+  if (s.temperature != 0) {
+    final kelvin = (6500 + s.temperature * 18).clamp(3500, 10000).round();
+    filters.add('colortemperature=temperature=$kelvin:pl=0.5');
+  }
+  if (s.highlights != 0 || s.shadows != 0) {
+    final low = s.shadows / 100.0;
+    final high = s.highlights / 100.0;
+    final p0 = _formatCurvePoint((low * 0.06).clamp(0.0, 0.16));
+    final p25 = _formatCurvePoint((0.25 + low * 0.06).clamp(0.12, 0.40));
+    final p75 = _formatCurvePoint((0.75 + high * 0.08).clamp(0.58, 0.90));
+    final p100 = _formatCurvePoint((1.0 + high * 0.02).clamp(0.90, 1.0));
+    filters.add("curves=master='0/$p0 0.25/$p25 0.5/0.5 0.75/$p75 1/$p100'");
+  }
+  if (s.sharpness != 0) {
+    final amount = (s.sharpness / 100.0 * 1.2).clamp(-2.0, 5.0);
+    filters.add('unsharp=5:5:${amount.toStringAsFixed(2)}:5:5:0');
+  }
+  final lut = s.lutPath.trim();
+  if (lut.isNotEmpty && s.lutStrength > 0) {
+    final escaped = lut.replaceAll('\\', '/').replaceAll("'", r"'\''");
+    final lutFilter = "lut3d=file='$escaped':interp=tetrahedral";
+    if (s.lutStrength >= 100) {
+      filters.add(lutFilter);
+      return filters.join(',');
+    }
+    final prefix = filters.isEmpty ? '' : '${filters.join(',')},';
+    return '$prefix'
+        'split=2[toneA][toneB];'
+        '[toneB]$lutFilter[toneC];'
+        '[toneA][toneC]blend=all_mode=normal:all_opacity=${(s.lutStrength / 100.0).toStringAsFixed(2)}';
+  }
+  return filters.join(',');
+}
+
+/// Conservative HDR detector from libmpv `video-params/*` values. Used only to
+/// protect HDR sources from automatic global tone; explicit per-video tone is
+/// still allowed.
+bool mpvParamsIndicateHdr({String? primaries, String? gamma, String? sigPeak}) {
+  final p = (primaries ?? '').toLowerCase();
+  final g = (gamma ?? '').toLowerCase();
+  if (p.contains('bt.2020') || p.contains('bt2020')) return true;
+  if (g.contains('pq') || g.contains('hlg') || g.contains('smpte2084')) {
+    return true;
+  }
+  final peak = double.tryParse((sigPeak ?? '').trim());
+  return peak != null && peak.isFinite && peak > 1.05;
 }

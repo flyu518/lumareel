@@ -604,6 +604,20 @@ class _SettingsPageState extends State<SettingsPage> {
                               height: 1.55,
                             ),
                           ),
+                          const SizedBox(height: 8),
+                          _SettingRow(
+                            title: 'HDR 保护',
+                            subtitle: '默认开启：检测到 HDR 视频时不自动应用全局影调；可在影调面板切到「此视频」显式保存覆盖。关闭后全局影调也会用于 HDR 视频（未做 HDR 实机校验，请自行对比）',
+                            trailing: Switch.adaptive(
+                              value: c.videoToneHdrGuard,
+                              activeTrackColor: LColors.accent,
+                              activeThumbColor: LColors.onAccent,
+                              onChanged: (value) async {
+                                await c.setVideoToneHdrGuard(value);
+                                if (mounted) setState(() {});
+                              },
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -809,6 +823,20 @@ class _SettingsPageState extends State<SettingsPage> {
                                     const SizedBox(width: 5),
                                 ],
                               ],
+                            ),
+                          ),
+                          const Divider(height: 20, color: LColors.line),
+                          _SettingRow(
+                            title: '长音频分段识别',
+                            subtitle: '仅本地 Whisper 且约 10 分钟以上生效：分段抽取 16k WAV 并行识别并按时间戳合并，可减少超长视频等待；分界处可能有极少重复/截断；云端 ASR 仍受 25MB 限制',
+                            trailing: Switch.adaptive(
+                              value: c.longAudioChunkingEnabled,
+                              activeTrackColor: LColors.accent,
+                              activeThumbColor: LColors.onAccent,
+                              onChanged: (value) async {
+                                await c.setLongAudioChunkingEnabled(value);
+                                if (mounted) setState(() {});
+                              },
                             ),
                           ),
                         ],
@@ -1323,7 +1351,8 @@ class _SettingsPageState extends State<SettingsPage> {
                           const SizedBox(height: 10),
                           const _InfoLine(
                             label: '版本',
-                            value: '0.37.15 · 影调基础面板（mpv 5 轴 + 预设 + 按视频保存）',
+                            value:
+                                '0.37.16 · 影调 v2（LUT/滤镜/HDR 保护）、译后质量门禁、长音频分段',
                           ),
                           const _InfoLine(
                             label: 'Flutter',

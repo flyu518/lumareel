@@ -41,6 +41,7 @@ import 'package:lumareel/services/subtitle_profile_store.dart';
 import 'package:lumareel/services/subtitle_timing.dart';
 import 'package:lumareel/ui/subtitle_overlay.dart';
 import 'package:lumareel/services/tool_manager.dart';
+import 'package:lumareel/services/translation_quality.dart';
 import 'package:lumareel/services/video_tone.dart';
 import 'package:lumareel/services/web_playback_resolver.dart';
 import 'package:lumareel/services/ytdlp_service.dart';
@@ -750,7 +751,7 @@ void main() {
         );
         expect(original, hasLength(2));
         final dual = parseSrt(await File(result.dualPath!).readAsString());
-        expect(dual.first.text, '翻译：你好\n你好');
+        expect(dual.first.text, '你好\n你好');
       } finally {
         await temp.delete(recursive: true);
       }
@@ -842,7 +843,7 @@ void main() {
           expect(result.originalPath, recognition.originalPath);
           expect(await File(result.translatedPath!).exists(), isTrue);
           final dual = parseSrt(await File(result.dualPath!).readAsString());
-          expect(dual.first.text, '翻译：你好\n你好');
+          expect(dual.first.text, '你好\n你好');
         } finally {
           await temp.delete(recursive: true);
         }
@@ -2632,6 +2633,130 @@ void main() {
     });
 
     test(
+      'sanitizes prompt leaks, refusals, numbering and wrong-script output',
+      () {
+        expect(
+          sanitizeTranslationOutput('以下是翻译：你好', targetLanguage: '简体中文').text,
+          '你好',
+        );
+        expect(
+          sanitizeTranslationOutput('1. 你好', targetLanguage: '简体中文').text,
+          '你好',
+        );
+        expect(
+          sanitizeTranslationOutput('你好 你好 你好 你好', targetLanguage: '简体中文').text,
+          '你好',
+        );
+        final refused = sanitizeTranslationOutput(
+          '抱歉，我无法翻译这段内容。',
+          targetLanguage: '简体中文',
+        );
+        expect(refused.text, '');
+        expect(refused.refusal, isTrue);
+        final wrongScript = sanitizeTranslationOutput(
+          'This is still English.',
+          targetLanguage: '简体中文',
+        );
+        expect(wrongScript.text, '');
+        expect(wrongScript.wrongScript, isTrue);
+        final normal = sanitizeTranslationOutput(
+          '这是一个正常的字幕翻译。',
+          targetLanguage: '简体中文',
+        );
+        expect(normal.text, '这是一个正常的字幕翻译。');
+        expect(normal.hadIssue, isFalse);
+        expect(
+          looksLikeWrongTargetScript('This is English', 'English'),
+          isFalse,
+        );
+        expect(looksLikeWrongTargetScript('这是中文', 'English'), isTrue);
+        expect(
+          sanitizeTranslationOutput(
+            'I cannot translate this content.',
+            targetLanguage: 'English',
+          ).text,
+          '',
+        );
+      },
+    );
+
+    test(
+      'builds contiguous long-audio chunk plans with read-ahead overlap',
+      () {
+        final plans = buildAudioChunkPlans(
+          durationMs: 4200,
+          chunkSeconds: 2,
+          overlapSeconds: 1,
+        );
+        expect(plans.map((plan) => plan.startMs).toList(), [0, 2000]);
+        expect(plans.map((plan) => plan.includeMs).toList(), [2000, 2200]);
+        expect(plans.map((plan) => plan.lengthMs).toList(), [3000, 2200]);
+        expect(plans.map((plan) => plan.isLast).toList(), [false, true]);
+        expect(wavDurationMsFromBytes(44 + 32000), 1000);
+      },
+    );
+
+    test('pipeline chunks long local audio and offsets timestamps', () async {
+      final appData = Platform.environment['APPDATA'];
+      final ffmpeg = appData == null
+          ? ''
+          : p.join(appData, 'com.lumareel', 'lumareel', 'tools', 'ffmpeg.exe');
+      if (ffmpeg.isEmpty || !File(ffmpeg).existsSync()) {
+        markTestSkipped('ffmpeg tool not installed on this machine');
+        return;
+      }
+      final temp = await Directory.systemTemp.createTemp(
+        'lumareel_chunk_pipeline_test_',
+      );
+      try {
+        final video = p.join(temp.path, 'long.mp4');
+        final make = await Process.run(ffmpeg, [
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-y',
+          '-f',
+          'lavfi',
+          '-i',
+          'color=c=black:s=64x64:d=4',
+          '-f',
+          'lavfi',
+          '-i',
+          'sine=frequency=440:duration=4',
+          '-shortest',
+          video,
+        ]);
+        expect(make.exitCode, 0, reason: make.stderr.toString());
+        final asr = _ChunkFakeAsr();
+        final pipeline = SubtitlePipeline(
+          ffmpegPath: ffmpeg,
+          asr: asr,
+          chunkLongAudio: true,
+          audioChunkSeconds: 2,
+          audioChunkOverlapSeconds: 0,
+          audioChunkConcurrency: 2,
+        );
+        final result = await pipeline.recognize(video);
+        expect(asr.seen, hasLength(2));
+        expect(result.segments, hasLength(2));
+        expect(result.segments.first.startMs, 0);
+        expect(result.segments.first.endMs, closeTo(2000, 100));
+        expect(result.segments.last.startMs, closeTo(2000, 100));
+        expect(result.segments.last.endMs, closeTo(4000, 150));
+        expect(
+          result.segments.map((segment) => segment.text).join(' '),
+          contains('chunk_0.wav'),
+        );
+        expect(
+          result.segments.map((segment) => segment.text).join(' '),
+          contains('chunk_1.wav'),
+        );
+      } finally {
+        await temp.delete(recursive: true);
+      }
+    });
+
+    test(
       'injects whole-subtitle terms and prior context into translation batches',
       () async {
         final previousOverrides = HttpOverrides.current;
@@ -2753,6 +2878,56 @@ void main() {
         } finally {
           HttpOverrides.global = previousOverrides;
           await server.close(force: true);
+        }
+      },
+    );
+
+    test(
+      'pipeline applies the translation quality gate and falls back to source',
+      () async {
+        final temp = await Directory.systemTemp.createTemp(
+          'lumareel_quality_gate_test_',
+        );
+        try {
+          final video = p.join(temp.path, 'demo.mp4');
+          await File(video).writeAsBytes([0]);
+          final originalPath = p.join(temp.path, 'demo.lumareel.srt');
+          const segments = [
+            SubtitleSegment(startMs: 100, endMs: 900, text: 'Hello'),
+            SubtitleSegment(startMs: 1000, endMs: 1800, text: 'Sorry line'),
+            SubtitleSegment(startMs: 2000, endMs: 2800, text: 'World'),
+          ];
+          await File(originalPath).writeAsString(formatSrt(segments));
+          final pipeline = SubtitlePipeline(
+            translator: _MapTranslator([
+              '以下是翻译：你好',
+              '抱歉，我无法翻译这段内容。',
+              'This is still English.',
+            ]),
+            targetLanguage: '简体中文',
+            useTranslation: true,
+          );
+          final result = await pipeline.translateAndExport(
+            SubtitleRecognitionResult(
+              originalPath: originalPath,
+              segments: segments,
+            ),
+            video,
+          );
+          final translated = parseSrt(
+            await File(result.translatedPath!).readAsString(),
+          );
+          expect(translated.map((cue) => cue.text).toList(), [
+            '你好',
+            'Sorry line',
+            'World',
+          ]);
+          expect(
+            result.warnings.any((line) => line.contains('译后质量门禁：3 行')),
+            isTrue,
+          );
+        } finally {
+          await temp.delete(recursive: true);
         }
       },
     );
@@ -3730,6 +3905,64 @@ void main() {
       },
     );
 
+    test('optimizes prompt batches in parallel and keeps order', () async {
+      final previousOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      var requestCount = 0;
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        requestCount++;
+        final body = await utf8.decoder.bind(request).join();
+        final payload = jsonDecode(body) as Map<String, dynamic>;
+        final user = (payload['messages'] as List).last['content'] as String;
+        final marker = user.indexOf('Input JSON array');
+        final start = user.indexOf('[', marker);
+        final end = user.lastIndexOf(']');
+        final items = (jsonDecode(user.substring(start, end + 1)) as List)
+            .cast<String>();
+        if (items.first.contains('Line 1')) {
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+        } else {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(
+          jsonEncode({
+            'choices': [
+              {
+                'message': {
+                  'content': jsonEncode([for (final item in items) 'P:$item']),
+                },
+              },
+            ],
+          }),
+        );
+        await request.response.close();
+      });
+      try {
+        final provider = OpenAiCompatibleTranslationProvider(
+          apiKey: '',
+          baseUrl: 'http://127.0.0.1:${server.port}/v1',
+          model: 'hymt',
+          local: true,
+          batchConcurrency: 2,
+        );
+        final texts = [for (var i = 1; i <= 8; i++) 'Line $i'];
+        final result = await provider.optimizeLines(
+          stage: SubtitlePromptStage.recognize,
+          texts: texts,
+          targetLanguage: '',
+          userPrompt: '修正错词。',
+        );
+        expect(requestCount, 2);
+        expect(result.lines, [for (final text in texts) 'P:$text']);
+        expect(result.fallbackCount, 0);
+      } finally {
+        HttpOverrides.global = previousOverrides;
+        await server.close(force: true);
+      }
+    });
+
     test('pipeline polishes translations and re-applies term rules after the prompt', () async {
       final temp = await Directory.systemTemp.createTemp(
         'lumareel_prompt_pipeline_test_',
@@ -4080,6 +4313,63 @@ void main() {
         expect(videoToneSummary(normalized), contains('亮度 +12'));
       },
     );
+
+    test(
+      'builds v2 lavfi chains for temperature, curves, sharpness and LUT',
+      () {
+        const tone = VideoToneSettings(
+          temperature: 20,
+          highlights: 15,
+          shadows: -10,
+          sharpness: 25,
+          lutPath: r'C:\temp\my lut.cube',
+          lutStrength: 60,
+        );
+        final chain = videoToneFilterChain(tone);
+        expect(chain, contains('colortemperature=temperature=6860'));
+        expect(chain, contains('curves=master='));
+        expect(chain, contains('unsharp=5:5:0.30:5:5:0'));
+        expect(
+          chain,
+          contains("lut3d=file='C:/temp/my lut.cube':interp=tetrahedral"),
+        );
+        expect(chain, contains('split=2[toneA][toneB];'));
+        expect(chain, contains('blend=all_mode=normal:all_opacity=0.60'));
+
+        const full = VideoToneSettings(
+          sharpness: 10,
+          lutPath: 'x.cube',
+          lutStrength: 100,
+        );
+        final fullChain = videoToneFilterChain(full);
+        expect(fullChain, contains('unsharp=5:5:0.12:5:5:0'));
+        expect(fullChain, contains("lut3d=file='x.cube'"));
+        expect(fullChain, isNot(contains('split=')));
+        expect(videoToneFilterChain(VideoToneSettings.neutral), '');
+        expect(
+          videoToneFilterChain(const VideoToneSettings(brightness: 12)),
+          '',
+        );
+      },
+    );
+
+    test('detects HDR indicators conservatively', () {
+      expect(
+        mpvParamsIndicateHdr(
+          primaries: 'bt.709',
+          gamma: 'bt.1886',
+          sigPeak: '1.0',
+        ),
+        isFalse,
+      );
+      expect(
+        mpvParamsIndicateHdr(primaries: 'bt.2020', gamma: 'bt.1886'),
+        isTrue,
+      );
+      expect(mpvParamsIndicateHdr(gamma: 'pq'), isTrue);
+      expect(mpvParamsIndicateHdr(gamma: 'hlg'), isTrue);
+      expect(mpvParamsIndicateHdr(sigPeak: '4.0'), isTrue);
+    });
 
     test(
       'persists per-video tone overrides across rename and delete',
@@ -4447,6 +4737,28 @@ class _CloudFakeAsr implements AsrProvider {
   Future<List<SubtitleSegment>> transcribe(String audioPath) async {
     audioSeen = audioPath;
     return const [SubtitleSegment(startMs: 0, endMs: 1000, text: '云端口播')];
+  }
+}
+
+class _ChunkFakeAsr implements AsrProvider {
+  final List<String> seen = [];
+
+  @override
+  String get id => 'chunk-fake-asr';
+  @override
+  String get displayName => 'Chunk Fake ASR';
+  @override
+  bool get isLocal => true;
+  @override
+  Future<bool> isAvailable() async => true;
+  @override
+  Future<List<SubtitleSegment>> transcribe(String audioPath) async {
+    seen.add(audioPath);
+    final bytes = await File(audioPath).length();
+    final ms = wavDurationMsFromBytes(bytes);
+    return [
+      SubtitleSegment(startMs: 0, endMs: ms, text: p.basename(audioPath)),
+    ];
   }
 }
 

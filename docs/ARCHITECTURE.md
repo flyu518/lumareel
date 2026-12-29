@@ -27,8 +27,9 @@ theme.dart               设计 token 与全局主题
   subtitle_profile_store.dart 私人场景优化 JSON 配置加载、校验、提示词保存与目录脚手架
   subtitle_pipeline.dart  ffmpeg 抽音 → ASR → 翻译 → SRT 导出流水线
   subtitle_layout.dart   字幕底部锚定 / 画面黑边内缩 / 位置迁移纯函数
-  subtitle_audio.dart    字幕识别抽音增强（关闭 / 轻量 / 人声优先）ffmpeg 滤镜配置
-  video_tone.dart         影调 5 轴设置、自研预设与 libmpv 属性映射
+  subtitle_audio.dart    字幕识别抽音增强（关闭 / 轻量 / 人声优先）与长音频分段计划
+  translation_quality.dart 译后质量门禁（提示词回显 / 拒绝 / 编号 / 重复 / 目标脚本）
+  video_tone.dart         影调 9 轴 + LUT 设置、自研预设、v2 lavfi 滤镜链与 HDR 检测
   playback_loop_mode.dart 三态循环枚举（不循环 / 列表循环 / 单视频循环）与文案
   recording.dart         ffmpeg 录制片段参数构建（MP4/GIF、字幕烧录）与安全文件名
   subtitle_timing.dart   字幕延迟换算与延迟标签格式化
@@ -42,7 +43,7 @@ ui/
   player_page.dart       播放舞台、字幕定位、控制条、字幕列表、文件信息、迷你置顶小窗
   subtitle_overlay.dart  字幕描边渲染组件（无背景卡片，内容定高）
   subtitle_profile_dialog.dart 字幕优化配置管理弹窗（卡片、提示词编辑、导入导出删除、说明与示例）
-  video_tone_dialog.dart 影调面板（5 轴滑块、预设、此视频 / 全局范围、还原与实时预览）
+  video_tone_dialog.dart 影调面板（9 轴滑块、LUT 导入与强度、HDR 提示、预设、范围、还原与预览）
   library_page.dart      媒体库卡片与空状态
   lists_page.dart        视频列表 / 剧集页
   downloads_page.dart    链接解析、格式选择、下载队列
@@ -222,6 +223,14 @@ packaging/               便携版说明模板
   - 播放与持久化：控制器新增 `videoToneGlobal`、`_videoToneByPath`、`activeVideoTone`、`previewVideoTone()`、`saveVideoTone(tone, global:)`、`resetVideoToneForScope()`、`applyCurrentVideoTone()`；通过 `player.platform`（NativePlayer）调用 `setProperty('brightness'|'contrast'|'saturation'|'gamma'|'hue', value)`；在 `_openMedia()` 的 `player.open` 后与临时下载重开后调用，确保重开保持。全局默认写 `app_settings.videoToneGlobal`；按视频覆盖写 SQLite `video_tone(media_path, settings_json, updated_at)`（`PRAGMA user_version = 13`；随 media 删除级联，`renameMediaPath` 同步更新；`removeFromLibrary` 清理内存 map）。按视频覆盖优先于全局；清除视频覆盖回落全局；临时下载视频只存内存覆盖。
   - UI：新增 `ui/video_tone_dialog.dart`：5 个滑块（实时预览，45ms 防抖）、5 个预设、此视频 / 全局默认切换、还原原片、取消恢复已保存影调、保存并应用；播放页右键菜单新增「影调（画面）…」，设置页新增「影调（画面）」面板与「编辑全局影调…」。`main.dart` 新增 `--ui-shot video-tone` 截图分支与 `--tone-smoke <video>` 验证入口（`_runToneSmoke` 读取 libmpv 属性并测试保存、重开、回退、清除）。
   - 测试与验证：`flutter analyze` 0；`test/core_test.dart` 共 123 项（新增影调归一化 / mpv 属性映射 / 预设匹配 / summary、SQLite 持久化 / 重命名 / 级联删除测试）。`--tone-smoke` 真实 libmpv：保存后 brightness=12、contrast=8、saturation=16、gamma=4、hue=3；全局 -5 下视频覆盖仍为 12；`reloadCurrentMedia` 后仍为 12 / 8；清除视频覆盖后回落 -5；清除全局后归 0；`ok=true`。`--ui-shot video-tone` 确认弹窗。`docs/PLAYER_IMPROVEMENTS.md` 标记 P0 已实现；P1/P2（LUT、自研 shader/CAS、HDR、性能、音频/章节/快捷键、AI 等）仍未实现。主程序版本号 0.37.15+53。
+
+- 0.37.16 影调 v2 / 译后质量门禁 / 提示词并行 / 长音频分段 / Transub 可读表导入：
+  - 影调 v2：`VideoToneSettings` 新增 `temperature / highlights / shadows / sharpness`（-100..100）与 `lutPath / lutStrength`（0–100）；`videoToneFilterChain()` 生成 FFmpeg lavfi 图（`colortemperature`、`curves=master`、`unsharp`、`lut3d`；LUT 强度 <100 用 `split` + `blend` 混合）；`usesLut` / `hasSameAxes` / `copyWith()` / `toMap/fromMap` 扩展；5 个自研预设升级为 9 轴。控制器 `_applyVideoTone()` 对 5 主轴仍设 mpv 原生属性，并设置 `vf=lavfi=[graph]`（空时为 `''`）；导入 LUT 复制到应用数据 `luts/`（校验 `.cube` / `LUT_3D_SIZE` / 100MB 上限），文件不存在时跳过 LUT。新增 `videoToneHdrGuard`（默认开）、`currentVideoIsHdr`、`mpvParamsIndicateHdr()`（bt.2020 / PQ / HLG / sig-peak）；打开后经 `_refreshVideoHdrAfterOpen()` 在约 350ms / 900ms 读取 `video-params/primaries|gamma|sig-peak` 并重施影调，检测到 HDR 且未显式覆盖此视频时回退中性；`previewVideoTone()` 强制预览，`setVideoToneHdrGuard()` 保存设置。`video_tone_dialog.dart` 新增 4 滑块、LUT 导入 / 更换 / 移除与强度、HDR 提示与标签；设置页新增 HDR 保护开关。
+  - 译后质量门禁：新增 `services/translation_quality.dart`：`sanitizeTranslationOutput(raw, targetLanguage:)` 与 `looksLikeWrongTargetScript()`，在 `cleanSubtitleText` 与术语替换前清理提示词回显 / 元话语 / 尾注 / 行首编号 / 极端重复，拒绝与错脚本回退原文；`SubtitlePipeline` 统计有问题的行并在 warnings 追加「译后质量门禁：N 行…」。仅规则式启发，无 LLM 重试或真实模型质量评测。
+  - 提示词并行：`OpenAiCompatibleTranslationProvider.optimizeLines()` 先按既有 batchLimit / maxChars 组批，`batchConcurrency` 2/4 时用 worker pool 并发执行 `_optimizePromptBatch()` 并按批次下标重组结果与 fallbackCount；串行路径保留，顺序不变。
+  - 长音频分段：`subtitle_audio.dart` 新增 `AudioChunkPlan` / `buildAudioChunkPlans()` / `wavDurationMsFromBytes()`：按 chunkSeconds 连续分配 `startMs`、`includeMs`，非尾块带 overlap 预读，尾端小于 250ms 或 overlap 的碎片并入最后一块。`SubtitlePipeline` 新增 `chunkLongAudio / audioChunkSeconds / audioChunkOverlapSeconds / audioChunkConcurrency`；仅本地 ASR 且 WAV 超阈值时 `_transcribeChunkedAudio()` 用 ffmpeg 切块并并行识别，按偏移回填、夹取到块边界、排序并近似去重边界重复；云端 ASR 不分段。控制器 `longAudioChunkingEnabled`（默认 true，设置页开关）并支持 `LUMAREEL_AUDIO_CHUNK_SECONDS / OVERLAP_SECONDS / CONCURRENCY` 环境覆盖。
+  - Transub 可读表导入：`tool/import_transub_tables.py`（只读、stdlib）与 `docs/TRANSBUB_IMPORT.md`；支持 `--transub-root / --out-dir / --target-lang / --id-prefix / --backup / --force / --dry-run / --user-glossary / --dart-check`；可读 `ja-asr-general-fixes.json` 245 条→`stages.recognize.sourceReplacements`，`ja-name-zh-fixes.json` 37 条→`stages.translate.glossary`（仅 zh-Hans）；不读取 `domain-pack.seal` 或 `settings.json` 的 `glossaryPath`，生成的私人配置写入用户 `subtitle_profiles` 目录，不提交仓库。
+  - 验证：`flutter analyze` 0；`test/core_test.dart` 共 130 项（新增 v2 滤镜链 / HDR 检测、质量门禁与管线回退、提示词并行顺序、长音频计划与真实 ffmpeg 分段、Transub 脚本 14 项自测在仓库外）。`--tone-smoke` 真实验证 `vf` 滤镜链、LUT 导入、重开保持、清除后 `vf` 空；真实本地 Whisper 4s 分段 / 2s 重叠 / 并发 2 下 3/3 完成约 31.1s（边界截断为已知限制）；Transub dry-run 245/37 与 Dart RegExp 校验通过，真实私人配置 2 个已写入本机用户目录。主程序版本号 0.37.16+54。
 
 ## 2. 能力提供方（Provider）与可选组件包（Pack）
 

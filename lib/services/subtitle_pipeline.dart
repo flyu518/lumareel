@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:path/path.dart' as p;
 
@@ -8,6 +9,7 @@ import 'subtitle_filter.dart';
 import 'subtitle_formatter.dart';
 import 'subtitle_parser.dart';
 import 'subtitle_audio.dart';
+import 'translation_quality.dart';
 
 /// Output of the recognition half of the subtitle pipeline: the original SRT
 /// has already been written next to the video, and timed segments are kept in
@@ -94,6 +96,10 @@ class SubtitlePipeline {
     this.promptOptimizer,
     this.promptStagesEnabled = true,
     this.audioEnhanceMode = SubtitleAudioEnhanceMode.off,
+    this.chunkLongAudio = false,
+    this.audioChunkSeconds = 600,
+    this.audioChunkOverlapSeconds = 2,
+    this.audioChunkConcurrency = 2,
   });
 
   final String ffmpegPath;
@@ -108,6 +114,126 @@ class SubtitlePipeline {
   /// user disables local prompt optimization for speed; cloud tasks keep true).
   final bool promptStagesEnabled;
   final SubtitleAudioEnhanceMode audioEnhanceMode;
+  final bool chunkLongAudio;
+  final int audioChunkSeconds;
+  final int audioChunkOverlapSeconds;
+  final int audioChunkConcurrency;
+
+  /// Optional long-audio path: splits a long 16 kHz mono WAV into contiguous
+  /// chunks (with read-ahead overlap), runs Whisper per chunk and merges the
+  /// timestamps back. Only used for local ASR; short audio stays on the normal
+  /// single-pass path.
+  Future<List<SubtitleSegment>> _transcribeChunkedAudio(
+    String ffmpeg,
+    String wavPath,
+    AsrProvider recognizer,
+  ) async {
+    final byteLength = await File(wavPath).length();
+    final durationMs = wavDurationMsFromBytes(byteLength);
+    if (durationMs <= audioChunkSeconds * 1000) {
+      return recognizer.transcribe(wavPath);
+    }
+    final plans = buildAudioChunkPlans(
+      durationMs: durationMs,
+      chunkSeconds: audioChunkSeconds,
+      overlapSeconds: audioChunkOverlapSeconds,
+    );
+    if (plans.length <= 1) return recognizer.transcribe(wavPath);
+    final chunkDir = await Directory.systemTemp.createTemp('lumareel_chunks_');
+    try {
+      final chunkPaths = <String>[];
+      for (final plan in plans) {
+        final chunkPath = p.join(chunkDir.path, 'chunk_${plan.index}.wav');
+        final result = await Process.run(ffmpeg, [
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-y',
+          '-i',
+          wavPath,
+          '-ss',
+          (plan.startMs / 1000).toStringAsFixed(3),
+          '-t',
+          (plan.lengthMs / 1000).toStringAsFixed(3),
+          '-ac',
+          '1',
+          '-ar',
+          '16000',
+          '-c:a',
+          'pcm_s16le',
+          chunkPath,
+        ]);
+        if (result.exitCode != 0 || !await File(chunkPath).exists()) {
+          throw FormatException(
+            '长音频分段抽音失败：${(result.stderr as String).trim()}',
+          );
+        }
+        chunkPaths.add(chunkPath);
+      }
+      final chunkResults = List<List<SubtitleSegment>?>.filled(
+        plans.length,
+        null,
+      );
+      var nextChunk = 0;
+      final concurrency = audioChunkConcurrency.clamp(1, 4);
+      Future<void> worker() async {
+        while (true) {
+          final index = nextChunk++;
+          if (index >= plans.length) return;
+          chunkResults[index] = await recognizer.transcribe(chunkPaths[index]);
+        }
+      }
+
+      await Future.wait([
+        for (var i = 0; i < concurrency && i < plans.length; i++) worker(),
+      ]);
+      final merged = <SubtitleSegment>[];
+      for (var i = 0; i < plans.length; i++) {
+        final plan = plans[i];
+        for (final segment in chunkResults[i] ?? const <SubtitleSegment>[]) {
+          if (segment.startMs >= plan.includeMs) continue;
+          final absStart = plan.startMs + segment.startMs;
+          final absEnd = math.min(
+            plan.startMs + segment.endMs,
+            plan.startMs + plan.includeMs,
+          );
+          if (absEnd <= absStart) continue;
+          merged.add(
+            SubtitleSegment(
+              startMs: absStart,
+              endMs: absEnd,
+              text: segment.text,
+            ),
+          );
+        }
+      }
+      merged.sort((a, b) => a.startMs.compareTo(b.startMs));
+      // Simple boundary de-duplication: near-simultaneous overlapping cues
+      // whose text is contained in the other are collapsed to the longer one.
+      final deduped = <SubtitleSegment>[];
+      for (final segment in merged) {
+        if (deduped.isNotEmpty) {
+          final previous = deduped.last;
+          final near = (segment.startMs - previous.startMs).abs() < 800;
+          final contains =
+              segment.text.contains(previous.text) ||
+              previous.text.contains(segment.text);
+          if (near && contains) {
+            if (segment.text.length > previous.text.length) {
+              deduped[deduped.length - 1] = segment;
+            }
+            continue;
+          }
+        }
+        deduped.add(segment);
+      }
+      return deduped;
+    } finally {
+      try {
+        await chunkDir.delete(recursive: true);
+      } catch (_) {}
+    }
+  }
 
   /// Extracts 16 kHz mono audio, transcribes it and writes the original SRT.
   /// The temporary WAV is deleted before returning; the original SRT is kept so
@@ -157,7 +283,9 @@ class SubtitlePipeline {
       }
 
       onStage?.call(SubtitleStage.transcribing, 0.22);
-      final rawSegments = await recognizer.transcribe(audio);
+      final rawSegments = chunkLongAudio && recognizer.isLocal && !cloudAudio
+          ? await _transcribeChunkedAudio(ffmpegPath, audio, recognizer)
+          : await recognizer.transcribe(audio);
       if (rawSegments.isEmpty) throw const FormatException('没有识别到语音内容。');
       var segments = filterSubtitleSegments(rawSegments, profile: profile);
       if (segments.isEmpty) {
@@ -263,9 +391,15 @@ class SubtitlePipeline {
         throw const FormatException('翻译返回的条目数量与原文不一致。');
       }
       translations = [];
+      var qualityEvents = 0;
       for (var i = 0; i < rawTranslations.length; i++) {
-        var cleaned = cleanSubtitleText(
+        final quality = sanitizeTranslationOutput(
           rawTranslations[i],
+          targetLanguage: targetLanguage,
+        );
+        if (quality.hadIssue) qualityEvents++;
+        var cleaned = cleanSubtitleText(
+          quality.text,
           profile: profile,
           translated: true,
         );
@@ -279,6 +413,9 @@ class SubtitlePipeline {
           );
         }
         translations.add(cleaned.isEmpty ? segments[i].text : cleaned);
+      }
+      if (qualityEvents > 0) {
+        warnings.add('译后质量门禁：$qualityEvents 行疑似提示词回显/拒绝/脚本不符/重复，已清理或回退原文。');
       }
     }
 
