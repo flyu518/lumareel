@@ -9,6 +9,7 @@ import '../app_controller.dart';
 import '../app_version.dart';
 import '../services/playback_extras.dart';
 import '../theme.dart';
+import 'draggable_dialog.dart';
 import 'widgets.dart';
 
 const List<double> playbackSpeedPresets = [
@@ -41,7 +42,7 @@ Widget _dialogFrame({
   Widget? trailing,
   double maxWidth = 480,
 }) {
-  return Dialog(
+  return DraggableDialog(
     backgroundColor: LColors.panel,
     insetPadding: const EdgeInsets.all(24),
     shape: RoundedRectangleBorder(

@@ -8,6 +8,7 @@ import '../app_controller.dart';
 import '../models/media_item.dart';
 import '../models/playback_segments.dart';
 import '../theme.dart';
+import 'draggable_dialog.dart';
 import 'widgets.dart';
 
 String _fmtMs(int ms) {
@@ -73,7 +74,7 @@ Future<void> showSegmentsDialog(
   await showDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (dialogContext) => Dialog(
+    builder: (dialogContext) => DraggableDialog(
       backgroundColor: LColors.panel,
       insetPadding: const EdgeInsets.all(24),
       shape: RoundedRectangleBorder(
@@ -197,8 +198,7 @@ class _SegmentsFormState extends State<_SegmentsForm> {
   }
 
   int _totalMs(LumareelController c) {
-    if (c.current?.path == widget.media.path &&
-        c.duration.inMilliseconds > 0) {
+    if (c.current?.path == widget.media.path && c.duration.inMilliseconds > 0) {
       return c.duration.inMilliseconds;
     }
     return widget.media.durationMs;
@@ -244,13 +244,12 @@ class _SegmentsFormState extends State<_SegmentsForm> {
           introEnd > introStart ? introEnd - introStart : introEnd,
         );
         if (total > 0) {
-          final start = outroStart ??
+          final start =
+              outroStart ??
               (total - (_parseMs(_outroDuration.text) ?? 0))
                   .clamp(0, total)
                   .toInt();
-          _outroDuration.text = _fmtMs(
-            (total - start).clamp(0, total).toInt(),
-          );
+          _outroDuration.text = _fmtMs((total - start).clamp(0, total).toInt());
           _outroEnd.text = _fmtMs(total);
         } else {
           _outroEnd.text = _fmtMs(0);
@@ -826,10 +825,9 @@ class _TimeField extends StatelessWidget {
         const SizedBox(width: 3),
         MiniIconButton(
           icon: Icons.my_location_rounded,
-          tooltip:
-              onPickCurrent == null
-                  ? '播放该视频时可使用当前位置'
-                  : (pickTooltip ?? '用当前播放时间填入'),
+          tooltip: onPickCurrent == null
+              ? '播放该视频时可使用当前位置'
+              : (pickTooltip ?? '用当前播放时间填入'),
           onTap: onPickCurrent,
           size: 26,
           iconSize: 13,

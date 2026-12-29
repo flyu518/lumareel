@@ -933,8 +933,8 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           const Divider(height: 20, color: LColors.line),
                           _SettingRow(
-                            title: '字幕识别音频增强',
-                            subtitle: '抽音时降噪、动态压缩与峰值限制，尽量保留说话、压低喘息/叫声；只影响字幕识别输入，不改原视频。默认「人声优先」；可关闭或改「轻量」；无法真正分离重叠人声',
+                            title: '字幕识别音频优化',
+                            subtitle: '抽音时进行降噪、动态压缩与峰值限制，尽量保持人声清晰；只影响字幕识别输入，不改原视频。默认「人声优先」；可关闭或改「轻量」；无法真正分离重叠人声',
                             trailing: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -1483,7 +1483,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const _InfoLine(
                             label: '版本',
                             value:
-                                '$lumareelVersionShort · 播放工具画面优化（预设 / 对比原片）、章节、音频延迟、ReplayGain、诊断',
+                                '$lumareelVersionShort · 画面优化快捷区 / 对比原片、配置批量管理与私有备份、弹框可拖动',
                           ),
                           const _InfoLine(
                             label: 'Flutter',

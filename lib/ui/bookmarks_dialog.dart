@@ -6,6 +6,7 @@ import '../app_controller.dart';
 import '../models/bookmark.dart';
 import '../models/media_item.dart';
 import '../theme.dart';
+import 'draggable_dialog.dart';
 import 'widgets.dart';
 
 String _bookmarkClock(int ms) {
@@ -46,7 +47,7 @@ Future<String?> _promptBookmarkNote(
   final result = await showDialog<String>(
     context: context,
     builder: (dialogContext) {
-      return Dialog(
+      return DraggableDialog(
         backgroundColor: LColors.panel,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
@@ -190,7 +191,7 @@ Future<void> showBookmarksDialog(
           final bookmarks = isCurrent
               ? controller.bookmarks
               : controller.bookmarksFor(target);
-          return Dialog(
+          return DraggableDialog(
             backgroundColor: LColors.panel,
             insetPadding: const EdgeInsets.all(24),
             shape: RoundedRectangleBorder(
@@ -286,9 +287,7 @@ Future<void> showBookmarksDialog(
                                   maxLength: 120,
                                   style: const TextStyle(fontSize: 12.5),
                                   decoration: _fieldDecoration(
-                                    isCurrent
-                                        ? '备注（可选，留空时自动使用当前字幕）'
-                                        : '备注（可选）',
+                                    isCurrent ? '备注（可选，留空时自动使用当前字幕）' : '备注（可选）',
                                   ),
                                   onSubmitted: (_) => addBookmark(),
                                 ),
@@ -354,11 +353,12 @@ Future<void> showBookmarksDialog(
                             for (final bookmark in bookmarks)
                               _BookmarkRow(
                                 bookmark: bookmark,
-                                active: isCurrent &&
+                                active:
+                                    isCurrent &&
                                     (controller.position.inMilliseconds -
-                                            bookmark.timeMs)
-                                        .abs() <
-                                    800,
+                                                bookmark.timeMs)
+                                            .abs() <
+                                        800,
                                 onJump: () => jump(bookmark),
                                 onEdit: () => editNote(bookmark),
                                 onDelete: () => deleteBookmark(bookmark),

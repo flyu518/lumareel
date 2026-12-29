@@ -50,6 +50,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 import 'package:lumareel/theme.dart';
 import 'package:lumareel/ui/loop_timeline.dart';
+import 'package:lumareel/ui/draggable_dialog.dart';
 import 'package:lumareel/ui/widgets.dart';
 
 void main() {
@@ -3122,6 +3123,42 @@ void main() {
   });
 
   group('subtitle optimization profiles', () {
+    test(
+      'batch enable / disable keeps order and never leaves an empty selection',
+      () {
+        const base = [subtitleProfileAutoId, 'private.a', 'private.b'];
+        final enabled = batchUpdateEnabledSubtitleProfiles(base, [
+          'private.c',
+          'private.a',
+        ], enabled: true);
+        expect(enabled, [
+          subtitleProfileAutoId,
+          'private.a',
+          'private.b',
+          'private.c',
+        ]);
+        final disabled = batchUpdateEnabledSubtitleProfiles(enabled, [
+          'private.a',
+          'private.b',
+        ], enabled: false);
+        expect(disabled, [subtitleProfileAutoId, 'private.c']);
+        expect(
+          batchUpdateEnabledSubtitleProfiles(
+            ['private.a'],
+            ['private.a'],
+            enabled: false,
+          ),
+          [subtitleDefaultProfileId],
+        );
+        expect(
+          batchUpdateEnabledSubtitleProfiles(const [], [
+            ' private.d ',
+          ], enabled: true),
+          ['private.d'],
+        );
+      },
+    );
+
     test('loads private JSON profiles with strip, drop, noise and replacement rules', () async {
       final temp = await Directory.systemTemp.createTemp(
         'lumareel_profile_test_',
@@ -4559,6 +4596,57 @@ void main() {
         }
       },
     );
+  });
+
+  group('draggable dialog', () {
+    testWidgets('drags aside and double-tap resets the position', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () {
+                  showDialog<void>(
+                    context: context,
+                    builder: (_) => const DraggableDialog(
+                      child: SizedBox(
+                        key: ValueKey('drag-content'),
+                        width: 300,
+                        height: 200,
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      final content = find.byKey(const ValueKey('drag-content'));
+      expect(content, findsOneWidget);
+      final before = tester.getTopLeft(content);
+      final handle = find.byKey(const ValueKey('draggable-dialog-handle'));
+      expect(handle, findsOneWidget);
+      await tester.drag(handle, const Offset(140, 70));
+      await tester.pumpAndSettle();
+      final after = tester.getTopLeft(content);
+      expect(after.dx, greaterThan(before.dx + 80));
+      expect(after.dy, greaterThan(before.dy + 30));
+      await tester.tap(handle);
+      await tester.pump(const Duration(milliseconds: 40));
+      await tester.tap(handle);
+      await tester.pumpAndSettle();
+      final reset = tester.getTopLeft(content);
+      expect(reset.dx, closeTo(before.dx, 1.0));
+      expect(reset.dy, closeTo(before.dy, 1.0));
+    });
   });
 
   group('playback loop mode', () {

@@ -5,11 +5,13 @@ import 'dart:io';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
 
 import '../app_controller.dart';
 import '../services/subtitle_filter.dart';
 import '../services/subtitle_profile_store.dart';
 import '../theme.dart';
+import 'draggable_dialog.dart';
 import 'widgets.dart';
 
 /// Subtitle optimization profile manager, mirroring the resolver rule-pack
@@ -65,6 +67,7 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
   String? _message;
   bool _messageIsError = false;
   bool _busy = false;
+  final Set<String> _batchSelectedIds = <String>{};
 
   LumareelController get controller => widget.controller;
 
@@ -179,6 +182,7 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
     setState(() => _busy = true);
     try {
       await controller.deleteSubtitleProfile(profile.id);
+      _batchSelectedIds.remove(profile.id);
       _showMessage('已删除优化配置：${profile.name}');
     } catch (exception) {
       _showMessage('删除失败：${_errorText(exception)}', error: true);
@@ -212,9 +216,207 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
     setState(() => _busy = true);
     try {
       await controller.reloadSubtitleProfiles(announce: false);
+      _pruneBatchSelection();
       _showMessage('已重新加载优化配置');
     } catch (exception) {
       _showMessage('重新加载失败：$exception', error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  List<String> _selectedPrivateIds(List<SubtitleOptimizationProfile> profiles) {
+    final ids = <String>[];
+    for (final profile in profiles) {
+      if (!profile.builtin && _batchSelectedIds.contains(profile.id)) {
+        ids.add(profile.id);
+      }
+    }
+    return ids;
+  }
+
+  void _pruneBatchSelection() {
+    final valid = controller.subtitleProfiles
+        .where((profile) => !profile.builtin)
+        .map((profile) => profile.id)
+        .toSet();
+    _batchSelectedIds.removeWhere((id) => !valid.contains(id));
+  }
+
+  String _batchFailureSuffix(List<String> failures) {
+    if (failures.isEmpty) return '';
+    final more = failures.length > 1 ? ' 等' : '';
+    return '，${failures.length} 个失败（${failures.first}$more）';
+  }
+
+  Future<void> _batchImport() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      List<XFile> files;
+      try {
+        files = await openFiles(
+          acceptedTypeGroups: const [
+            XTypeGroup(label: '字幕优化配置', extensions: ['json']),
+          ],
+          confirmButtonText: '批量导入优化配置',
+        );
+      } catch (exception) {
+        _showMessage('无法打开文件选择器：$exception', error: true);
+        return;
+      }
+      if (files.isEmpty) return;
+      final imported = <String>[];
+      final failures = <String>[];
+      for (final file in files) {
+        try {
+          imported.add(await importSubtitleProfile(file.path));
+        } catch (exception) {
+          failures.add('${p.basename(file.path)}：${_errorText(exception)}');
+        }
+      }
+      if (imported.isNotEmpty) {
+        await controller.reloadSubtitleProfiles(announce: false);
+        final next = <String>[
+          ...controller.subtitleProfileIds.where(
+            (id) => !imported.contains(id),
+          ),
+          ...imported,
+        ];
+        await controller.setSubtitleProfiles(next);
+      }
+      _showMessage(
+        imported.isEmpty
+            ? '批量导入失败：${failures.isEmpty ? '未导入任何配置' : failures.join('；')}'
+            : '已批量导入并启用 ${imported.length} 个配置${_batchFailureSuffix(failures)}',
+        error: imported.isEmpty,
+      );
+    } catch (exception) {
+      _showMessage('批量导入失败：${_errorText(exception)}', error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _batchSetEnabled({required bool enabled}) async {
+    if (_busy) return;
+    final ids = _selectedPrivateIds(controller.subtitleProfiles);
+    if (ids.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      final next = batchUpdateEnabledSubtitleProfiles(
+        controller.subtitleProfileIds,
+        ids,
+        enabled: enabled,
+      );
+      await controller.setSubtitleProfiles(next);
+      final autoHint =
+          !enabled &&
+              controller.subtitleProfileIds.contains(subtitleProfileAutoId)
+          ? '（自动匹配仍可能命中这些配置）'
+          : '';
+      _showMessage(
+        enabled
+            ? '已批量启用 ${ids.length} 个配置'
+            : '已批量停用 ${ids.length} 个配置$autoHint',
+      );
+    } catch (exception) {
+      _showMessage('批量更新启用状态失败：$exception', error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _batchExport() async {
+    if (_busy) return;
+    final ids = _selectedPrivateIds(controller.subtitleProfiles);
+    if (ids.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      String? dirPath;
+      try {
+        dirPath = await getDirectoryPath(confirmButtonText: '导出所选配置到此文件夹');
+      } catch (exception) {
+        _showMessage('无法打开文件夹选择器：$exception', error: true);
+        return;
+      }
+      if (dirPath == null) return;
+      final dir = Directory(dirPath);
+      await dir.create(recursive: true);
+      var ok = 0;
+      final failures = <String>[];
+      for (final id in ids) {
+        try {
+          final safeId = id.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+          await exportSubtitleProfile(id, p.join(dir.path, '$safeId.json'));
+          ok++;
+        } catch (exception) {
+          failures.add('$id：${_errorText(exception)}');
+        }
+      }
+      _showMessage(
+        '已批量导出 $ok 个配置到 $dirPath${_batchFailureSuffix(failures)}',
+        error: ok == 0,
+      );
+    } catch (exception) {
+      _showMessage('批量导出失败：${_errorText(exception)}', error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _batchDelete() async {
+    if (_busy) return;
+    final ids = _selectedPrivateIds(controller.subtitleProfiles);
+    if (ids.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: LColors.panel,
+        title: const Text('批量删除字幕优化配置', style: TextStyle(fontSize: 16)),
+        content: Text(
+          '将从配置目录删除所选 ${ids.length} 个配置的 JSON 文件。此操作不可撤销；仍处于启用列表的配置会自动移出，自动匹配未命中时回退默认清理。',
+          style: const TextStyle(
+            fontSize: 13,
+            color: LColors.muted,
+            height: 1.5,
+          ),
+        ),
+        actions: [
+          LButton(
+            label: '取消',
+            onTap: () => Navigator.of(dialogContext).pop(false),
+          ),
+          LButton(
+            label: '批量删除',
+            icon: Icons.delete_outline_rounded,
+            kind: LButtonKind.primary,
+            onTap: () => Navigator.of(dialogContext).pop(true),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    setState(() => _busy = true);
+    try {
+      var ok = 0;
+      final failures = <String>[];
+      for (final id in ids) {
+        try {
+          await removeSubtitleProfile(id);
+          ok++;
+          _batchSelectedIds.remove(id);
+        } catch (exception) {
+          failures.add('$id：${_errorText(exception)}');
+        }
+      }
+      if (ok > 0) await controller.reloadSubtitleProfiles(announce: false);
+      _showMessage(
+        '已批量删除 $ok 个配置${_batchFailureSuffix(failures)}',
+        error: ok == 0,
+      );
+    } catch (exception) {
+      _showMessage('批量删除失败：${_errorText(exception)}', error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -225,7 +427,7 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
     final maxHeight = (MediaQuery.sizeOf(context).height - 72)
         .clamp(460.0, 760.0)
         .toDouble();
-    return Dialog(
+    return DraggableDialog(
       backgroundColor: LColors.panel,
       insetPadding: const EdgeInsets.all(24),
       shape: RoundedRectangleBorder(
@@ -260,6 +462,10 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
                 .map((profile) => profile.name)
                 .join(' + ');
             final issues = controller.subtitleProfileIssues;
+            final privateProfiles = profiles
+                .where((profile) => !profile.builtin)
+                .toList();
+            final batchIds = _selectedPrivateIds(profiles);
             return Padding(
               padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
               child: Column(
@@ -324,6 +530,15 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
                         height: 30,
                         kind: LButtonKind.quiet,
                         onTap: _busy ? null : _importProfile,
+                      ),
+                      LButton(
+                        key: const ValueKey('subtitle-profile-batch-import'),
+                        label: '批量导入…',
+                        icon: Icons.file_copy_rounded,
+                        height: 30,
+                        kind: LButtonKind.quiet,
+                        tooltip: '一次选择多个 JSON 导入并启用；重复 id / 非法文件会跳过并汇总提示',
+                        onTap: _busy ? null : _batchImport,
                       ),
                       LButton(
                         label: '打开配置目录',
@@ -459,6 +674,107 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
                       ),
                     ),
                   ],
+                  if (privateProfiles.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+                      decoration: BoxDecoration(
+                        color: LColors.panelSoft,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: LColors.line),
+                      ),
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          const Text(
+                            '批量操作',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: LColors.muted,
+                            ),
+                          ),
+                          Text(
+                            '已选 ${batchIds.length}/${privateProfiles.length}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: LColors.muted2,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                          LButton(
+                            key: const ValueKey('profile-batch-select-all'),
+                            label: '全选',
+                            height: 26,
+                            kind: LButtonKind.quiet,
+                            onTap: _busy
+                                ? null
+                                : () => setState(() {
+                                    _batchSelectedIds
+                                      ..clear()
+                                      ..addAll(
+                                        privateProfiles.map(
+                                          (profile) => profile.id,
+                                        ),
+                                      );
+                                  }),
+                          ),
+                          LButton(
+                            key: const ValueKey('profile-batch-clear'),
+                            label: '清除选择',
+                            height: 26,
+                            kind: LButtonKind.quiet,
+                            onTap: _busy || batchIds.isEmpty
+                                ? null
+                                : () => setState(_batchSelectedIds.clear),
+                          ),
+                          LButton(
+                            key: const ValueKey('profile-batch-enable'),
+                            label: '批量启用',
+                            height: 26,
+                            kind: LButtonKind.quiet,
+                            tooltip: '把所选私人配置加入启用列表；不改变全局默认范围',
+                            onTap: _busy || batchIds.isEmpty
+                                ? null
+                                : () => _batchSetEnabled(enabled: true),
+                          ),
+                          LButton(
+                            key: const ValueKey('profile-batch-disable'),
+                            label: '批量停用',
+                            height: 26,
+                            kind: LButtonKind.quiet,
+                            tooltip: '把所选私人配置从启用列表移除；自动匹配仍按关键词生效',
+                            onTap: _busy || batchIds.isEmpty
+                                ? null
+                                : () => _batchSetEnabled(enabled: false),
+                          ),
+                          LButton(
+                            key: const ValueKey('profile-batch-export'),
+                            label: '批量导出…',
+                            height: 26,
+                            kind: LButtonKind.quiet,
+                            tooltip: '把所选配置原样导出到指定文件夹（可用于备份 / 私有仓库）',
+                            onTap: _busy || batchIds.isEmpty
+                                ? null
+                                : _batchExport,
+                          ),
+                          LButton(
+                            key: const ValueKey('profile-batch-delete'),
+                            label: '批量删除…',
+                            height: 26,
+                            kind: LButtonKind.quiet,
+                            tooltip: '删除所选私人配置的 JSON 文件（需确认，不可撤销）',
+                            onTap: _busy || batchIds.isEmpty
+                                ? null
+                                : _batchDelete,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 10),
                   Expanded(
                     child: ListView(
@@ -484,10 +800,18 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
                                 profile.id,
                               ),
                               busy: _busy,
+                              batchSelected: _batchSelectedIds.contains(
+                                profile.id,
+                              ),
                               onUse: () => _toggle(profile.id),
                               onExport: () => _exportProfile(profile),
                               onDelete: () => _deleteProfile(profile),
                               onEditPrompts: () => _editPrompts(profile),
+                              onToggleBatch: () => setState(() {
+                                if (!_batchSelectedIds.add(profile.id)) {
+                                  _batchSelectedIds.remove(profile.id);
+                                }
+                              }),
                             ),
                           const SizedBox(height: 8),
                         ],
@@ -510,7 +834,7 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
                     children: [
                       const Expanded(
                         child: Text(
-                          '可同时启用多个包叠加；自动匹配按文件名（不含目录）小写包含关键词，命中多个时按 priority 降序全部叠加，同优先级按配置文件名排序。修改 JSON 后点刷新。',
+                          '可同时启用多个包叠加；自动匹配按文件名（不含目录）小写包含关键词，命中多个时按 priority 降序全部叠加，同优先级按配置文件名排序。修改 JSON 后点刷新。私人配置只在本机，建议定期「全选 → 批量导出…」备份到私有 GitHub 仓库或其它安全目录。',
                           style: TextStyle(
                             fontSize: 10.5,
                             color: LColors.muted2,
@@ -697,19 +1021,23 @@ class _PrivateProfileCard extends StatelessWidget {
     required this.profile,
     required this.selected,
     required this.busy,
+    required this.batchSelected,
     required this.onUse,
     required this.onExport,
     required this.onDelete,
     required this.onEditPrompts,
+    required this.onToggleBatch,
   });
 
   final SubtitleOptimizationProfile profile;
   final bool selected;
   final bool busy;
+  final bool batchSelected;
   final VoidCallback onUse;
   final VoidCallback onExport;
   final VoidCallback onDelete;
   final VoidCallback onEditPrompts;
+  final VoidCallback onToggleBatch;
 
   @override
   Widget build(BuildContext context) {
@@ -723,6 +1051,23 @@ class _PrivateProfileCard extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Tooltip(
+            message: batchSelected ? '取消批量选择' : '选择用于批量启用 / 停用 / 导出 / 删除',
+            child: InkWell(
+              borderRadius: BorderRadius.circular(6),
+              onTap: busy ? null : onToggleBatch,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(0, 2, 4, 2),
+                child: Icon(
+                  batchSelected
+                      ? Icons.check_box_rounded
+                      : Icons.check_box_outline_blank_rounded,
+                  size: 18,
+                  color: batchSelected ? LColors.accent : LColors.muted2,
+                ),
+              ),
+            ),
+          ),
           const _ProfileIcon(icon: Icons.extension_rounded),
           const SizedBox(width: 10),
           Expanded(
@@ -950,7 +1295,7 @@ class _SubtitleProfileGuideDialogState
     final maxHeight = (MediaQuery.sizeOf(context).height - 80)
         .clamp(480.0, 720.0)
         .toDouble();
-    return Dialog(
+    return DraggableDialog(
       backgroundColor: LColors.panel,
       insetPadding: const EdgeInsets.all(24),
       shape: RoundedRectangleBorder(
@@ -1294,7 +1639,7 @@ class _PromptEditDialogState extends State<_PromptEditDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
+    return DraggableDialog(
       backgroundColor: LColors.panel,
       insetPadding: const EdgeInsets.all(24),
       shape: RoundedRectangleBorder(

@@ -18,6 +18,7 @@ import 'downloads_page.dart';
 import 'media_cover.dart';
 import 'segments_dialog.dart';
 import 'subtitle_dialog.dart';
+import 'draggable_dialog.dart';
 import 'widgets.dart';
 
 /// Per-video settings hub: cover frame, bookmarks, video lists and series
@@ -29,7 +30,7 @@ Future<void> showMediaSettingsDialog(
 ) async {
   await showDialog<void>(
     context: context,
-    builder: (dialogContext) => Dialog(
+    builder: (dialogContext) => DraggableDialog(
       backgroundColor: LColors.panel,
       insetPadding: const EdgeInsets.all(24),
       shape: RoundedRectangleBorder(
@@ -127,7 +128,8 @@ class _MediaSettingsForm extends StatelessWidget {
             : segmentsText.isEmpty
             ? '未设置；同剧集未保存的视频会临时继承已保存的片头片尾'
             : '$segmentsText · 按视频单独保存';
-        final subtitleMounted = media.subtitlePath != null &&
+        final subtitleMounted =
+            media.subtitlePath != null &&
             File(media.subtitlePath!).existsSync();
         final subtitleSubtitle = isRemote
             ? '远程视频不支持挂载字幕；下载到本地后可导入或生成'
@@ -213,7 +215,9 @@ class _MediaSettingsForm extends StatelessWidget {
                                     right: 8,
                                     bottom: 8,
                                     child: LButton(
-                                      key: const ValueKey('media-settings-cover'),
+                                      key: const ValueKey(
+                                        'media-settings-cover',
+                                      ),
                                       label: '更换封面帧',
                                       icon: Icons.image_outlined,
                                       height: 28,
@@ -305,7 +309,10 @@ class _MediaSettingsForm extends StatelessWidget {
                                         : '时长待读取',
                                   ),
                                   if (!isRemote && media.subtitlePath != null)
-                                    const LTag(label: '已挂载字幕', color: LColors.mint),
+                                    const LTag(
+                                      label: '已挂载字幕',
+                                      color: LColors.mint,
+                                    ),
                                 ],
                               ),
                               const SizedBox(height: 8),
@@ -345,18 +352,18 @@ class _MediaSettingsForm extends StatelessWidget {
                                         url: media.path,
                                         title: media.title,
                                         resolvedStreamUrl:
-                                            controller.current?.path == media.path
+                                            controller.current?.path ==
+                                                media.path
                                             ? controller.currentRemoteStreamUrl
                                             : null,
                                         durationMs:
-                                            controller.current?.path == media.path &&
+                                            controller.current?.path ==
+                                                    media.path &&
                                                 controller
                                                         .duration
                                                         .inMilliseconds >
                                                     0
-                                            ? controller
-                                                  .duration
-                                                  .inMilliseconds
+                                            ? controller.duration.inMilliseconds
                                                   .toDouble()
                                             : null,
                                       ),
@@ -443,7 +450,8 @@ class _MediaSettingsForm extends StatelessWidget {
                       subtitle: lists.isEmpty
                           ? '还没有加入任何视频列表'
                           : '已加入 ${lists.length} 个列表：${lists.map((list) => list.title).join('、')}',
-                      onTap: () => showAddToListDialog(context, controller, media),
+                      onTap: () =>
+                          showAddToListDialog(context, controller, media),
                     ),
                     if (isRemote)
                       _SettingsTile(
@@ -479,7 +487,11 @@ class _MediaSettingsForm extends StatelessWidget {
                       enabled: !isRemote,
                       onTap: () => isRemote
                           ? controller.showNotice('远程视频不能加入剧集，需下载到本地后设置')
-                          : showSeriesMembershipDialog(context, controller, media),
+                          : showSeriesMembershipDialog(
+                              context,
+                              controller,
+                              media,
+                            ),
                     ),
                     _SettingsTile(
                       key: const ValueKey('media-settings-cover-tile'),
@@ -516,11 +528,7 @@ class _MediaSettingsForm extends StatelessWidget {
                     onTap: () => _remove(context),
                   ),
                   const Spacer(),
-                  LButton(
-                    label: '关闭',
-                    height: 32,
-                    onTap: onClose,
-                  ),
+                  LButton(label: '关闭', height: 32, onTap: onClose),
                 ],
               ),
             ),
@@ -554,70 +562,72 @@ class _SettingsTile extends StatelessWidget {
       child: Opacity(
         opacity: enabled ? 1 : 0.48,
         child: Material(
-        color: LColors.panelSoft,
-        borderRadius: BorderRadius.circular(11),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          mouseCursor: SystemMouseCursors.click,
-          onTap: onTap,
-          hoverColor: const Color(0x0FFFFFFF),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(11),
-              border: Border.all(color: LColors.line),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: LColors.accent.withValues(alpha: 0.09),
-                    borderRadius: BorderRadius.circular(9),
+          color: LColors.panelSoft,
+          borderRadius: BorderRadius.circular(11),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            mouseCursor: SystemMouseCursors.click,
+            onTap: onTap,
+            hoverColor: const Color(0x0FFFFFFF),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(11),
+                border: Border.all(color: LColors.line),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: LColors.accent.withValues(alpha: 0.09),
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Icon(
+                      icon,
+                      size: 17,
+                      color: enabled ? LColors.accent : LColors.muted2,
+                    ),
                   ),
-                  child: Icon(
-                    icon,
-                    size: 17,
-                    color: enabled ? LColors.accent : LColors.muted2,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: const TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          color: LColors.muted,
-                          height: 1.35,
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: LColors.muted,
+                            height: 1.35,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Icon(
-                  enabled ? Icons.chevron_right_rounded : Icons.lock_outline_rounded,
-                  size: 18,
-                  color: LColors.muted2,
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  Icon(
+                    enabled
+                        ? Icons.chevron_right_rounded
+                        : Icons.lock_outline_rounded,
+                    size: 18,
+                    color: LColors.muted2,
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
         ),
       ),
     );

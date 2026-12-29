@@ -16,6 +16,7 @@ import 'bookmarks_dialog.dart';
 import 'playback_extras_dialog.dart';
 import 'segments_dialog.dart';
 import 'video_tone_dialog.dart';
+import 'draggable_dialog.dart';
 import 'widgets.dart';
 
 String _fmtMs(int ms) {
@@ -43,7 +44,7 @@ Future<void> showPlayerToolsDialog(
     builder: (dialogContext) {
       return StatefulBuilder(
         builder: (context, setState) {
-          return Dialog(
+          return DraggableDialog(
             backgroundColor: LColors.panel,
             insetPadding: const EdgeInsets.all(24),
             shape: RoundedRectangleBorder(
@@ -1268,7 +1269,7 @@ Future<void> showPlayerToolsDialog(
 /// the current video so users can flip between looks and compare while tools
 /// remains open; the full dialog is still one click away for 9-axis sliders,
 /// LUT import and global scope.
-class _QuickToneSection extends StatelessWidget {
+class _QuickToneSection extends StatefulWidget {
   const _QuickToneSection({
     required this.controller,
     required this.onOpenPanel,
@@ -1280,6 +1281,64 @@ class _QuickToneSection extends StatelessWidget {
   final VoidCallback onChanged;
 
   @override
+  State<_QuickToneSection> createState() => _QuickToneSectionState();
+}
+
+class _QuickToneSectionState extends State<_QuickToneSection> {
+  bool _showingOriginal = false;
+
+  LumareelController get controller => widget.controller;
+
+  void _toggleCompare(VideoToneSettings displayTone) {
+    if (displayTone.isNeutral) return;
+    final next = !_showingOriginal;
+    setState(() => _showingOriginal = next);
+    if (next) {
+      unawaited(controller.previewVideoTone(VideoToneSettings.neutral));
+    } else {
+      unawaited(controller.applyCurrentVideoTone());
+    }
+  }
+
+  void _stopCompare() {
+    if (!_showingOriginal) return;
+    _showingOriginal = false;
+    unawaited(controller.applyCurrentVideoTone());
+  }
+
+  @override
+  void dispose() {
+    if (_showingOriginal) {
+      _showingOriginal = false;
+      unawaited(controller.applyCurrentVideoTone());
+    }
+    super.dispose();
+  }
+
+  Future<void> _applyPreset(
+    VideoTonePreset preset,
+    VideoToneSettings base,
+  ) async {
+    if (_showingOriginal) setState(() => _showingOriginal = false);
+    await controller.saveVideoTone(
+      quickTonePresetFor(preset, base),
+      global: false,
+    );
+    widget.onChanged();
+  }
+
+  Future<void> _followGlobal() async {
+    if (_showingOriginal) setState(() => _showingOriginal = false);
+    await controller.resetVideoToneForScope(global: false);
+    widget.onChanged();
+  }
+
+  void _openFullPanel() {
+    _stopCompare();
+    widget.onOpenPanel();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final active = controller.activeVideoTone;
     final guardedHdr =
@@ -1287,6 +1346,7 @@ class _QuickToneSection extends StatelessWidget {
         controller.videoToneHdrGuard &&
         !controller.currentVideoHasToneOverride;
     final displayTone = guardedHdr ? VideoToneSettings.neutral : active;
+    final showingOriginal = _showingOriginal && !displayTone.isNeutral;
     final presetId = videoTonePresetIdFor(displayTone);
     VideoTonePreset? currentPreset;
     if (presetId != null) {
@@ -1315,9 +1375,11 @@ class _QuickToneSection extends StatelessWidget {
             ),
             const SizedBox(width: 7),
             LTag(
-              label: presetLabel,
-              color: displayTone.isNeutral ? LColors.muted : LColors.accent,
-              dot: !displayTone.isNeutral,
+              label: showingOriginal ? '原片预览' : presetLabel,
+              color: showingOriginal
+                  ? LColors.amber
+                  : (displayTone.isNeutral ? LColors.muted : LColors.accent),
+              dot: showingOriginal || !displayTone.isNeutral,
             ),
             const SizedBox(width: 5),
             LTag(label: scopeLabel, color: LColors.muted),
@@ -1329,9 +1391,8 @@ class _QuickToneSection extends StatelessWidget {
             LButton(
               key: const ValueKey('tools-tone-open'),
               label: '完整面板…',
-              icon: Icons.open_in_new_rounded,
               height: 28,
-              onTap: onOpenPanel,
+              onTap: _openFullPanel,
             ),
           ],
         ),
@@ -1345,23 +1406,30 @@ class _QuickToneSection extends StatelessWidget {
                 key: ValueKey('tools-tone-${preset.id}'),
                 label: preset.label,
                 selected: presetId == preset.id,
-                onTap: () async {
-                  final base = guardedHdr
-                      ? VideoToneSettings.neutral
-                      : controller.activeVideoTone;
-                  await controller.saveVideoTone(
-                    quickTonePresetFor(preset, base),
-                    global: false,
-                  );
-                  onChanged();
-                },
+                onTap: () => _applyPreset(
+                  preset,
+                  guardedHdr ? VideoToneSettings.neutral : active,
+                ),
               ),
           ],
         ),
         const SizedBox(height: 8),
         Row(
           children: [
-            _HoldToneCompareButton(controller: controller),
+            LButton(
+              key: const ValueKey('tools-tone-compare'),
+              label: displayTone.isNeutral
+                  ? '当前已是原片'
+                  : (showingOriginal ? '恢复影调' : '对比原片'),
+              height: 28,
+              kind: showingOriginal ? LButtonKind.primary : LButtonKind.ghost,
+              tooltip: displayTone.isNeutral
+                  ? '当前没有应用影调；先点上方预设后再对比原片'
+                  : (showingOriginal ? '恢复当前已保存的影调' : '临时显示未调色的原片，再点一次恢复当前影调'),
+              onTap: displayTone.isNeutral
+                  ? null
+                  : () => _toggleCompare(displayTone),
+            ),
             const SizedBox(width: 6),
             LButton(
               key: const ValueKey('tools-tone-follow-global'),
@@ -1372,10 +1440,7 @@ class _QuickToneSection extends StatelessWidget {
                   ? '清除此视频独立影调，重新跟随全局默认'
                   : '当前已跟随全局默认',
               onTap: controller.currentVideoHasToneOverride
-                  ? () async {
-                      await controller.resetVideoToneForScope(global: false);
-                      onChanged();
-                    }
+                  ? _followGlobal
                   : null,
             ),
             const Spacer(),
@@ -1384,6 +1449,19 @@ class _QuickToneSection extends StatelessWidget {
               style: TextStyle(fontSize: 10.8, color: LColors.muted2),
             ),
           ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          displayTone.isNeutral
+              ? '当前已是原片；先点上方预设，再点「对比原片」查看未调色原片与已调色画面的区别。'
+              : (showingOriginal
+                    ? '正在预览原片；点「恢复影调」回到当前已保存影调，关闭面板也会自动恢复。'
+                    : '点「对比原片」临时查看未调色原片，再点「恢复影调」返回当前画面；不会改动已保存设置。'),
+          style: const TextStyle(
+            fontSize: 10.8,
+            color: LColors.muted2,
+            height: 1.45,
+          ),
         ),
         if (lutPath.isNotEmpty) ...[
           const SizedBox(height: 5),
@@ -1427,8 +1505,8 @@ class _QuickToneSection extends StatelessWidget {
         const SizedBox(height: 5),
         Text(
           guardedHdr
-              ? 'HDR 保护开启：全局影调不会自动应用；点上方预设会保存为「此视频」独立覆盖。按住「对比原片」可临时旁路全部影调；非原片预设保留当前 LUT（此处无 LUT），原片清空全部轴与 LUT。'
-              : '预设一键保存到「此视频」；非原片预设保留当前 LUT，原片清空全部轴与 LUT；按住「对比原片」临时旁路、松开恢复；「跟随全局」清除此视频覆盖。细调 9 轴或导入 LUT 请点「完整面板…」。',
+              ? 'HDR 保护开启：全局影调不会自动应用；点上方预设会保存为「此视频」独立覆盖。非原片预设保留当前 LUT（此处无 LUT），原片清空全部轴与 LUT。'
+              : '预设一键保存到「此视频」；非原片预设保留当前 LUT，原片清空全部轴与 LUT；「跟随全局」清除此视频覆盖。细调 9 轴或导入 LUT 请点「完整面板…」。',
           style: const TextStyle(
             fontSize: 11,
             color: LColors.muted2,
@@ -1436,62 +1514,6 @@ class _QuickToneSection extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-/// Hold-to-compare button local to the playback-tools panel. Releases restore
-/// the saved active tone (per-video override or global fallback); dialog
-/// disposal also restores it in case the panel closes while the pointer is
-/// still down.
-class _HoldToneCompareButton extends StatefulWidget {
-  const _HoldToneCompareButton({required this.controller});
-
-  final LumareelController controller;
-
-  @override
-  State<_HoldToneCompareButton> createState() => _HoldToneCompareButtonState();
-}
-
-class _HoldToneCompareButtonState extends State<_HoldToneCompareButton> {
-  bool _held = false;
-
-  void _begin() {
-    if (_held) return;
-    setState(() => _held = true);
-    unawaited(widget.controller.previewVideoTone(VideoToneSettings.neutral));
-  }
-
-  void _end() {
-    if (!_held) return;
-    setState(() => _held = false);
-    unawaited(widget.controller.applyCurrentVideoTone());
-  }
-
-  @override
-  void dispose() {
-    if (_held) {
-      _held = false;
-      unawaited(widget.controller.applyCurrentVideoTone());
-    }
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Listener(
-      onPointerDown: (_) => _begin(),
-      onPointerUp: (_) => _end(),
-      onPointerCancel: (_) => _end(),
-      child: LButton(
-        key: const ValueKey('tools-tone-compare'),
-        label: _held ? '原片中…' : '按住对比原片',
-        icon: Icons.compare_rounded,
-        height: 28,
-        kind: _held ? LButtonKind.primary : LButtonKind.ghost,
-        tooltip: '按住临时还原原片（旁路全部轴与 LUT），松开恢复当前已保存影调',
-        onTap: () {},
-      ),
     );
   }
 }
@@ -1652,13 +1674,20 @@ class _FormatChip extends StatelessWidget {
                   : LColors.line,
             ),
           ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-              color: selected ? LColors.accent : LColors.muted,
-            ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  color: selected ? LColors.accent : LColors.muted,
+                ),
+              ),
+            ],
           ),
         ),
       ),

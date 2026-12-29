@@ -47,6 +47,7 @@ ui/
   subtitle_profile_dialog.dart 字幕优化配置管理弹窗（卡片、提示词编辑、导入导出删除、说明与示例）
   video_tone_dialog.dart 影调面板（9 轴滑块、LUT 导入与强度、HDR 提示、预设、范围、还原与预览）
   playback_extras_dialog.dart 倍速面板、章节面板与播放 / 性能诊断弹窗
+  draggable_dialog.dart  可拖动弹框容器（顶部把手拖动 / 双击回中 / 屏幕内夹取）
   library_page.dart      媒体库卡片与空状态
   lists_page.dart        视频列表 / 剧集页
   downloads_page.dart    链接解析、格式选择、下载队列
@@ -247,6 +248,13 @@ packaging/               便携版说明模板
   - UI：`player_tools.dart` 顶部（媒体标题后）新增 `_QuickToneSection`：根据 `activeVideoTone`、HDR 保护与 `currentVideoHasToneOverride` 计算当前实际显示（HDR 保护下无覆盖时显示原片），展示预设 / 范围 / HDR / LUT 状态；5 个预设 `_FormatChip` 一键 `saveVideoTone(..., global: false)`；`_HoldToneCompareButton`（Listener + StatefulWidget）按住 `previewVideoTone(neutral)`、松开或销毁时 `applyCurrentVideoTone()`；`跟随全局` 调 `resetVideoToneForScope(global: false)`；`完整面板…` 关闭工具并打开 `showVideoToneDialog()`。HDR 保护下预设保存为显式「此视频」覆盖；非原片保留当前 LUT（HDR 保护下当前显示无 LUT），原片清空。
   - 入口文案：`player_page.dart` 右键影调项改为「画面优化（影调 / LUT）…」，播放工具按钮 tooltip 与右键「播放工具」项同步列出画面优化。`settings_page.dart` 关于版本行更新到 0.37.18 文案；`app_version.dart` / `pubspec.yaml` 升至 0.37.18+56。
   - 验证：`flutter analyze` 0；`test/core_test.dart` 共 135 项（新增 `quickTonePresetFor` 保留 LUT / 原片清空测试）。`--ui-shot tools` 在真实播放页确认快捷区布局（状态标签、5 预设、按住对比、跟随全局、完整面板、LUT 提示）；`--tone-smoke` 在 0.37.18 复跑 `ok=true`。未做真实鼠标点击快捷预设 / 长按对比录屏，其余能力边界同 0.37.17。主程序版本号 0.37.18+56。
+
+- 0.37.19 配置批量管理 / 私有 GitHub 备份 / 对比交互修正 / 可拖动弹框：
+  - 可拖动弹框：新增 `ui/draggable_dialog.dart`：`DraggableDialog` 作为 Material `Dialog` 的替代，使用透明 `Dialog` + 居中 `Material` + `Transform.translate`，顶部中央 78×18 拖动把手（`ValueKey('draggable-dialog-handle')`）通过 `GestureDetector.onPanUpdate` 移动，双击回中，按内容测量尺寸与屏幕尺寸夹取偏移；`Clip.antiAlias` 保持圆角。已替换 `player_tools.dart`、`video_tone_dialog.dart`、`media_settings_dialog.dart`、`subtitle_dialog.dart`（主弹窗 + 媒体字幕弹窗）、`segments_dialog.dart`、`bookmarks_dialog.dart`（书签编辑器 + 主面板）、`playback_extras_dialog.dart`（`_dialogFrame`）、`subtitle_profile_dialog.dart`（配置管理 + 提示词编辑 + 示例说明）中的 `Dialog`。
+  - 对比与按钮：`player_tools.dart` 的 `_QuickToneSection` 改为 StatefulWidget：`_showingOriginal` 控制临时预览原片 / 恢复 `applyCurrentVideoTone()`；面板销毁 / 切预设 / 跟随全局 / 打开完整面板前恢复；原片状态禁用按钮并显示「当前已是原片」；提供明确说明。`video_tone_dialog.dart` 同样把 `_beginCompare` 改为 `_toggleCompare`，`_preview` / 切换范围 / 预设 / LUT 操作会结束对比；按钮改为「对比原片 / 恢复当前预览」，当前原片禁用并移除图标。`ui/widgets.dart` 的 `LButton` 增加 `mainAxisAlignment.center`，`player_tools.dart` 的 `_FormatChip` 用居中 Row，修正文字居中。
+  - 配置批量：`subtitle_filter.dart` 新增 `batchUpdateEnabledSubtitleProfiles(current, selected, enabled:)`（保留现有顺序、启用追加、停用移除、空列表回退 `subtitleDefaultProfileId`）。`subtitle_profile_dialog.dart`：`_batchSelectedIds`、`_selectedPrivateIds` / `_pruneBatchSelection`；批量操作栏（全选 / 清除选择 / 批量启用 / 批量停用 / 批量导出… / 批量删除…）；「批量导入…」用 `openFiles` 多选、逐个 `importSubtitleProfile`、成功后 reload + `setSubtitleProfiles`；批量导出用 `getDirectoryPath` 选文件夹并按 `<id>.json` 调 `exportSubtitleProfile`；批量删除循环 `removeSubtitleProfile` 后 reload；私人卡片加入 checkbox（`batchSelected` / `onToggleBatch`）；底部提示备份。`settings_page.dart` 将音频增强文案改为「字幕识别音频优化 / 尽量保持人声清晰」。
+  - 私有 GitHub 备份：新增 `tool/backup_private_profiles.ps1`（`-RepoDir` 必填、`-ProfilesDir` 默认 `%APPDATA%\...\subtitle_profiles`、`-Message`；仅复制 `*.json` / `*.example` / README，`git add -A`，无变化退出，否则 commit + `git push origin HEAD`）与 `docs/PRIVATE_CONFIG_BACKUP.md`。已通过 GitHub API 创建私有仓库 `lumareel-private-configs`（`private=true`），推送当前配置文件并在临时裸仓库验证脚本提交 / 推送；仓库不含 `lumareel.sqlite` / `secrets/` / `luts/` / 日志。
+  - 验证：`flutter analyze` 0；`test/core_test.dart` 共 137 项（新增 `batchUpdateEnabledSubtitleProfiles` 测试、`DraggableDialog` 拖动 / 双击回中组件测试）。`--ui-shot tools / subtitle-profiles / video-tone / playback-settings` 截图确认对比按钮、批量栏、checkbox 与拖动把手；`--tone-smoke` 在 0.37.19 复跑 `ok=true`。未做真实鼠标批量文件对话框 / 拖动全部弹框验收；私有备份未加密、不自动同步。主程序版本号 0.37.19+57。
 
 ## 2. 能力提供方（Provider）与可选组件包（Pack）
 

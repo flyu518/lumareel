@@ -118,6 +118,37 @@ const String subtitleDefaultProfileId = 'builtin.default';
 /// [SubtitleOptimizationProfile.filenameKeywords] match the media filename.
 const String subtitleProfileAutoId = 'auto';
 
+/// Applies a batch enable / disable selection to the ordered enabled-pack list.
+/// Existing order is preserved; newly enabled ids are appended. Disabling keeps
+/// at least [subtitleDefaultProfileId] so the list never becomes empty.
+List<String> batchUpdateEnabledSubtitleProfiles(
+  List<String> current,
+  Iterable<String> selected, {
+  required bool enabled,
+}) {
+  final next = <String>[];
+  for (final raw in current) {
+    final id = raw.trim();
+    if (id.isEmpty || next.contains(id)) continue;
+    next.add(id);
+  }
+  if (enabled) {
+    for (final raw in selected) {
+      final id = raw.trim();
+      if (id.isEmpty || next.contains(id)) continue;
+      next.add(id);
+    }
+  } else {
+    final remove = selected
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    next.removeWhere(remove.contains);
+    if (next.isEmpty) next.add(subtitleDefaultProfileId);
+  }
+  return next;
+}
+
 /// Merges an ordered list of private optimization profiles into one effective
 /// profile. The built-in cleanup always runs separately and is not repeated
 /// here. A single profile is returned unchanged so existing behavior stays

@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import '../app_controller.dart';
 import '../services/video_tone.dart';
 import '../theme.dart';
+import 'draggable_dialog.dart';
 import 'widgets.dart';
 
 /// Five-axis picture tone dialog backed by libmpv's native video equalizer.
@@ -66,8 +67,13 @@ class _VideoToneDialogState extends State<_VideoToneDialog> {
     super.dispose();
   }
 
-  void _beginCompare() {
-    if (_saving || _comparing) return;
+  void _toggleCompare() {
+    if (_saving) return;
+    if (_comparing) {
+      _endCompare();
+      return;
+    }
+    if (_settings.isNeutral) return;
     _previewTimer?.cancel();
     setState(() => _comparing = true);
     unawaited(controller.previewVideoTone(VideoToneSettings.neutral));
@@ -80,6 +86,10 @@ class _VideoToneDialogState extends State<_VideoToneDialog> {
   }
 
   void _preview(VideoToneSettings next) {
+    if (_comparing) {
+      _comparing = false;
+      setState(() {});
+    }
     _settings = next.normalized();
     _previewTimer?.cancel();
     _previewTimer = Timer(const Duration(milliseconds: 45), () {
@@ -92,6 +102,7 @@ class _VideoToneDialogState extends State<_VideoToneDialog> {
     _previewTimer?.cancel();
     setState(() {
       _global = global;
+      _comparing = false;
       _settings = global
           ? controller.videoToneGlobal
           : controller.activeVideoTone;
@@ -101,6 +112,7 @@ class _VideoToneDialogState extends State<_VideoToneDialog> {
 
   void _applyPreset(VideoTonePreset preset) {
     setState(() {
+      _comparing = false;
       _settings = preset.settings.copyWith(
         lutPath: _settings.lutPath,
         lutStrength: _settings.lutStrength,
@@ -124,6 +136,7 @@ class _VideoToneDialogState extends State<_VideoToneDialog> {
       if (!mounted) return;
       setState(() {
         _error = null;
+        _comparing = false;
         _settings = _settings.copyWith(
           lutPath: stored,
           lutStrength: _settings.lutStrength <= 0 ? 100 : _settings.lutStrength,
@@ -142,6 +155,7 @@ class _VideoToneDialogState extends State<_VideoToneDialog> {
     if (_saving) return;
     setState(() {
       _error = null;
+      _comparing = false;
       _settings = _settings.copyWith(lutPath: '');
     });
     _previewTimer?.cancel();
@@ -158,7 +172,10 @@ class _VideoToneDialogState extends State<_VideoToneDialog> {
   Future<void> _save() async {
     if (_saving) return;
     _previewTimer?.cancel();
-    setState(() => _saving = true);
+    setState(() {
+      _saving = true;
+      _comparing = false;
+    });
     await controller.saveVideoTone(_settings, global: _global);
     if (mounted) Navigator.of(context).pop();
   }
@@ -238,7 +255,7 @@ class _VideoToneDialogState extends State<_VideoToneDialog> {
         : (controller.currentVideoHasToneOverride
               ? '此视频已有独立影调；取消或未单独设置时跟随全局。'
               : '正在为此视频设置独立影调；取消或未设置时跟随全局。');
-    return Dialog(
+    return DraggableDialog(
       backgroundColor: LColors.panel,
       insetPadding: const EdgeInsets.all(24),
       shape: RoundedRectangleBorder(
@@ -569,7 +586,7 @@ class _VideoToneDialogState extends State<_VideoToneDialog> {
                       ],
                       const SizedBox(height: 2),
                       Text(
-                        '$note 当前范围：$scopeLabel。按住「对比原片」会临时把全部轴归零并卸下 LUT/滤镜，松开恢复当前预览。LUT 仅使用你主动导入的 .cube 文件（保存在应用数据 luts/）；LUT 与滤镜可能影响硬解/性能；截图/录制暂不包含影调。',
+                        '$note 当前范围：$scopeLabel。点「对比原片」会临时把全部轴归零并卸下 LUT/滤镜，再点「恢复当前预览」回到当前设置。LUT 仅使用你主动导入的 .cube 文件（保存在应用数据 luts/）；LUT 与滤镜可能影响硬解/性能；截图/录制暂不包含影调。',
                         style: const TextStyle(
                           fontSize: 10.8,
                           color: LColors.muted2,
@@ -586,28 +603,25 @@ class _VideoToneDialogState extends State<_VideoToneDialog> {
                   LButton(
                     key: const ValueKey('tone-reset'),
                     label: '还原原片',
-                    icon: Icons.restart_alt_rounded,
                     height: 30,
                     kind: LButtonKind.quiet,
                     tooltip: '将$scopeLabel 的全部轴归零并保存',
                     onTap: _saving ? null : _resetOriginal,
                   ),
                   const SizedBox(width: 6),
-                  Listener(
-                    onPointerDown: (_) => _beginCompare(),
-                    onPointerUp: (_) => _endCompare(),
-                    onPointerCancel: (_) => _endCompare(),
-                    child: LButton(
-                      key: const ValueKey('tone-compare'),
-                      label: _comparing ? '原片中…' : '按住对比原片',
-                      icon: Icons.compare_rounded,
-                      height: 30,
-                      kind: _comparing
-                          ? LButtonKind.primary
-                          : LButtonKind.ghost,
-                      tooltip: '按住临时恢复原片（旁路全部轴与 LUT），松开恢复当前预览',
-                      onTap: () {},
-                    ),
+                  LButton(
+                    key: const ValueKey('tone-compare'),
+                    label: _settings.isNeutral
+                        ? '当前已是原片'
+                        : (_comparing ? '恢复当前预览' : '对比原片'),
+                    height: 30,
+                    kind: _comparing ? LButtonKind.primary : LButtonKind.ghost,
+                    tooltip: _settings.isNeutral
+                        ? '当前没有应用影调；先选预设或调整滑块后再对比原片'
+                        : (_comparing ? '恢复显示当前影调预览' : '临时查看未调色的原片，再点一次恢复当前影调'),
+                    onTap: _saving || _settings.isNeutral
+                        ? null
+                        : _toggleCompare,
                   ),
                   const Spacer(),
                   LButton(

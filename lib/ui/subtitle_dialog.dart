@@ -11,6 +11,7 @@ import '../models/media_item.dart';
 import '../models/subtitle_cue.dart';
 import '../theme.dart';
 import 'player_tools.dart';
+import 'draggable_dialog.dart';
 import 'widgets.dart';
 
 Future<void> showSubtitleDialog(
@@ -20,7 +21,7 @@ Future<void> showSubtitleDialog(
   if (controller.current == null) return;
   await showDialog<void>(
     context: context,
-    builder: (dialogContext) => Dialog(
+    builder: (dialogContext) => DraggableDialog(
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.all(28),
       child: SizedBox(
@@ -343,7 +344,6 @@ class _EmptyHint extends StatelessWidget {
   }
 }
 
-
 class _SubtitleTrackTag extends StatelessWidget {
   const _SubtitleTrackTag({required this.label, required this.color});
 
@@ -415,7 +415,7 @@ Future<void> showMediaSubtitleDialog(
         builder: (context, setState) {
           final path = media.subtitlePath;
           final mounted = path != null && File(path).existsSync();
-          return Dialog(
+          return DraggableDialog(
             backgroundColor: LColors.panel,
             insetPadding: const EdgeInsets.all(24),
             shape: RoundedRectangleBorder(
@@ -510,9 +510,7 @@ Future<void> showMediaSubtitleDialog(
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  mounted
-                                      ? p.basename(path)
-                                      : '播放时会自动查找同目录 SRT（视频名.srt / .zh.srt / .dual.srt）',
+                                  mounted ? p.basename(path) : '播放时会自动查找同目录 SRT（视频名.srt / .zh.srt / .dual.srt）',
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
@@ -581,7 +579,9 @@ Future<void> showMediaSubtitleDialog(
                           height: 32,
                           kind: LButtonKind.quiet,
                           onTap: () async {
-                            final ok = await controller.importSubtitleFor(media);
+                            final ok = await controller.importSubtitleFor(
+                              media,
+                            );
                             if (ok && context.mounted) setState(() {});
                           },
                         ),
