@@ -1483,7 +1483,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const _InfoLine(
                             label: '版本',
                             value:
-                                '$lumareelVersionShort · 音轨记忆 / 音频延迟 / 倍速面板 / 章节 / ReplayGain / 播放诊断',
+                                '$lumareelVersionShort · 播放工具画面优化（预设 / 对比原片）、章节、音频延迟、ReplayGain、诊断',
                           ),
                           const _InfoLine(
                             label: 'Flutter',

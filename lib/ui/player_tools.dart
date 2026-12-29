@@ -10,10 +10,12 @@ import '../models/bookmark.dart';
 import '../services/playback_extras.dart';
 import '../services/sleep_timer.dart';
 import '../services/subtitle_timing.dart';
+import '../services/video_tone.dart';
 import '../theme.dart';
 import 'bookmarks_dialog.dart';
 import 'playback_extras_dialog.dart';
 import 'segments_dialog.dart';
+import 'video_tone_dialog.dart';
 import 'widgets.dart';
 
 String _fmtMs(int ms) {
@@ -99,6 +101,19 @@ Future<void> showPlayerToolsDialog(
                         ),
                       ),
                       const SizedBox(height: 12),
+                      _QuickToneSection(
+                        controller: controller,
+                        onOpenPanel: () {
+                          Navigator.of(dialogContext).pop();
+                          unawaited(
+                            showVideoToneDialog(hostContext, controller),
+                          );
+                        },
+                        onChanged: () {
+                          if (dialogContext.mounted) setState(() {});
+                        },
+                      ),
+                      const Divider(height: 22, color: LColors.line),
                       if (controller.lastScreenshotPath != null) ...[
                         _SavedFileRow(
                           icon: Icons.image_outlined,
@@ -1249,6 +1264,238 @@ Future<void> showPlayerToolsDialog(
   );
 }
 
+/// Quick picture-tone access inside the playback tools panel. Presets save to
+/// the current video so users can flip between looks and compare while tools
+/// remains open; the full dialog is still one click away for 9-axis sliders,
+/// LUT import and global scope.
+class _QuickToneSection extends StatelessWidget {
+  const _QuickToneSection({
+    required this.controller,
+    required this.onOpenPanel,
+    required this.onChanged,
+  });
+
+  final LumareelController controller;
+  final VoidCallback onOpenPanel;
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = controller.activeVideoTone;
+    final guardedHdr =
+        controller.currentVideoIsHdr &&
+        controller.videoToneHdrGuard &&
+        !controller.currentVideoHasToneOverride;
+    final displayTone = guardedHdr ? VideoToneSettings.neutral : active;
+    final presetId = videoTonePresetIdFor(displayTone);
+    VideoTonePreset? currentPreset;
+    if (presetId != null) {
+      for (final preset in videoTonePresets) {
+        if (preset.id == presetId) {
+          currentPreset = preset;
+          break;
+        }
+      }
+    }
+    final presetLabel = displayTone.isNeutral
+        ? '原片'
+        : (currentPreset?.label ?? '自定义');
+    final scopeLabel = controller.currentVideoHasToneOverride ? '此视频' : '全局默认';
+    final lutPath = displayTone.lutPath.trim();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Icon(Icons.gradient_rounded, size: 17, color: LColors.accent),
+            const SizedBox(width: 6),
+            const Text(
+              '画面优化',
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(width: 7),
+            LTag(
+              label: presetLabel,
+              color: displayTone.isNeutral ? LColors.muted : LColors.accent,
+              dot: !displayTone.isNeutral,
+            ),
+            const SizedBox(width: 5),
+            LTag(label: scopeLabel, color: LColors.muted),
+            if (controller.currentVideoIsHdr) ...[
+              const SizedBox(width: 5),
+              const LTag(label: 'HDR', color: LColors.amber, dot: true),
+            ],
+            const Spacer(),
+            LButton(
+              key: const ValueKey('tools-tone-open'),
+              label: '完整面板…',
+              icon: Icons.open_in_new_rounded,
+              height: 28,
+              onTap: onOpenPanel,
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final preset in videoTonePresets)
+              _FormatChip(
+                key: ValueKey('tools-tone-${preset.id}'),
+                label: preset.label,
+                selected: presetId == preset.id,
+                onTap: () async {
+                  final base = guardedHdr
+                      ? VideoToneSettings.neutral
+                      : controller.activeVideoTone;
+                  await controller.saveVideoTone(
+                    quickTonePresetFor(preset, base),
+                    global: false,
+                  );
+                  onChanged();
+                },
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            _HoldToneCompareButton(controller: controller),
+            const SizedBox(width: 6),
+            LButton(
+              key: const ValueKey('tools-tone-follow-global'),
+              label: '跟随全局',
+              height: 28,
+              kind: LButtonKind.quiet,
+              tooltip: controller.currentVideoHasToneOverride
+                  ? '清除此视频独立影调，重新跟随全局默认'
+                  : '当前已跟随全局默认',
+              onTap: controller.currentVideoHasToneOverride
+                  ? () async {
+                      await controller.resetVideoToneForScope(global: false);
+                      onChanged();
+                    }
+                  : null,
+            ),
+            const Spacer(),
+            const Text(
+              '预设保存为「此视频」',
+              style: TextStyle(fontSize: 10.8, color: LColors.muted2),
+            ),
+          ],
+        ),
+        if (lutPath.isNotEmpty) ...[
+          const SizedBox(height: 5),
+          Row(
+            children: [
+              const Icon(
+                Icons.auto_awesome_motion_rounded,
+                size: 13,
+                color: LColors.muted2,
+              ),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  '当前 LUT：${p.basename(lutPath)} · ${displayTone.lutStrength}%',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 10.8, color: LColors.muted2),
+                ),
+              ),
+              const SizedBox(width: 6),
+              const Text(
+                '在完整面板更换 / 移除',
+                style: TextStyle(fontSize: 10.8, color: LColors.muted2),
+              ),
+            ],
+          ),
+        ],
+        if (!displayTone.isNeutral && currentPreset == null) ...[
+          const SizedBox(height: 4),
+          Text(
+            '当前自定义：${videoToneSummary(displayTone)}',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 10.8,
+              color: LColors.muted,
+              height: 1.4,
+            ),
+          ),
+        ],
+        const SizedBox(height: 5),
+        Text(
+          guardedHdr
+              ? 'HDR 保护开启：全局影调不会自动应用；点上方预设会保存为「此视频」独立覆盖。按住「对比原片」可临时旁路全部影调；非原片预设保留当前 LUT（此处无 LUT），原片清空全部轴与 LUT。'
+              : '预设一键保存到「此视频」；非原片预设保留当前 LUT，原片清空全部轴与 LUT；按住「对比原片」临时旁路、松开恢复；「跟随全局」清除此视频覆盖。细调 9 轴或导入 LUT 请点「完整面板…」。',
+          style: const TextStyle(
+            fontSize: 11,
+            color: LColors.muted2,
+            height: 1.45,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Hold-to-compare button local to the playback-tools panel. Releases restore
+/// the saved active tone (per-video override or global fallback); dialog
+/// disposal also restores it in case the panel closes while the pointer is
+/// still down.
+class _HoldToneCompareButton extends StatefulWidget {
+  const _HoldToneCompareButton({required this.controller});
+
+  final LumareelController controller;
+
+  @override
+  State<_HoldToneCompareButton> createState() => _HoldToneCompareButtonState();
+}
+
+class _HoldToneCompareButtonState extends State<_HoldToneCompareButton> {
+  bool _held = false;
+
+  void _begin() {
+    if (_held) return;
+    setState(() => _held = true);
+    unawaited(widget.controller.previewVideoTone(VideoToneSettings.neutral));
+  }
+
+  void _end() {
+    if (!_held) return;
+    setState(() => _held = false);
+    unawaited(widget.controller.applyCurrentVideoTone());
+  }
+
+  @override
+  void dispose() {
+    if (_held) {
+      _held = false;
+      unawaited(widget.controller.applyCurrentVideoTone());
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      onPointerDown: (_) => _begin(),
+      onPointerUp: (_) => _end(),
+      onPointerCancel: (_) => _end(),
+      child: LButton(
+        key: const ValueKey('tools-tone-compare'),
+        label: _held ? '原片中…' : '按住对比原片',
+        icon: Icons.compare_rounded,
+        height: 28,
+        kind: _held ? LButtonKind.primary : LButtonKind.ghost,
+        tooltip: '按住临时还原原片（旁路全部轴与 LUT），松开恢复当前已保存影调',
+        onTap: () {},
+      ),
+    );
+  }
+}
+
 /// A compact, clickable row for the most recently saved screenshot or clip.
 /// Lets the user reopen the file or reveal it in Explorer without navigating
 /// to the settings folders.
@@ -1375,6 +1622,7 @@ const Color _recCoral = Color(0xFFDE958C);
 
 class _FormatChip extends StatelessWidget {
   const _FormatChip({
+    super.key,
     required this.label,
     required this.selected,
     required this.onTap,

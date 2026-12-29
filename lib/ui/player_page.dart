@@ -1123,7 +1123,7 @@ class _PlayerControlsState extends State<_PlayerControls> {
               const Spacer(),
               MiniIconButton(
                 icon: Icons.tune_rounded,
-                tooltip: '播放工具（录制 / 片头片尾 / 书签 / 睡眠 / 音轨）',
+                tooltip: '播放工具（画面优化 / 录制 / 字幕 / 音轨 / 章节 / 诊断）',
                 color: const Color(0xCCFFFFFF),
                 onTap: () => showPlayerToolsDialog(context, c),
               ),
@@ -1692,7 +1692,7 @@ Future<void> _showStageContextMenu(
       ),
       item('reload', Icons.refresh_rounded, '重新加载当前视频', hint: 'F5'),
       item('screenshot', Icons.photo_camera_outlined, '截图当前帧', hint: 'S'),
-      item('tone', Icons.gradient_rounded, '影调（画面）…'),
+      item('tone', Icons.gradient_rounded, '画面优化（影调 / LUT）…'),
       item(
         'chapters',
         Icons.list_alt_rounded,
@@ -1758,7 +1758,7 @@ Future<void> _showStageContextMenu(
         ),
       if (c.loopAms != null && !c.loopEditing)
         item('loop_clear', Icons.loop_rounded, '清除 A-B 循环'),
-      item('tools', Icons.tune_rounded, '播放工具（片头片尾 / 字幕 / 睡眠）', hint: 'T'),
+      item('tools', Icons.tune_rounded, '播放工具（画面优化 / 字幕 / 音轨 / 章节）', hint: 'T'),
       item('diagnostics', Icons.monitor_heart_outlined, '播放与性能诊断…'),
       item('info', Icons.info_outline_rounded, '视频信息'),
       if (c.current?.isRemote == true)

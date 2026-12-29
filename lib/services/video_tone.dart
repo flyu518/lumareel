@@ -272,6 +272,20 @@ String? videoTonePresetIdFor(VideoToneSettings settings) {
   return null;
 }
 
+/// One-tap preset used by the playback-tools quick tone section. Unlike the
+/// full tone dialog (which preserves the current LUT for every preset), the
+/// quick "原片" chip clears all axes and the LUT so it can be used as a true
+/// neutral reference; other presets keep the current LUT / strength.
+VideoToneSettings quickTonePresetFor(
+  VideoTonePreset preset,
+  VideoToneSettings current,
+) {
+  if (preset.id == 'original') return VideoToneSettings.neutral;
+  return preset.settings
+      .copyWith(lutPath: current.lutPath, lutStrength: current.lutStrength)
+      .normalized();
+}
+
 String videoToneSummary(VideoToneSettings settings) {
   if (settings.isNeutral) return '原片';
   final parts = <String>[];

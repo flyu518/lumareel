@@ -4372,6 +4372,28 @@ void main() {
       expect(mpvParamsIndicateHdr(sigPeak: '4.0'), isTrue);
     });
 
+    test('quick tone presets keep the current LUT except 原片', () {
+      const current = VideoToneSettings(
+        brightness: 3,
+        lutPath: r'C:\temp\my.cube',
+        lutStrength: 60,
+      );
+      final vivid = videoTonePresets.firstWhere(
+        (preset) => preset.id == 'vivid',
+      );
+      final quickVivid = quickTonePresetFor(vivid, current);
+      expect(quickVivid.saturation, vivid.settings.saturation);
+      expect(quickVivid.brightness, 0);
+      expect(quickVivid.lutPath, r'C:\temp\my.cube');
+      expect(quickVivid.lutStrength, 60);
+      final original = videoTonePresets.firstWhere(
+        (preset) => preset.id == 'original',
+      );
+      final quickOriginal = quickTonePresetFor(original, current);
+      expect(quickOriginal, VideoToneSettings.neutral);
+      expect(quickOriginal.usesLut, isFalse);
+    });
+
     test(
       'persists per-video tone overrides across rename and delete',
       () async {

@@ -51,7 +51,7 @@ ui/
   lists_page.dart        视频列表 / 剧集页
   downloads_page.dart    链接解析、格式选择、下载队列
   studio_page.dart       字幕任务创建、可搜索视频筛选、优化配置选择、Provider 状态与任务队列
-  player_tools.dart      截图、片头片尾设置与 A-B 循环面板
+  player_tools.dart      播放工具面板（画面优化快捷区 / 截图 / 录制 / 字幕 / 音轨 / 章节 / 睡眠 / 片头片尾 / A-B / 诊断）
   bookmarks_dialog.dart  书签与时间标记面板（添加/编辑/删除/跳转）
   tool_manager_dialog.dart 工具与模型管理面板（状态、下载进度、取消、删除）
   web_resolver_dialog.dart 网页播放解析管理弹窗（内置 / 规则提供方、启停、优先级、导入删除、测试 URL）
@@ -241,6 +241,12 @@ packaging/               便携版说明模板
   - 控制器：音轨记忆在 `_tracksSub` 收到音轨后按 id → title + language → language + order 匹配并恢复，`selectAudioTrack()` 成功后保存；`_syncSelectedAudioTrackFromMpv()` 通过 `current-tracks/audio/id` 回退 `aid` 处理暂停时 media_kit 报 `auto`；远程 / 临时下载不写入；`removeFromLibrary()` 清理内存，`renameMediaPath` 同步内存。新增 `_applyAudioDelay()` / `setAudioDelayMs()` / `adjustAudioDelay()` / `resetAudioDelay()` 写 `audio-delay`（秒）；新增 `_applyReplayGain()` / `setReplayGainMode()` 写 `replaygain` 与 `replaygain-clip`。新增 `chapters`、`currentChapter`、`nextChapter`、`previousChapter`、`refreshCurrentChapters()`、`goToChapter()`、`goToNextChapter()`、`goToPreviousChapter()`，在 `_openMedia()` 后经 `_refreshChaptersAfterOpen()` 延迟读取；`readPlaybackDiagnostics()` 顺序读取 mpv 诊断属性并生成 `PlaybackDiagnostics`，`firstFrameLatencyMs` 由打开请求到首次 width > 0 计算（近似）。`setSpeed(value, persist:)` 支持滑块实时预览与提交保存，`cycleSpeed()` 保持原 5 档循环。`_openMedia()` 重置章节 / 诊断 / 首帧 / 音轨恢复状态并应用延迟与 ReplayGain。
   - UI：新增 `ui/playback_extras_dialog.dart`：倍速面板（0.25×–3.0× 滑块 + 10 预设）、章节面板（当前高亮、上一章 / 下一章、刷新、点击跳转）、播放与性能诊断弹窗（刷新 / 复制 / 关闭）。`player_tools.dart` 新增音轨记忆提示、音频延迟 ±0.1s / 归零、ReplayGain 三档、倍速预设 / 面板入口、章节入口 / 上下一章、诊断入口；`_FormatChip` 去掉居中展开使 Wrap 中紧凑显示。`player_page.dart` 底栏倍速按钮保持点击循环，右键 / 长按打开倍速面板；右键菜单新增章节、倍速、诊断；`_TimelineScrubber` 在非编辑态绘制章节刻度。`settings_page.dart` 新增「播放与声音」面板（音频延迟、ReplayGain、诊断）并更新版本。`video_tone_dialog.dart` 新增 Listener 包装的「按住对比原片」（按下预览中性、松开恢复当前预览、dispose 兜底）。`main.dart` 新增 `--player-extras-smoke <video>`、`--ui-shot chapters / speed / diagnostics / playback-settings / player-tools-extras` 分支与 `app_version` 相关显示。
   - 验证：`flutter analyze` 0；`test/core_test.dart` 共 134 项（新增音轨记忆 JSON / DB 迁移重命名级联、章节索引与导航、延迟 / 倍速格式化、ReplayGain 解析、诊断隐私文本测试）。`--player-extras-smoke` 在真实多音轨 3 章节 MKV 上验证：默认音轨 1 → 选中文 2 → 重载恢复 2 → 退出进程重开后 `selectedBefore=2` 且 `verifyOnlyPass=true`；`audio-delay` 0.300 / -0.300 / 0.000；`replaygain` track / album / no、`replaygain-clip=yes`；章节 3 章读取、下一章到中段（3566ms）、上一章回第 1 章；诊断 `d3d11va-copy` / `auto-safe` / `nv12` / `bt.709/bt.1886` / `1280×720` / 丢帧 0 / 首帧约 371ms，复制文本不含路径或标题。`--ui-shot chapters / speed / diagnostics / playback-settings / player-tools-extras` 截图检查；`video-tone` 重新截图确认对比按钮。未验证听感 / 响度计量、真实鼠标长按对比、4K / HDR / 10bit、P1-4 预设管理、P1-5 截图录制一致性、P1-9 自定义快捷键与 P2 / AI。主程序版本号 0.37.17+55。
+
+- 0.37.18 播放工具「画面优化」快捷区（预设一键切换 / 按住对比 / 跟随全局 / 完整面板）：
+  - 模型：`video_tone.dart` 新增 `quickTonePresetFor(preset, current)`：非原片预设复制当前 LUT / 强度，原片返回 `VideoToneSettings.neutral`（清空全部轴与 LUT）；用于播放工具快捷区，与完整面板预设（保留 LUT）和「还原原片」（保存当前范围中性）区分。
+  - UI：`player_tools.dart` 顶部（媒体标题后）新增 `_QuickToneSection`：根据 `activeVideoTone`、HDR 保护与 `currentVideoHasToneOverride` 计算当前实际显示（HDR 保护下无覆盖时显示原片），展示预设 / 范围 / HDR / LUT 状态；5 个预设 `_FormatChip` 一键 `saveVideoTone(..., global: false)`；`_HoldToneCompareButton`（Listener + StatefulWidget）按住 `previewVideoTone(neutral)`、松开或销毁时 `applyCurrentVideoTone()`；`跟随全局` 调 `resetVideoToneForScope(global: false)`；`完整面板…` 关闭工具并打开 `showVideoToneDialog()`。HDR 保护下预设保存为显式「此视频」覆盖；非原片保留当前 LUT（HDR 保护下当前显示无 LUT），原片清空。
+  - 入口文案：`player_page.dart` 右键影调项改为「画面优化（影调 / LUT）…」，播放工具按钮 tooltip 与右键「播放工具」项同步列出画面优化。`settings_page.dart` 关于版本行更新到 0.37.18 文案；`app_version.dart` / `pubspec.yaml` 升至 0.37.18+56。
+  - 验证：`flutter analyze` 0；`test/core_test.dart` 共 135 项（新增 `quickTonePresetFor` 保留 LUT / 原片清空测试）。`--ui-shot tools` 在真实播放页确认快捷区布局（状态标签、5 预设、按住对比、跟随全局、完整面板、LUT 提示）；`--tone-smoke` 在 0.37.18 复跑 `ok=true`。未做真实鼠标点击快捷预设 / 长按对比录屏，其余能力边界同 0.37.17。主程序版本号 0.37.18+56。
 
 ## 2. 能力提供方（Provider）与可选组件包（Pack）
 
