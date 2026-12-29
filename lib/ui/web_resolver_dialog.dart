@@ -144,7 +144,8 @@ class _WebResolverDialogState extends State<_WebResolverDialog> {
         entry.id,
         entry.priority + delta,
       ),
-      successMessage: '已调整优先级：${entry.name} → ${(entry.priority + delta).clamp(1, 999)}',
+      successMessage:
+          '已调整优先级：${entry.name} → ${(entry.priority + delta).clamp(1, 999)}',
     );
   }
 
@@ -179,7 +180,11 @@ class _WebResolverDialogState extends State<_WebResolverDialog> {
         title: const Text('删除规则包', style: TextStyle(fontSize: 16)),
         content: Text(
           '将从 ${_catalog?.directoryPath ?? '规则目录'} 删除「${entry.name}」的规则文件（${entry.id}.json）。此操作不可撤销。',
-          style: const TextStyle(fontSize: 13, color: LColors.muted, height: 1.5),
+          style: const TextStyle(
+            fontSize: 13,
+            color: LColors.muted,
+            height: 1.5,
+          ),
         ),
         actions: [
           LButton(
@@ -214,10 +219,7 @@ class _WebResolverDialogState extends State<_WebResolverDialog> {
     var target = location.path;
     if (!target.toLowerCase().endsWith('.json')) target = '$target.json';
     try {
-      final saved = await WebPlaybackResolver.exportRulePack(
-        entry.id,
-        target,
-      );
+      final saved = await WebPlaybackResolver.exportRulePack(entry.id, target);
       _showMessage('已导出规则包：$saved');
     } catch (exception) {
       _showMessage(
@@ -260,9 +262,7 @@ class _WebResolverDialogState extends State<_WebResolverDialog> {
       final source = await WebPlaybackResolver.resolve(raw);
       if (!mounted) return;
       if (source == null) {
-        setState(
-          () => _testResult = '未命中任何启用的网页解析提供方（会回退到 yt-dlp 或提示不支持）。',
-        );
+        setState(() => _testResult = '未命中任何启用的网页解析提供方（会回退到 yt-dlp 或提示不支持）。');
       } else {
         final uri = Uri.tryParse(source.streamUrl);
         final hls = source.streamUrl.toLowerCase().contains('.m3u8');
@@ -288,8 +288,10 @@ class _WebResolverDialogState extends State<_WebResolverDialog> {
   @override
   Widget build(BuildContext context) {
     final catalog = _catalog;
-    final builtIns = catalog?.entries.where((entry) => entry.builtIn).toList() ?? [];
-    final rules = catalog?.entries.where((entry) => !entry.builtIn).toList() ?? [];
+    final builtIns =
+        catalog?.entries.where((entry) => entry.builtIn).toList() ?? [];
+    final rules =
+        catalog?.entries.where((entry) => !entry.builtIn).toList() ?? [];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -315,14 +317,10 @@ class _WebResolverDialogState extends State<_WebResolverDialog> {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'yt-dlp 无法识别时，会按优先级依次尝试已启用的提供方。内置提供方处理现有两类模板；自定义规则包只做声明式匹配与提取，不执行任何代码。',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: LColors.muted,
-                        height: 1.55,
-                      ),
+                    const SizedBox(height: 2),
+                    const LInfoDisclosure(
+                      label: '说明',
+                      text: 'yt-dlp 无法识别时，会按优先级依次尝试已启用的提供方。内置提供方处理现有两类模板；自定义规则包只做声明式匹配与提取，不执行任何代码。',
                     ),
                   ],
                 ),
@@ -472,7 +470,7 @@ class _WebResolverDialogState extends State<_WebResolverDialog> {
                             border: Border.all(color: LColors.line),
                           ),
                           child: const Text(
-                '还没有自定义规则包。点上方「说明与示例」查看写法与可复制模板；也可以把 JSON 规则文件放进规则目录，或点「导入规则包」。',
+                            '还没有自定义规则包。点上方「说明与示例」查看写法与可复制模板；也可以把 JSON 规则文件放进规则目录，或点「导入规则包」。',
                             style: TextStyle(
                               fontSize: 12,
                               color: LColors.muted,
@@ -583,9 +581,7 @@ class _WebResolverDialogState extends State<_WebResolverDialog> {
         child: Row(
           children: [
             Icon(
-              entry.builtIn
-                  ? Icons.widgets_outlined
-                  : Icons.extension_outlined,
+              entry.builtIn ? Icons.widgets_outlined : Icons.extension_outlined,
               size: 18,
               color: entry.enabled ? LColors.accent : LColors.muted2,
             ),
@@ -691,12 +687,7 @@ String _displayResolverDirectory(String directoryPath) {
   if (!Platform.isWindows) return directoryPath;
   final appData = (Platform.environment['APPDATA'] ?? '').trim();
   if (appData.isEmpty) return directoryPath;
-  final defaultDir = p.join(
-    appData,
-    'com.lumareel',
-    'lumareel',
-    'resolvers',
-  );
+  final defaultDir = p.join(appData, 'com.lumareel', 'lumareel', 'resolvers');
   if (p.normalize(directoryPath).toLowerCase() ==
       p.normalize(defaultDir).toLowerCase()) {
     return r'%APPDATA%\com.lumareel\lumareel\resolvers';

@@ -459,18 +459,24 @@ class _SegmentsFormState extends State<_SegmentsForm> {
                   ),
               ],
             ),
-            const SizedBox(height: 9),
-            Text(
-              inheritedFrom != null
-                  ? '当前显示的是「${inheritedFrom.title}」已保存的片头片尾，只会临时用于本视频；点「保存到本视频」才会写入这个视频。'
-                  : _advanced
+            if (inheritedFrom != null) ...[
+              const SizedBox(height: 9),
+              Text(
+                '当前显示的是「${inheritedFrom.title}」已保存的片头片尾，只会临时用于本视频；点「保存到本视频」才会写入这个视频。',
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: LColors.muted2,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 5),
+            ] else
+              const SizedBox(height: 6),
+            LInfoDisclosure(
+              label: '模式说明',
+              text: _advanced
                   ? '高级模式：分别设置片头起点 / 终点与片尾起点 / 终点。片尾终点等于视频结尾时会按结尾适配不同时长；适合片头从中间开始、片尾不到结尾的视频。'
                   : '两点模式：片头从 00:00 开始、片尾到视频结尾，按“前 N 秒 / 最后 N 秒”保存，同剧集各集时长不同也能自动适配。这里可直接输入精确时长；想边看画面边选点，请点下方「在进度条上选点」。',
-              style: const TextStyle(
-                fontSize: 11.5,
-                color: LColors.muted2,
-                height: 1.5,
-              ),
             ),
             const SizedBox(height: 9),
             Row(

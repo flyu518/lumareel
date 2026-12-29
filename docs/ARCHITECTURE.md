@@ -270,6 +270,12 @@ packaging/               便携版说明模板
 - 字幕优化配置弹窗：顶部说明、底部说明改为 `LInfoDisclosure`；`_AutoMatchCard` / `_BuiltinProfileCard` 说明改为折叠；`_PrivateProfileCard` 的 ruleLine 改为「查看规则详情」。配置名称、描述、关键词、批量工具栏、复选框与启用按钮保持常驻；空态与指南弹窗保持展开。
 - 验证：`flutter analyze` 0；`test/core_test.dart` 共 139 项。`--ui-shot translation-settings / playback-settings / subtitle-profiles` 截图确认折叠后的设置页与配置弹窗布局；README 新增 `docs/screenshots/settings_help_collapsed.png` 并更新 `settings_playback.png` / `subtitle_profiles.png`。仅调整显示层级，不改变配置逻辑。主程序版本号 0.37.21+59。
 
+### 0.37.22 设置页之外的配置弹框说明折叠
+
+- 播放工具：`player_tools.dart` 的快捷画面优化说明、字幕样式 / 延迟说明、音频延迟 / ReplayGain 说明、倍速说明、章节说明、A-B 循环说明、诊断说明改为 `LInfoDisclosure`（label「说明」）；快捷区仍保留当前预设 / 范围 / 对比提示与操作按钮。
+- 其它弹框：`playback_extras_dialog.dart` 的倍速 / 章节 / 诊断底部说明改为 `LInfoDisclosure`；`video_tone_dialog.dart` 顶部 / 底部说明折叠（滤镜 / LUT 停用提示常驻）；`segments_dialog.dart` 高级 / 两点模式说明合并为「模式说明」（继承状态常驻）；`web_resolver_dialog.dart`、`quick_open.dart`、`tool_manager_dialog.dart` 的长说明改为「查看说明 / 来源说明」；`subtitle_profile_dialog.dart` 的提示词编辑弹窗系统提示词说明与回退说明改为折叠；「说明与示例」指南保持展开。
+- 验证：`flutter analyze` 0；`test/core_test.dart` 共 139 项（复用 `LInfoDisclosure` 组件测试）；`--ui-shot tools / player-tools-extras / video-tone / speed` 截图确认长说明收起、按钮与固定标题栏仍可见；README 更新 `tools_dialog.png`、`player_tools_extras.png`、`video_tone_dialog.png`、`speed_dialog.png`。主程序版本号 0.37.22+60。
+
 ## 2. 能力提供方（Provider）与可选组件包（Pack）
 
 用户已确认的方向：字幕/语音识别、大模型、下载等能力可以**选择性安装或替换**，但不要把所有东西都做成不受控的任意代码插件。

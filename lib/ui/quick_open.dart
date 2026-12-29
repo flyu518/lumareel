@@ -9,7 +9,10 @@ import 'dialogs.dart';
 import 'url_resolve_flow.dart';
 import 'widgets.dart';
 
-Future<void> showQuickOpenDialog(BuildContext context, LumareelController controller) async {
+Future<void> showQuickOpenDialog(
+  BuildContext context,
+  LumareelController controller,
+) async {
   final hostContext = context;
   final input = TextEditingController();
   String? error;
@@ -28,7 +31,10 @@ Future<void> showQuickOpenDialog(BuildContext context, LumareelController contro
                 return;
               }
               input.text = text.trim();
-              input.selection = TextSelection(baseOffset: 0, extentOffset: input.text.length);
+              input.selection = TextSelection(
+                baseOffset: 0,
+                extentOffset: input.text.length,
+              );
               setState(() => error = null);
             } catch (_) {
               setState(() => error = '无法读取剪贴板');
@@ -50,7 +56,10 @@ Future<void> showQuickOpenDialog(BuildContext context, LumareelController contro
           return Dialog(
             backgroundColor: LColors.panel,
             insetPadding: const EdgeInsets.all(24),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: LColors.line)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: const BorderSide(color: LColors.line),
+            ),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 560),
               child: Padding(
@@ -64,21 +73,49 @@ Future<void> showQuickOpenDialog(BuildContext context, LumareelController contro
                         Container(
                           width: 34,
                           height: 34,
-                          decoration: BoxDecoration(color: LColors.accentSoft, borderRadius: BorderRadius.circular(10), border: Border.all(color: LColors.accent.withValues(alpha: 0.16))),
-                          child: const Icon(Icons.link_rounded, size: 18, color: LColors.accent),
+                          decoration: BoxDecoration(
+                            color: LColors.accentSoft,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: LColors.accent.withValues(alpha: 0.16),
+                            ),
+                          ),
+                          child: const Icon(
+                            Icons.link_rounded,
+                            size: 18,
+                            color: LColors.accent,
+                          ),
                         ),
                         const SizedBox(width: 10),
                         const Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('快速打开', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+                              Text(
+                                '快速打开',
+                                style: TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                               SizedBox(height: 2),
-                              Text('粘贴视频链接，解析后选择播放或导入剧集', style: TextStyle(fontSize: 12, color: LColors.muted)),
+                              Text(
+                                '粘贴视频链接，解析后选择播放或导入剧集',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: LColors.muted,
+                                ),
+                              ),
                             ],
                           ),
                         ),
-                        MiniIconButton(icon: Icons.close_rounded, tooltip: '关闭', onTap: () => Navigator.of(dialogContext).pop(), size: 28, iconSize: 17),
+                        MiniIconButton(
+                          icon: Icons.close_rounded,
+                          tooltip: '关闭',
+                          onTap: () => Navigator.of(dialogContext).pop(),
+                          size: 28,
+                          iconSize: 17,
+                        ),
                       ],
                     ),
                     const SizedBox(height: 14),
@@ -92,18 +129,43 @@ Future<void> showQuickOpenDialog(BuildContext context, LumareelController contro
                     ),
                     if (error != null) ...[
                       const SizedBox(height: 7),
-                      Text(error!, style: const TextStyle(fontSize: 12, color: LColors.danger)),
+                      Text(
+                        error!,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: LColors.danger,
+                        ),
+                      ),
                     ],
-                    const SizedBox(height: 9),
-                    const Text('会先用本机 yt-dlp 解析，网页播放页再交给解析提供方 / 规则包；解析期间窗口顶部固定显示进度，完成后弹窗提示。单集可直接播放，多集可导入为视频列表。', style: TextStyle(fontSize: 11.5, color: LColors.muted2, height: 1.5)),
+                    const SizedBox(height: 5),
+                    const LInfoDisclosure(
+                      label: '说明',
+                      text: '会先用本机 yt-dlp 解析，网页播放页再交给解析提供方 / 规则包；解析期间窗口顶部固定显示进度，完成后弹窗提示。单集可直接播放，多集可导入为视频列表。',
+                    ),
                     const SizedBox(height: 12),
                     Row(
                       children: [
-                        LButton(label: '从剪贴板粘贴', icon: Icons.content_paste_rounded, height: 33, onTap: busy ? null : pasteClipboard),
+                        LButton(
+                          label: '从剪贴板粘贴',
+                          icon: Icons.content_paste_rounded,
+                          height: 33,
+                          onTap: busy ? null : pasteClipboard,
+                        ),
                         const Spacer(),
-                        LButton(label: '取消', onTap: busy ? null : () => Navigator.of(dialogContext).pop()),
+                        LButton(
+                          label: '取消',
+                          onTap: busy
+                              ? null
+                              : () => Navigator.of(dialogContext).pop(),
+                        ),
                         const SizedBox(width: 8),
-                        LButton(label: '解析', icon: Icons.search_rounded, height: 34, kind: LButtonKind.primary, onTap: busy ? null : submit),
+                        LButton(
+                          label: '解析',
+                          icon: Icons.search_rounded,
+                          height: 34,
+                          kind: LButtonKind.primary,
+                          onTap: busy ? null : submit,
+                        ),
                       ],
                     ),
                   ],

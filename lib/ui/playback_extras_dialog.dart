@@ -178,13 +178,9 @@ Future<void> showSpeedDialog(
                     ],
                   ),
                   const SizedBox(height: 10),
-                  const Text(
-                    '0.25×–3.0×，保持音调（mpv 默认行为）。底栏倍速按钮仍按 0.75 / 1.0 / 1.25 / 1.5 / 2.0 循环；长按画面 2× 后松开恢复原速度；A-B 循环与字幕延迟不受影响。',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: LColors.muted2,
-                      height: 1.5,
-                    ),
+                  const LInfoDisclosure(
+                    label: '说明',
+                    text: '0.25×–3.0×，保持音调（mpv 默认行为）。底栏倍速按钮仍按 0.75 / 1.0 / 1.25 / 1.5 / 2.0 循环；长按画面 2× 后松开恢复原速度；A-B 循环与字幕延迟不受影响。',
                   ),
                 ],
               ),
@@ -439,13 +435,9 @@ class _ChaptersDialogState extends State<_ChaptersDialog> {
                   ),
                 ),
               const SizedBox(height: 9),
-              const Text(
-                '章节只读，不写入媒体文件；点击跳转到章节起点（实际落点可能受关键帧影响）；不会自动跳过章节，也不改变 A-B 循环与片头片尾。',
-                style: TextStyle(
-                  fontSize: 10.8,
-                  color: LColors.muted2,
-                  height: 1.45,
-                ),
+              const LInfoDisclosure(
+                label: '说明',
+                text: '章节只读，不写入媒体文件；点击跳转到章节起点（实际落点可能受关键帧影响）；不会自动跳过章节，也不改变 A-B 循环与片头片尾。',
               ),
             ],
           ),
@@ -621,13 +613,9 @@ class _PlaybackDiagnosticsDialogState
                 style: TextStyle(fontSize: 12, color: LColors.muted),
               ),
             const SizedBox(height: 10),
-            const Text(
-              '诊断只读、不改变硬解/画质设置；复制内容不含文件路径、标题、URL 或密钥。未播放视频时部分字段为空，请先播放再点刷新。',
-              style: TextStyle(
-                fontSize: 10.8,
-                color: LColors.muted2,
-                height: 1.45,
-              ),
+            const LInfoDisclosure(
+              label: '说明',
+              text: '诊断只读、不改变硬解/画质设置；复制内容不含文件路径、标题、URL 或密钥。未播放视频时部分字段为空，请先播放再点刷新。',
             ),
             const SizedBox(height: 10),
             Row(

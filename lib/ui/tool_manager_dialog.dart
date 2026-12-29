@@ -548,14 +548,10 @@ class _ToolManagerDialogState extends State<_ToolManagerDialog> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 8),
-                        const Text(
-                          '来源：yt-dlp（GitHub）、ffmpeg essentials（gyan.dev + 官方 .sha256）、Whisper tiny（hf-mirror，SHA-256 固定校验）。whisper-cli 需自行构建或手动放置。',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            color: LColors.muted2,
-                            height: 1.5,
-                          ),
+                        const SizedBox(height: 5),
+                        const LInfoDisclosure(
+                          label: '来源说明',
+                          text: '来源：yt-dlp（GitHub）、ffmpeg essentials（gyan.dev + 官方 .sha256）、Whisper tiny（hf-mirror，SHA-256 固定校验）。whisper-cli 需自行构建或手动放置。',
                         ),
                       ],
                     ),

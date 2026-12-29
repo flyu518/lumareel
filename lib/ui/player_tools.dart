@@ -444,13 +444,9 @@ Future<void> showPlayerToolsDialog(
                               await controller.saveSubtitleStyle();
                             },
                           ),
-                          const Text(
-                            '字幕样式、延迟和字号是全局播放偏好；位置 0% 贴近画面底部（默认），100% 靠上，拖动即时生效。延迟 +0.5s 表示字幕晚 0.5 秒出现，[ / ] 每次调整 0.1 秒。字幕文件与轨道则在播放页字幕按钮或「视频设置 → 字幕」中管理。',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: LColors.muted2,
-                              height: 1.45,
-                            ),
+                          const LInfoDisclosure(
+                            label: '说明',
+                            text: '字幕样式、延迟和字号是全局播放偏好；位置 0% 贴近画面底部（默认），100% 靠上，拖动即时生效。延迟 +0.5s 表示字幕晚 0.5 秒出现，[ / ] 每次调整 0.1 秒。字幕文件与轨道则在播放页字幕按钮或「视频设置 → 字幕」中管理。',
                           ),
                           const Divider(height: 22, color: LColors.line),
                           Row(
@@ -695,13 +691,9 @@ Future<void> showPlayerToolsDialog(
                             ],
                           ),
                           const SizedBox(height: 4),
-                          const Text(
-                            '音频延迟与字幕延迟相互独立；正值让声音更晚，负值更早。ReplayGain 仅对带响度标签的文件生效，不分析、不上传；开启时自动限制增益削波，应用音量与静音逻辑不变。',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: LColors.muted2,
-                              height: 1.45,
-                            ),
+                          const LInfoDisclosure(
+                            label: '说明',
+                            text: '音频延迟与字幕延迟相互独立；正值让声音更晚，负值更早。ReplayGain 仅对带响度标签的文件生效，不分析、不上传；开启时自动限制增益削波，应用音量与静音逻辑不变。',
                           ),
                           const Divider(height: 22, color: LColors.line),
                           Row(
@@ -769,13 +761,9 @@ Future<void> showPlayerToolsDialog(
                             ],
                           ),
                           const SizedBox(height: 4),
-                          const Text(
-                            '底栏倍速按钮仍按原 0.75 / 1.0 / 1.25 / 1.5 / 2.0 循环；长按画面 2× 后松开恢复原速；倍速面板支持 0.25×–3.0× 细调。',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: LColors.muted2,
-                              height: 1.45,
-                            ),
+                          const LInfoDisclosure(
+                            label: '说明',
+                            text: '底栏倍速按钮仍按原 0.75 / 1.0 / 1.25 / 1.5 / 2.0 循环；长按画面 2× 后松开恢复原速；倍速面板支持 0.25×–3.0× 细调。',
                           ),
                           const Divider(height: 22, color: LColors.line),
                           Row(
@@ -955,13 +943,9 @@ Future<void> showPlayerToolsDialog(
                             ],
                           ),
                           const SizedBox(height: 4),
-                          const Text(
-                            '有内嵌章节的 MKV / MP4 会自动读取并在时间轴显示刻度；点击章节跳转，不会自动跳过，也不影响 A-B 与片头片尾。',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: LColors.muted2,
-                              height: 1.45,
-                            ),
+                          const LInfoDisclosure(
+                            label: '说明',
+                            text: '有内嵌章节的 MKV / MP4 会自动读取并在时间轴显示刻度；点击章节跳转，不会自动跳过，也不影响 A-B 与片头片尾。',
                           ),
                           const Divider(height: 22, color: LColors.line),
                           Row(
@@ -1240,13 +1224,9 @@ Future<void> showPlayerToolsDialog(
                             ],
                           ),
                           const SizedBox(height: 5),
-                          const Text(
-                            '「时间轴调整」会在播放页底部时间轴显示 A / B 两个可拖动标记，拖动时画面和帧预览实时跟随。A-B 循环优先于片头片尾自动跳过：播放到 B 点会回到 A 点，直到你点「清除」。',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: LColors.muted2,
-                              height: 1.45,
-                            ),
+                          const LInfoDisclosure(
+                            label: '说明',
+                            text: '「时间轴调整」会在播放页底部时间轴显示 A / B 两个可拖动标记，拖动时画面和帧预览实时跟随。A-B 循环优先于片头片尾自动跳过：播放到 B 点会回到 A 点，直到你点「清除」。',
                           ),
                           const Divider(height: 22, color: LColors.line),
                           Row(
@@ -1283,13 +1263,9 @@ Future<void> showPlayerToolsDialog(
                             ],
                           ),
                           const SizedBox(height: 4),
-                          const Text(
-                            '只读查看当前 libmpv 的硬解、像素格式、HDR、丢帧、帧率与近似首帧耗时；复制内容不含路径或标题，不改变播放设置。',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: LColors.muted2,
-                              height: 1.45,
-                            ),
+                          const LInfoDisclosure(
+                            label: '说明',
+                            text: '只读查看当前 libmpv 的硬解、像素格式、HDR、丢帧、帧率与近似首帧耗时；复制内容不含路径或标题，不改变播放设置。',
                           ),
                         ],
                       ),
@@ -1542,16 +1518,12 @@ class _QuickToneSectionState extends State<_QuickToneSection> {
             ),
           ),
         ],
-        const SizedBox(height: 5),
-        Text(
-          guardedHdr
+        const SizedBox(height: 3),
+        LInfoDisclosure(
+          label: '说明',
+          text: guardedHdr
               ? 'HDR 保护开启：全局影调不会自动应用；点上方预设会保存为「此视频」独立覆盖。当前仅原生 5 轴生效，实时滤镜 / LUT 因兼容性暂时停用。'
               : '预设一键保存到「此视频」；「跟随全局」清除此视频覆盖。当前仅原生 5 轴（亮度 / 对比度 / 饱和度 / Gamma / 色相）生效，实时滤镜 / LUT 因兼容性暂时停用；细调请点「完整面板…」。',
-          style: const TextStyle(
-            fontSize: 11,
-            color: LColors.muted2,
-            height: 1.45,
-          ),
         ),
       ],
     );

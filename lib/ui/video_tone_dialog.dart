@@ -306,16 +306,12 @@ class _VideoToneDialogState extends State<_VideoToneDialog> {
                   ),
                 ],
               ),
-              const SizedBox(height: 5),
-              const Text(
-                videoToneRealtimeFiltersEnabled
+              const SizedBox(height: 2),
+              LInfoDisclosure(
+                label: '说明',
+                text: videoToneRealtimeFiltersEnabled
                     ? '5 个主轴走 libmpv 原生；色温 / 高光 / 阴影 / 锐化与 LUT 通过自建 lavfi 滤镜链叠加（可能影响硬解/性能）。实时预览，不改动原视频文件。'
                     : '当前仅启用 libmpv 原生 5 轴（亮度 / 对比度 / 饱和度 / Gamma / 色相）；实时滤镜与 LUT 因兼容性暂时停用。实时预览，不改动原视频文件。',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  color: LColors.muted2,
-                  height: 1.5,
-                ),
               ),
               if (_canChooseScope) ...[
                 const SizedBox(height: 10),
@@ -618,15 +614,11 @@ class _VideoToneDialogState extends State<_VideoToneDialog> {
                         ),
                       ],
                       const SizedBox(height: 2),
-                      Text(
-                        videoToneRealtimeFiltersEnabled
+                      LInfoDisclosure(
+                        label: '说明',
+                        text: videoToneRealtimeFiltersEnabled
                             ? '$note 当前范围：$scopeLabel。点「对比原片」会临时把全部轴归零并卸下 LUT/滤镜，再点「恢复当前预览」回到当前设置。LUT 仅使用你主动导入的 .cube 文件（保存在应用数据 luts/）；LUT 与滤镜可能影响硬解/性能；截图/录制暂不包含影调。'
                             : '$note 当前范围：$scopeLabel。点「对比原片」会临时查看原片，再点「恢复当前预览」回到当前设置。当前仅原生 5 轴生效；滤镜 / LUT 已暂时停用；截图/录制暂不包含影调。',
-                        style: const TextStyle(
-                          fontSize: 10.8,
-                          color: LColors.muted2,
-                          height: 1.45,
-                        ),
                       ),
                     ],
                   ),

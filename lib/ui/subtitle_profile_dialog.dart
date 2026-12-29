@@ -1689,13 +1689,9 @@ class _PromptEditDialogState extends State<_PromptEditDialog> {
                         ),
                         const SizedBox(height: 10),
                       ],
-                      const Text(
-                        '系统提示词由应用固定。翻译阶段固定要求逐行翻译并返回等长同序 JSON 数组；识别后校对与译后润色固定要求不合并 / 拆分 / 丢弃行、不改时间轴、不输出解释，译后润色还必须保持目标语言并对照原文修正。这里只填写场景化的自定义提示词；校对 / 润色留空则关闭对应阶段。',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: LColors.muted2,
-                          height: 1.55,
-                        ),
+                      const LInfoDisclosure(
+                        label: '说明',
+                        text: '系统提示词由应用固定。翻译阶段固定要求逐行翻译并返回等长同序 JSON 数组；识别后校对与译后润色固定要求不合并 / 拆分 / 丢弃行、不改时间轴、不输出解释，译后润色还必须保持目标语言并对照原文修正。这里只填写场景化的自定义提示词；校对 / 润色留空则关闭对应阶段。',
                       ),
                       const SizedBox(height: 11),
                       TextField(
@@ -1734,13 +1730,9 @@ class _PromptEditDialogState extends State<_PromptEditDialog> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      const Text(
-                        '提示词阶段跟随当前翻译引擎；云端会额外计费。只改清晰错误、保持意思不变；模型输出不合格时对应行会保留优化前文本，并在任务完成提示中说明回退。',
-                        style: TextStyle(
-                          fontSize: 10.8,
-                          color: LColors.muted2,
-                          height: 1.5,
-                        ),
+                      const LInfoDisclosure(
+                        label: '说明',
+                        text: '提示词阶段跟随当前翻译引擎；云端会额外计费。只改清晰错误、保持意思不变；模型输出不合格时对应行会保留优化前文本，并在任务完成提示中说明回退。',
                       ),
                       if (_error != null) ...[
                         const SizedBox(height: 7),
