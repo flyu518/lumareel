@@ -77,6 +77,7 @@ Future<void> showSegmentsDialog(
     builder: (dialogContext) => DraggableDialog(
       backgroundColor: LColors.panel,
       insetPadding: const EdgeInsets.all(24),
+      dismissOnTapOutside: false,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
         side: const BorderSide(color: LColors.line),

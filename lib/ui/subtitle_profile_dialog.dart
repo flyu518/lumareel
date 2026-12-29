@@ -335,7 +335,9 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
     try {
       String? dirPath;
       try {
-        dirPath = await getDirectoryPath(confirmButtonText: '导出所选配置到此文件夹');
+        dirPath = await getDirectoryPath(
+          confirmButtonText: '选择备份目录（私有仓库请选 subtitle_profiles 子目录）',
+        );
       } catch (exception) {
         _showMessage('无法打开文件夹选择器：$exception', error: true);
         return;
@@ -834,7 +836,7 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
                     children: [
                       const Expanded(
                         child: Text(
-                          '可同时启用多个包叠加；自动匹配按文件名（不含目录）小写包含关键词，命中多个时按 priority 降序全部叠加，同优先级按配置文件名排序。修改 JSON 后点刷新。私人配置只在本机，建议定期「全选 → 批量导出…」备份到私有 GitHub 仓库或其它安全目录。',
+                          '可同时启用多个包叠加；自动匹配按文件名（不含目录）小写包含关键词，命中多个时按 priority 降序全部叠加，同优先级按配置文件名排序。修改 JSON 后点刷新。私人配置只在本机，建议定期「全选 → 批量导出…」备份到私有 GitHub 仓库的 subtitle_profiles 子目录或其它安全目录。',
                           style: TextStyle(
                             fontSize: 10.5,
                             color: LColors.muted2,

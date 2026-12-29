@@ -970,13 +970,26 @@ Future<void> _runToneSmoke(LumareelController controller, String target) async {
       await controller.saveVideoTone(perVideoV2, global: false);
       await Future<void>.delayed(const Duration(milliseconds: 500));
       final vfV2 = await readRaw('vf');
+      result['filtersEnabled'] = videoToneRealtimeFiltersEnabled;
       result['vfV2'] = vfV2;
+      result['vfV2_empty'] = vfV2.isEmpty;
       result['vfV2_hasTemperature'] = vfV2.contains('colortemperature');
       result['vfV2_hasCurves'] = vfV2.contains('curves');
       result['vfV2_hasUnsharp'] = vfV2.contains('unsharp');
       result['vfV2_hasLut'] = vfV2.contains('lut3d');
       result['vfV2_hasBlend'] = vfV2.contains('blend');
       result['vfV2_hasError'] = vfV2.startsWith('error:');
+      if (!controller.playing) await controller.togglePlay();
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      final vfPos1 = controller.position.inMilliseconds;
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      final vfPos2 = controller.position.inMilliseconds;
+      result['playbackUnderVf_playing'] = controller.playing;
+      result['playbackUnderVf_positionBeforeMs'] = vfPos1;
+      result['playbackUnderVf_positionAfterMs'] = vfPos2;
+      result['playbackUnderVf_advanced'] = vfPos2 > vfPos1 + 50;
+      await controller.pause();
+      await Future<void>.delayed(const Duration(milliseconds: 200));
       try {
         await lutDir.delete(recursive: true);
       } catch (_) {}

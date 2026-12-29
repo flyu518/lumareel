@@ -1483,7 +1483,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const _InfoLine(
                             label: '版本',
                             value:
-                                '$lumareelVersionShort · 画面优化快捷区 / 对比原片、配置批量管理与私有备份、弹框可拖动',
+                                '$lumareelVersionShort · 修复画面优化播放黑屏、配置弹框点击外部关闭 / 固定标题、私有配置按文件夹备份',
                           ),
                           const _InfoLine(
                             label: 'Flutter',

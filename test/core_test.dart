@@ -4421,14 +4421,39 @@ void main() {
       final quickVivid = quickTonePresetFor(vivid, current);
       expect(quickVivid.saturation, vivid.settings.saturation);
       expect(quickVivid.brightness, 0);
-      expect(quickVivid.lutPath, r'C:\temp\my.cube');
-      expect(quickVivid.lutStrength, 60);
+      if (videoToneRealtimeFiltersEnabled) {
+        expect(quickVivid.lutPath, r'C:\temp\my.cube');
+        expect(quickVivid.lutStrength, 60);
+      } else {
+        expect(quickVivid.lutPath, '');
+        expect(quickVivid.usesLut, isFalse);
+      }
       final original = videoTonePresets.firstWhere(
         (preset) => preset.id == 'original',
       );
       final quickOriginal = quickTonePresetFor(original, current);
       expect(quickOriginal, VideoToneSettings.neutral);
       expect(quickOriginal.usesLut, isFalse);
+      const raw = VideoToneSettings(
+        brightness: 7,
+        temperature: 20,
+        highlights: 15,
+        shadows: -10,
+        sharpness: 25,
+        lutPath: r'C:\temp\my.cube',
+        lutStrength: 60,
+      );
+      final playback = raw.forPlayback();
+      expect(playback.brightness, 7);
+      if (!videoToneRealtimeFiltersEnabled) {
+        expect(playback.temperature, 0);
+        expect(playback.highlights, 0);
+        expect(playback.shadows, 0);
+        expect(playback.sharpness, 0);
+        expect(playback.lutPath, '');
+        expect(playback.usesLut, isFalse);
+        expect(playback.isNeutral, isFalse);
+      }
     });
 
     test(
@@ -4646,6 +4671,36 @@ void main() {
       final reset = tester.getTopLeft(content);
       expect(reset.dx, closeTo(before.dx, 1.0));
       expect(reset.dy, closeTo(before.dy, 1.0));
+    });
+
+    testWidgets('tapping outside closes the dialog', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () {
+                  showDialog<void>(
+                    context: context,
+                    builder: (_) => const DraggableDialog(
+                      child: SizedBox(width: 300, height: 200),
+                    ),
+                  );
+                },
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.byType(DraggableDialog), findsOneWidget);
+      await tester.tapAt(const Offset(40, 40));
+      await tester.pumpAndSettle();
+      expect(find.byType(DraggableDialog), findsNothing);
     });
   });
 

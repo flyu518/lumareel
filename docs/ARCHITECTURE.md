@@ -30,7 +30,7 @@ theme.dart               设计 token 与全局主题
   subtitle_layout.dart   字幕底部锚定 / 画面黑边内缩 / 位置迁移纯函数
   subtitle_audio.dart    字幕识别抽音增强（关闭 / 轻量 / 人声优先）与长音频分段计划
   translation_quality.dart 译后质量门禁（提示词回显 / 拒绝 / 编号 / 重复 / 目标脚本）
-  video_tone.dart         影调 9 轴 + LUT 设置、自研预设、v2 lavfi 滤镜链与 HDR 检测
+  video_tone.dart         影调设置（当前仅原生 5 轴生效）、自研预设、lavfi 链（暂停用）、HDR 检测
   playback_extras.dart    音轨记忆、ReplayGain 模式、章节模型与导航、播放诊断文本
   playback_loop_mode.dart 三态循环枚举（不循环 / 列表循环 / 单视频循环）与文案
   recording.dart         ffmpeg 录制片段参数构建（MP4/GIF、字幕烧录）与安全文件名
@@ -47,7 +47,7 @@ ui/
   subtitle_profile_dialog.dart 字幕优化配置管理弹窗（卡片、提示词编辑、导入导出删除、说明与示例）
   video_tone_dialog.dart 影调面板（9 轴滑块、LUT 导入与强度、HDR 提示、预设、范围、还原与预览）
   playback_extras_dialog.dart 倍速面板、章节面板与播放 / 性能诊断弹窗
-  draggable_dialog.dart  可拖动弹框容器（顶部把手拖动 / 双击回中 / 屏幕内夹取）
+  draggable_dialog.dart  可拖动弹框容器（顶部把手拖动 / 双击回中 / 点击外部关闭 / 屏幕内夹取）
   library_page.dart      媒体库卡片与空状态
   lists_page.dart        视频列表 / 剧集页
   downloads_page.dart    链接解析、格式选择、下载队列
@@ -255,6 +255,13 @@ packaging/               便携版说明模板
   - 配置批量：`subtitle_filter.dart` 新增 `batchUpdateEnabledSubtitleProfiles(current, selected, enabled:)`（保留现有顺序、启用追加、停用移除、空列表回退 `subtitleDefaultProfileId`）。`subtitle_profile_dialog.dart`：`_batchSelectedIds`、`_selectedPrivateIds` / `_pruneBatchSelection`；批量操作栏（全选 / 清除选择 / 批量启用 / 批量停用 / 批量导出… / 批量删除…）；「批量导入…」用 `openFiles` 多选、逐个 `importSubtitleProfile`、成功后 reload + `setSubtitleProfiles`；批量导出用 `getDirectoryPath` 选文件夹并按 `<id>.json` 调 `exportSubtitleProfile`；批量删除循环 `removeSubtitleProfile` 后 reload；私人卡片加入 checkbox（`batchSelected` / `onToggleBatch`）；底部提示备份。`settings_page.dart` 将音频增强文案改为「字幕识别音频优化 / 尽量保持人声清晰」。
   - 私有 GitHub 备份：新增 `tool/backup_private_profiles.ps1`（`-RepoDir` 必填、`-ProfilesDir` 默认 `%APPDATA%\...\subtitle_profiles`、`-Message`；仅复制 `*.json` / `*.example` / README，`git add -A`，无变化退出，否则 commit + `git push origin HEAD`）与 `docs/PRIVATE_CONFIG_BACKUP.md`。已通过 GitHub API 创建私有仓库 `lumareel-private-configs`（`private=true`），推送当前配置文件并在临时裸仓库验证脚本提交 / 推送；仓库不含 `lumareel.sqlite` / `secrets/` / `luts/` / 日志。
   - 验证：`flutter analyze` 0；`test/core_test.dart` 共 137 项（新增 `batchUpdateEnabledSubtitleProfiles` 测试、`DraggableDialog` 拖动 / 双击回中组件测试）。`--ui-shot tools / subtitle-profiles / video-tone / playback-settings` 截图确认对比按钮、批量栏、checkbox 与拖动把手；`--tone-smoke` 在 0.37.19 复跑 `ok=true`。未做真实鼠标批量文件对话框 / 拖动全部弹框验收；私有备份未加密、不自动同步。主程序版本号 0.37.19+57。
+
+### 0.37.20 影调黑屏修复 / 弹框关闭与固定标题 / 私有配置文件夹化
+
+- 影调黑屏修复：实测当前 libmpv / media_kit 在真实 480p / 720p / 1080p H.264 上设置任何 lavfi `vf` 都会冻结视频与进度（音频继续）；`lavfi=[…]`、`lavfi=graph=[…]`、硬解 / 软解及预开 / 暂停 / 预热等时序均复现，清空 `vf` 仅走原生 5 轴正常。`video_tone.dart` 新增 `videoToneRealtimeFiltersEnabled = false` 与 `VideoToneSettings.forPlayback()`：停用期间忽略色温 / 高光 / 阴影 / 锐化 / LUT 并保留原生 5 轴；5 个预设改为原生 5 轴参数；`quickTonePresetFor()` 走 `forPlayback()`；控制器 `init()` 对已加载的全局 / 按视频影调调用 `forPlayback()`，`_applyVideoTone()` 仅写原生属性并强制 `vf=''`。`videoToneFilterChain()` 保留用于未来 GLSL / GPU 路线与纯函数测试。`video_tone_dialog.dart` 用 `videoToneRealtimeFiltersEnabled` 隐藏 4 轴与 LUT 区并显示琥珀色停用说明；`player_tools.dart` 快捷区提示同步改为「仅原生 5 轴生效，实时滤镜 / LUT 暂时停用」。
+- 弹框关闭：`DraggableDialog` 新增 `dismissOnTapOutside`（默认 true），在 `Dialog` 子 `Stack` 最底层放置全屏 `GestureDetector`（`ValueKey('draggable-dialog-barrier')`），点击外部调用 `Navigator.maybePop()`；修复透明 `Dialog` 全屏层拦截外部点击的问题。`video_tone_dialog.dart` 与 `segments_dialog.dart` 原有 `barrierDismissible: false` 语义保留，设为 `dismissOnTapOutside: false`。`player_tools.dart` 弹框由 `SingleChildScrollView` 包整个内容改为固定 `Column`（标题 + 媒体名）在外、`Flexible(SingleChildScrollView(...))` 在内，滚动时关闭按钮常驻。`test/core_test.dart` 新增点击外部关闭组件测试。
+- 私有配置文件夹化：私有 GitHub 仓库由平铺改为根目录 `BACKUP_README.md` + `backup_profiles.ps1` + `subtitle_profiles/`（24 个配置 / 说明文件，`git mv` 迁移并推送）；`tool/backup_private_profiles.ps1` 新增 `-Subdir`（默认 `subtitle_profiles`，拒绝绝对路径与 `..`）并同步到子目录；`subtitle_profile_dialog.dart` 的批量导出按钮与底部提示改为指向 `subtitle_profiles` 子目录；`docs/PRIVATE_CONFIG_BACKUP.md` 更新目录树、导出、脚本与恢复步骤。
+- 验证：`flutter analyze` 0；`test/core_test.dart` 共 138 项（`forPlayback` / 快捷预设适配、点击外部关闭组件测试）。使用隔离数据库复测用户近期 3 条视频（含旧「电影」滤镜覆盖）：修复前黑屏的那条从位置 0→0 / 中心近黑变为 25.9s→29.0s / 画面正常；`--tone-smoke` 输出 `filtersEnabled=false`、`vfV2_empty=true`、`playbackUnderVf_advanced=true`、`ok=true`；`--ui-shot tools / player-tools-extras / video-tone / subtitle-profiles` 确认固定标题与停用说明；私有仓库迁移与备份脚本子目录推送在临时裸仓库验证通过。主程序版本号 0.37.20+58。
 
 ## 2. 能力提供方（Provider）与可选组件包（Pack）
 

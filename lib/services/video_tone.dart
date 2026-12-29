@@ -5,6 +5,14 @@
 /// (temperature / highlights / shadows / sharpness) and a user-selected
 /// `.cube` LUT are rendered through a self-built FFmpeg `lavfi` chain applied
 /// as an mpv `vf` filter. All presets are original Lumareel parameters.
+///
+/// NOTE: the lavfi `vf` route is currently disabled. On real 1080p / H.264
+/// files in this libmpv / media_kit build, applying any lavfi filter freezes
+/// video and progress while audio keeps playing. The native five-axis path is
+/// stable, so [videoToneRealtimeFiltersEnabled] is false and presets are
+/// native-only until a GLSL / GPU route is implemented.
+const bool videoToneRealtimeFiltersEnabled = false;
+
 class VideoToneSettings {
   const VideoToneSettings({
     this.brightness = 0,
@@ -105,6 +113,22 @@ class VideoToneSettings {
     lutPath: lutPath.trim(),
     lutStrength: lutStrength.clamp(0, 100),
   );
+
+  /// Effective settings for playback. While realtime filters are disabled,
+  /// extra axes / LUT values are kept in the model for forward compatibility
+  /// but never sent to mpv.
+  VideoToneSettings forPlayback() {
+    final normalized = this.normalized();
+    if (videoToneRealtimeFiltersEnabled) return normalized;
+    return normalized.copyWith(
+      temperature: 0,
+      highlights: 0,
+      shadows: 0,
+      sharpness: 0,
+      lutPath: '',
+      lutStrength: 100,
+    );
+  }
 
   Map<String, dynamic> toMap() => {
     'brightness': brightness,
@@ -220,34 +244,17 @@ const List<VideoTonePreset> videoTonePresets = [
       contrast: -6,
       saturation: -8,
       gamma: 6,
-      temperature: 4,
-      highlights: -5,
-      shadows: 6,
-      sharpness: -5,
     ),
   ),
   VideoTonePreset(
     id: 'vivid',
     label: '鲜明',
-    settings: VideoToneSettings(
-      contrast: 8,
-      saturation: 16,
-      temperature: -3,
-      highlights: 4,
-      sharpness: 8,
-    ),
+    settings: VideoToneSettings(contrast: 8, saturation: 16),
   ),
   VideoTonePreset(
     id: 'high_contrast',
     label: '高对比',
-    settings: VideoToneSettings(
-      brightness: -2,
-      contrast: 18,
-      saturation: 6,
-      highlights: 8,
-      shadows: -6,
-      sharpness: 6,
-    ),
+    settings: VideoToneSettings(brightness: -2, contrast: 18, saturation: 6),
   ),
   VideoTonePreset(
     id: 'cinematic',
@@ -257,10 +264,6 @@ const List<VideoTonePreset> videoTonePresets = [
       contrast: 12,
       saturation: -6,
       gamma: 4,
-      temperature: -3,
-      highlights: -4,
-      shadows: 4,
-      sharpness: 4,
     ),
   ),
 ];
@@ -283,7 +286,7 @@ VideoToneSettings quickTonePresetFor(
   if (preset.id == 'original') return VideoToneSettings.neutral;
   return preset.settings
       .copyWith(lutPath: current.lutPath, lutStrength: current.lutStrength)
-      .normalized();
+      .forPlayback();
 }
 
 String videoToneSummary(VideoToneSettings settings) {

@@ -848,7 +848,11 @@ class LumareelController extends ChangeNotifier with TrayListener {
     _audioTrackPrefs
       ..clear()
       ..addAll(_db.loadAudioTrackPreferences());
-    videoToneGlobal = VideoToneSettings.fromMap(settings['videoToneGlobal']);
+    videoToneGlobal = VideoToneSettings.fromMap(settings['videoToneGlobal'])
+        .forPlayback();
+    for (final entry in _videoToneByPath.entries.toList()) {
+      _videoToneByPath[entry.key] = entry.value.forPlayback();
+    }
     videoToneHdrGuard = (settings['videoToneHdrGuard'] as bool?) ?? true;
     audioDelayMs = ((settings['audioDelayMs'] as num?)?.toInt() ?? 0)
         .clamp(-5000, 5000)
@@ -3547,7 +3551,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     try {
       final dynamic native = player.platform;
       if (native == null) return;
-      final settings = tone.normalized();
+      final settings = tone.forPlayback();
       final guardedHdr =
           currentVideoIsHdr &&
           videoToneHdrGuard &&
@@ -3558,13 +3562,11 @@ class LumareelController extends ChangeNotifier with TrayListener {
       for (final entry in effective.toMpvProperties().entries) {
         await native.setProperty(entry.key, entry.value);
       }
-      final lut = effective.lutPath.trim();
-      final lutAvailable = lut.isNotEmpty && File(lut).existsSync();
-      final filterTone = lutAvailable
-          ? effective
-          : effective.copyWith(lutPath: '');
-      final graph = videoToneFilterChain(filterTone);
-      await native.setProperty('vf', graph.isEmpty ? '' : 'lavfi=[$graph]');
+      // Realtime filters / LUT are currently disabled: any lavfi `vf` update
+      // can freeze video and progress (audio keeps playing) in this
+      // media_kit/libmpv build. Always clear vf so playback remains reliable;
+      // old saved filter values are ignored by forPlayback().
+      await native.setProperty('vf', '');
     } catch (_) {
       // Older/unsupported platforms keep playing without tone adjustments.
     }

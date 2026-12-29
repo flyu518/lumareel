@@ -258,6 +258,7 @@ class _VideoToneDialogState extends State<_VideoToneDialog> {
     return DraggableDialog(
       backgroundColor: LColors.panel,
       insetPadding: const EdgeInsets.all(24),
+      dismissOnTapOutside: false,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
         side: const BorderSide(color: LColors.line),
@@ -307,7 +308,9 @@ class _VideoToneDialogState extends State<_VideoToneDialog> {
               ),
               const SizedBox(height: 5),
               const Text(
-                '5 个主轴走 libmpv 原生；色温 / 高光 / 阴影 / 锐化与 LUT 通过自建 lavfi 滤镜链叠加（可能影响硬解/性能）。实时预览，不改动原视频文件。',
+                videoToneRealtimeFiltersEnabled
+                    ? '5 个主轴走 libmpv 原生；色温 / 高光 / 阴影 / 锐化与 LUT 通过自建 lavfi 滤镜链叠加（可能影响硬解/性能）。实时预览，不改动原视频文件。'
+                    : '当前仅启用 libmpv 原生 5 轴（亮度 / 对比度 / 饱和度 / Gamma / 色相）；实时滤镜与 LUT 因兼容性暂时停用。实时预览，不改动原视频文件。',
                 style: TextStyle(
                   fontSize: 11.5,
                   color: LColors.muted2,
@@ -438,142 +441,172 @@ class _VideoToneDialogState extends State<_VideoToneDialog> {
                         onChanged: (value) =>
                             _preview(_settings.copyWith(hue: value)),
                       ),
-                      _sliderRow(
-                        label: '色温',
-                        value: _settings.temperature,
-                        onChanged: (value) =>
-                            _preview(_settings.copyWith(temperature: value)),
-                      ),
-                      _sliderRow(
-                        label: '高光',
-                        value: _settings.highlights,
-                        onChanged: (value) =>
-                            _preview(_settings.copyWith(highlights: value)),
-                      ),
-                      _sliderRow(
-                        label: '阴影',
-                        value: _settings.shadows,
-                        onChanged: (value) =>
-                            _preview(_settings.copyWith(shadows: value)),
-                      ),
-                      _sliderRow(
-                        label: '锐化',
-                        value: _settings.sharpness,
-                        onChanged: (value) =>
-                            _preview(_settings.copyWith(sharpness: value)),
-                      ),
-                      const Divider(height: 18, color: LColors.line),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.auto_awesome_motion_rounded,
-                            size: 15,
-                            color: LColors.muted,
-                          ),
-                          const SizedBox(width: 6),
-                          const Text(
-                            '3D LUT（.cube）',
-                            style: TextStyle(fontSize: 12, color: LColors.text),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              _settings.lutPath.trim().isEmpty
-                                  ? '未使用（仅使用上方滑块与预设）'
-                                  : p.basename(_settings.lutPath),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: LColors.muted2,
+                      if (videoToneRealtimeFiltersEnabled) ...[
+                        _sliderRow(
+                          label: '色温',
+                          value: _settings.temperature,
+                          onChanged: (value) =>
+                              _preview(_settings.copyWith(temperature: value)),
+                        ),
+                        _sliderRow(
+                          label: '高光',
+                          value: _settings.highlights,
+                          onChanged: (value) =>
+                              _preview(_settings.copyWith(highlights: value)),
+                        ),
+                        _sliderRow(
+                          label: '阴影',
+                          value: _settings.shadows,
+                          onChanged: (value) =>
+                              _preview(_settings.copyWith(shadows: value)),
+                        ),
+                        _sliderRow(
+                          label: '锐化',
+                          value: _settings.sharpness,
+                          onChanged: (value) =>
+                              _preview(_settings.copyWith(sharpness: value)),
+                        ),
+                        const Divider(height: 18, color: LColors.line),
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.auto_awesome_motion_rounded,
+                              size: 15,
+                              color: LColors.muted,
+                            ),
+                            const SizedBox(width: 6),
+                            const Text(
+                              '3D LUT（.cube）',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: LColors.text,
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 6),
-                          LButton(
-                            key: const ValueKey('tone-lut-import'),
-                            label: _settings.lutPath.trim().isEmpty
-                                ? '导入 LUT…'
-                                : '更换 LUT…',
-                            height: 26,
-                            kind: LButtonKind.quiet,
-                            onTap: _saving ? null : _importLut,
-                          ),
-                          if (_settings.lutPath.trim().isNotEmpty) ...[
-                            const SizedBox(width: 4),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _settings.lutPath.trim().isEmpty
+                                    ? '未使用（仅使用上方滑块与预设）'
+                                    : p.basename(_settings.lutPath),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: LColors.muted2,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
                             LButton(
-                              key: const ValueKey('tone-lut-remove'),
-                              label: '移除',
+                              key: const ValueKey('tone-lut-import'),
+                              label: _settings.lutPath.trim().isEmpty
+                                  ? '导入 LUT…'
+                                  : '更换 LUT…',
                               height: 26,
                               kind: LButtonKind.quiet,
-                              onTap: _saving ? null : _removeLut,
+                              onTap: _saving ? null : _importLut,
                             ),
-                          ],
-                        ],
-                      ),
-                      if (_settings.lutPath.trim().isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Row(
-                            children: [
-                              const SizedBox(
-                                width: 62,
-                                child: Text(
-                                  'LUT 强度',
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: LColors.text,
-                                  ),
-                                ),
-                              ),
-                              Expanded(
-                                child: SliderTheme(
-                                  data: SliderTheme.of(context).copyWith(
-                                    trackHeight: 3,
-                                    thumbShape: const RoundSliderThumbShape(
-                                      enabledThumbRadius: 6,
-                                    ),
-                                    overlayShape: const RoundSliderOverlayShape(
-                                      overlayRadius: 12,
-                                    ),
-                                    activeTrackColor: LColors.accent,
-                                    inactiveTrackColor: LColors.line,
-                                    thumbColor: LColors.accent,
-                                  ),
-                                  child: Slider(
-                                    value: _settings.lutStrength
-                                        .toDouble()
-                                        .clamp(0, 100),
-                                    min: 0,
-                                    max: 100,
-                                    divisions: 100,
-                                    onChanged: _saving
-                                        ? null
-                                        : (raw) => _preview(
-                                            _settings.copyWith(
-                                              lutStrength: raw.round(),
-                                            ),
-                                          ),
-                                  ),
-                                ),
-                              ),
-                              SizedBox(
-                                width: 42,
-                                child: Text(
-                                  '${_settings.lutStrength}%',
-                                  textAlign: TextAlign.right,
-                                  style: const TextStyle(
-                                    fontSize: 11.5,
-                                    color: LColors.muted,
-                                    fontFeatures: [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
-                                ),
+                            if (_settings.lutPath.trim().isNotEmpty) ...[
+                              const SizedBox(width: 4),
+                              LButton(
+                                key: const ValueKey('tone-lut-remove'),
+                                label: '移除',
+                                height: 26,
+                                kind: LButtonKind.quiet,
+                                onTap: _saving ? null : _removeLut,
                               ),
                             ],
+                          ],
+                        ),
+                        if (_settings.lutPath.trim().isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Row(
+                              children: [
+                                const SizedBox(
+                                  width: 62,
+                                  child: Text(
+                                    'LUT 强度',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: LColors.text,
+                                    ),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: SliderTheme(
+                                    data: SliderTheme.of(context).copyWith(
+                                      trackHeight: 3,
+                                      thumbShape: const RoundSliderThumbShape(
+                                        enabledThumbRadius: 6,
+                                      ),
+                                      overlayShape:
+                                          const RoundSliderOverlayShape(
+                                            overlayRadius: 12,
+                                          ),
+                                      activeTrackColor: LColors.accent,
+                                      inactiveTrackColor: LColors.line,
+                                      thumbColor: LColors.accent,
+                                    ),
+                                    child: Slider(
+                                      value: _settings.lutStrength
+                                          .toDouble()
+                                          .clamp(0, 100),
+                                      min: 0,
+                                      max: 100,
+                                      divisions: 100,
+                                      onChanged: _saving
+                                          ? null
+                                          : (raw) => _preview(
+                                              _settings.copyWith(
+                                                lutStrength: raw.round(),
+                                              ),
+                                            ),
+                                    ),
+                                  ),
+                                ),
+                                SizedBox(
+                                  width: 42,
+                                  child: Text(
+                                    '${_settings.lutStrength}%',
+                                    textAlign: TextAlign.right,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: LColors.muted,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ] else ...[
+                        const SizedBox(height: 4),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: LColors.amber.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(9),
+                            border: Border.all(
+                              color: LColors.amber.withValues(alpha: 0.22),
+                            ),
+                          ),
+                          child: const Text(
+                            '实时滤镜（色温 / 高光 / 阴影 / 锐化）与 LUT 在当前播放引擎中会导致部分视频黑屏、进度卡住，已暂时停用；当前仅启用原生 5 轴（亮度 / 对比度 / 饱和度 / Gamma / 色相），旧版保存的滤镜 / LUT 数值不会生效。',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: LColors.amber,
+                              height: 1.45,
+                            ),
                           ),
                         ),
+                      ],
                       if (_error != null) ...[
                         const SizedBox(height: 5),
                         Text(
@@ -586,7 +619,9 @@ class _VideoToneDialogState extends State<_VideoToneDialog> {
                       ],
                       const SizedBox(height: 2),
                       Text(
-                        '$note 当前范围：$scopeLabel。点「对比原片」会临时把全部轴归零并卸下 LUT/滤镜，再点「恢复当前预览」回到当前设置。LUT 仅使用你主动导入的 .cube 文件（保存在应用数据 luts/）；LUT 与滤镜可能影响硬解/性能；截图/录制暂不包含影调。',
+                        videoToneRealtimeFiltersEnabled
+                            ? '$note 当前范围：$scopeLabel。点「对比原片」会临时把全部轴归零并卸下 LUT/滤镜，再点「恢复当前预览」回到当前设置。LUT 仅使用你主动导入的 .cube 文件（保存在应用数据 luts/）；LUT 与滤镜可能影响硬解/性能；截图/录制暂不包含影调。'
+                            : '$note 当前范围：$scopeLabel。点「对比原片」会临时查看原片，再点「恢复当前预览」回到当前设置。当前仅原生 5 轴生效；滤镜 / LUT 已暂时停用；截图/录制暂不包含影调。',
                         style: const TextStyle(
                           fontSize: 10.8,
                           color: LColors.muted2,

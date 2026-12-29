@@ -22,6 +22,7 @@ class DraggableDialog extends StatefulWidget {
     this.shape,
     this.clipBehavior = Clip.antiAlias,
     this.child,
+    this.dismissOnTapOutside = true,
   });
 
   final Color? backgroundColor;
@@ -30,6 +31,7 @@ class DraggableDialog extends StatefulWidget {
   final ShapeBorder? shape;
   final Clip clipBehavior;
   final Widget? child;
+  final bool dismissOnTapOutside;
 
   @override
   State<DraggableDialog> createState() => _DraggableDialogState();
@@ -72,6 +74,15 @@ class _DraggableDialogState extends State<DraggableDialog> {
       insetPadding: EdgeInsets.zero,
       child: Stack(
         children: [
+          if (widget.dismissOnTapOutside)
+            Positioned.fill(
+              child: GestureDetector(
+                key: const ValueKey('draggable-dialog-barrier'),
+                behavior: HitTestBehavior.opaque,
+                onTap: () => Navigator.of(context).maybePop(),
+                child: const SizedBox.expand(),
+              ),
+            ),
           Align(
             alignment: Alignment.center,
             child: Transform.translate(
