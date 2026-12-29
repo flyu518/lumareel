@@ -138,6 +138,115 @@ class LButton extends StatelessWidget {
   }
 }
 
+/// Collapsible help text used to keep configuration screens compact. The
+/// explanation is hidden behind a small "查看说明" button until tapped; tapping
+/// again collapses it. [child] can be supplied instead of [text] for custom
+/// detail content.
+class LInfoDisclosure extends StatefulWidget {
+  const LInfoDisclosure({
+    super.key,
+    this.label = '说明',
+    this.text,
+    this.child,
+    this.defaultExpanded = false,
+    this.textStyle,
+    this.margin = EdgeInsets.zero,
+  }) : assert(text != null || child != null);
+
+  final String label;
+  final String? text;
+  final Widget? child;
+  final bool defaultExpanded;
+  final TextStyle? textStyle;
+  final EdgeInsetsGeometry margin;
+
+  @override
+  State<LInfoDisclosure> createState() => _LInfoDisclosureState();
+}
+
+class _LInfoDisclosureState extends State<LInfoDisclosure> {
+  late bool _expanded = widget.defaultExpanded;
+
+  @override
+  Widget build(BuildContext context) {
+    final action = _expanded ? '收起${widget.label}' : '查看${widget.label}';
+    return Padding(
+      padding: widget.margin,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Tooltip(
+            message: action,
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(8),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                mouseCursor: SystemMouseCursors.click,
+                onTap: () => setState(() => _expanded = !_expanded),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 3,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _expanded
+                            ? Icons.expand_less_rounded
+                            : Icons.info_outline_rounded,
+                        size: 14,
+                        color: LColors.accent,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        action,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: LColors.accent,
+                          fontWeight: FontWeight.w500,
+                          height: 1.2,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (_expanded)
+            Padding(
+              padding: const EdgeInsets.only(top: 5),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                decoration: BoxDecoration(
+                  color: LColors.panelSoft,
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: LColors.line),
+                ),
+                child: widget.text != null
+                    ? Text(
+                        widget.text!,
+                        style:
+                            widget.textStyle ??
+                            const TextStyle(
+                              fontSize: 11.5,
+                              color: LColors.muted2,
+                              height: 1.55,
+                            ),
+                      )
+                    : widget.child!,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class LTag extends StatelessWidget {
   const LTag({
     super.key,

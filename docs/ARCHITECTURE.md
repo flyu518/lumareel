@@ -263,6 +263,13 @@ packaging/               便携版说明模板
 - 私有配置文件夹化：私有 GitHub 仓库由平铺改为根目录 `BACKUP_README.md` + `backup_profiles.ps1` + `subtitle_profiles/`（24 个配置 / 说明文件，`git mv` 迁移并推送）；`tool/backup_private_profiles.ps1` 新增 `-Subdir`（默认 `subtitle_profiles`，拒绝绝对路径与 `..`）并同步到子目录；`subtitle_profile_dialog.dart` 的批量导出按钮与底部提示改为指向 `subtitle_profiles` 子目录；`docs/PRIVATE_CONFIG_BACKUP.md` 更新目录树、导出、脚本与恢复步骤。
 - 验证：`flutter analyze` 0；`test/core_test.dart` 共 138 项（`forPlayback` / 快捷预设适配、点击外部关闭组件测试）。使用隔离数据库复测用户近期 3 条视频（含旧「电影」滤镜覆盖）：修复前黑屏的那条从位置 0→0 / 中心近黑变为 25.9s→29.0s / 画面正常；`--tone-smoke` 输出 `filtersEnabled=false`、`vfV2_empty=true`、`playbackUnderVf_advanced=true`、`ok=true`；`--ui-shot tools / player-tools-extras / video-tone / subtitle-profiles` 确认固定标题与停用说明；私有仓库迁移与备份脚本子目录推送在临时裸仓库验证通过。主程序版本号 0.37.20+58。
 
+### 0.37.21 配置说明折叠为按钮查看（精简设置页与配置管理弹窗）
+
+- 通用组件：`ui/widgets.dart` 新增 `LInfoDisclosure`（StatefulWidget）：默认折叠，仅显示 info 图标 + `查看${label}` 文本按钮；点击展开圆角浅色详情块（`text` 或自定义 `child`），再点 `收起${label}` 折叠；`defaultExpanded` / `textStyle` / `margin` 可调。`test/core_test.dart` 新增 `info disclosure` 组件测试。
+- 设置页：`_SettingRow` 改为 StatefulWidget，标题旁增加小「说明」按钮，副标题默认隐藏，点击后以浅色圆角块展开；覆盖所有设置行（本地翻译、本地优先、播放与声音、影调、字幕优化、下载并发、截图录制、云端等）。长说明段落改用 `LInfoDisclosure`：本地翻译说明 / 底部提示、鼠标与工具路径提示、网页解析说明、下载并发说明、云端翻译 / 云端 ASR 说明、关于页功能清单；影调与字幕优化配置段落拆分为「当前全局默认 / 当前启用」常驻状态行 + 折叠说明。
+- 字幕优化配置弹窗：顶部说明、底部说明改为 `LInfoDisclosure`；`_AutoMatchCard` / `_BuiltinProfileCard` 说明改为折叠；`_PrivateProfileCard` 的 ruleLine 改为「查看规则详情」。配置名称、描述、关键词、批量工具栏、复选框与启用按钮保持常驻；空态与指南弹窗保持展开。
+- 验证：`flutter analyze` 0；`test/core_test.dart` 共 139 项。`--ui-shot translation-settings / playback-settings / subtitle-profiles` 截图确认折叠后的设置页与配置弹窗布局；README 新增 `docs/screenshots/settings_help_collapsed.png` 并更新 `settings_playback.png` / `subtitle_profiles.png`。仅调整显示层级，不改变配置逻辑。主程序版本号 0.37.21+59。
+
 ## 2. 能力提供方（Provider）与可选组件包（Pack）
 
 用户已确认的方向：字幕/语音识别、大模型、下载等能力可以**选择性安装或替换**，但不要把所有东西都做成不受控的任意代码插件。

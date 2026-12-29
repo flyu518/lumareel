@@ -502,14 +502,10 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    '一个场景一个 JSON，文件内按识别 / 翻译 / 译后三阶段配置。可勾选多个包叠加：内置清理始终最先，自动匹配命中的包按 priority 降序叠加，手动启用的包按顺序追加；未命中回退默认清理。配置只包含正则、文本与提示词，不执行代码；提示词阶段由固定系统提示词保证行数 / 顺序 / 时间轴，并跟随当前翻译引擎。',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: LColors.muted2,
-                      height: 1.5,
-                    ),
+                  const SizedBox(height: 4),
+                  const LInfoDisclosure(
+                    label: '说明',
+                    text: '一个场景一个 JSON，文件内按识别 / 翻译 / 译后三阶段配置。可勾选多个包叠加：内置清理始终最先，自动匹配命中的包按 priority 降序叠加，手动启用的包按顺序追加；未命中回退默认清理。配置只包含正则、文本与提示词，不执行代码；提示词阶段由固定系统提示词保证行数 / 顺序 / 时间轴，并跟随当前翻译引擎。',
                   ),
                   const SizedBox(height: 10),
                   Wrap(
@@ -835,12 +831,9 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
                   Row(
                     children: [
                       const Expanded(
-                        child: Text(
-                          '可同时启用多个包叠加；自动匹配按文件名（不含目录）小写包含关键词，命中多个时按 priority 降序全部叠加，同优先级按配置文件名排序。修改 JSON 后点刷新。私人配置只在本机，建议定期「全选 → 批量导出…」备份到私有 GitHub 仓库的 subtitle_profiles 子目录或其它安全目录。',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            color: LColors.muted2,
-                          ),
+                        child: LInfoDisclosure(
+                          label: '说明',
+                          text: '可同时启用多个包叠加；自动匹配按文件名（不含目录）小写包含关键词，命中多个时按 priority 降序全部叠加，同优先级按配置文件名排序。修改 JSON 后点刷新。私人配置只在本机，建议定期「全选 → 批量导出…」备份到私有 GitHub 仓库的 subtitle_profiles 子目录或其它安全目录。',
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -906,16 +899,12 @@ class _AutoMatchCard extends StatelessWidget {
                     ],
                   ],
                 ),
-                const SizedBox(height: 4),
-                const Text(
-                  '按媒体文件名关键词自动选择私人配置；命中多个时按 priority 降序全部叠加，未命中回退内置「默认清理」。可与其他包叠加。',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: LColors.muted2,
-                    height: 1.45,
-                  ),
+                const SizedBox(height: 2),
+                const LInfoDisclosure(
+                  label: '说明',
+                  text: '按媒体文件名关键词自动选择私人配置；命中多个时按 priority 降序全部叠加，未命中回退内置「默认清理」。可与其他包叠加。',
                 ),
-                const SizedBox(height: 5),
+                const SizedBox(height: 2),
                 Text(
                   autoMatches.isEmpty
                       ? '当前视频：未命中关键词 → 默认清理'
@@ -987,15 +976,8 @@ class _BuiltinProfileCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 4),
-                Text(
-                  profile.description,
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: LColors.muted2,
-                    height: 1.45,
-                  ),
-                ),
-                const SizedBox(height: 5),
+                LInfoDisclosure(label: '说明', text: profile.description),
+                const SizedBox(height: 2),
                 const Text(
                   '内置基础清理始终启用，不需要 JSON 文件；私人配置在其上叠加自己的阶段规则。',
                   style: TextStyle(fontSize: 11, color: LColors.muted),
@@ -1119,17 +1101,8 @@ class _PrivateProfileCard extends StatelessWidget {
                     color: keywords.isEmpty ? LColors.muted : LColors.accent,
                   ),
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  ruleLine,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 10.8,
-                    color: LColors.muted,
-                    height: 1.45,
-                  ),
-                ),
+                const SizedBox(height: 1),
+                LInfoDisclosure(label: '规则详情', text: ruleLine),
               ],
             ),
           ),

@@ -162,13 +162,9 @@ class _SettingsPageState extends State<SettingsPage> {
                             ],
                           ),
                           const SizedBox(height: 7),
-                          const Text(
-                            '识别用本地 Whisper；翻译用本机 llama-server 加载翻译 GGUF（优先复用已安装的 Transub Player 的 TranslateGemma 4B，也可把运行时与模型放入 Lumareel tools/）。识别与翻译都在本机完成，不调用云端 API。',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: LColors.muted2,
-                              height: 1.5,
-                            ),
+                          const LInfoDisclosure(
+                            label: '说明',
+                            text: '识别用本地 Whisper；翻译用本机 llama-server 加载翻译 GGUF（优先复用已安装的 Transub Player 的 TranslateGemma 4B，也可把运行时与模型放入 Lumareel tools/）。识别与翻译都在本机完成，不调用云端 API。',
                           ),
                           const SizedBox(height: 9),
                           if (c.localInstallRunning) ...[
@@ -443,13 +439,9 @@ class _SettingsPageState extends State<SettingsPage> {
                             ),
                           ],
                           const SizedBox(height: 7),
-                          const Text(
-                            '首次翻译或测试会启动本地模型（可能需要几十秒加载）；退出应用时会结束由 Lumareel 启动的 llama-server。也可用环境变量 LUMAREEL_LLAMA_SERVER / LUMAREEL_LLAMA_MODEL 指定路径。',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              color: LColors.muted2,
-                              height: 1.45,
-                            ),
+                          const LInfoDisclosure(
+                            label: '说明',
+                            text: '首次翻译或测试会启动本地模型（可能需要几十秒加载）；退出应用时会结束由 Lumareel 启动的 llama-server。也可用环境变量 LUMAREEL_LLAMA_SERVER / LUMAREEL_LLAMA_MODEL 指定路径。',
                           ),
                         ],
                       ),
@@ -728,12 +720,16 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            '当前全局默认：${videoToneSummary(c.videoToneGlobal)}。使用 libmpv 原生 5 轴（亮度 / 对比度 / 饱和度 / Gamma / 色相），不改变硬解路径；每个视频可在播放页右键 →「影调（画面）…」单独设置，视频独立设置优先于全局。默认关闭（原片）。',
+                            '当前全局默认：${videoToneSummary(c.videoToneGlobal)}',
                             style: const TextStyle(
-                              fontSize: 11.5,
-                              color: LColors.muted2,
-                              height: 1.55,
+                              fontSize: 12,
+                              color: LColors.text,
                             ),
+                          ),
+                          const SizedBox(height: 4),
+                          const LInfoDisclosure(
+                            label: '说明',
+                            text: '使用 libmpv 原生 5 轴（亮度 / 对比度 / 饱和度 / Gamma / 色相），不改变硬解路径；实时滤镜 / LUT 因兼容性暂时停用。每个视频可在播放页右键 →「画面优化（影调 / LUT）…」单独设置，视频独立设置优先于全局。默认关闭（原片）。',
                           ),
                           const SizedBox(height: 8),
                           _SettingRow(
@@ -869,22 +865,14 @@ class _SettingsPageState extends State<SettingsPage> {
                             ],
                           ),
                           const SizedBox(height: 8),
-                          const Text(
-                            '鼠标：双击画面进入 / 退出极简全屏 · 长按画面 2× 快进 · 右键画面打开快捷菜单 · 滚轮调节音量 · 单击画面暂停 / 播放',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: LColors.muted2,
-                              height: 1.5,
-                            ),
+                          const LInfoDisclosure(
+                            label: '说明',
+                            text: '鼠标：双击画面进入 / 退出极简全屏 · 长按画面 2× 快进 · 右键画面打开快捷菜单 · 滚轮调节音量 · 单击画面暂停 / 播放',
                           ),
                           const SizedBox(height: 10),
-                          const Text(
-                            '工具位于应用数据目录的 tools/（ffmpeg、yt-dlp、whisper.cpp 与模型；本地翻译可复用已安装的 Transub Player 的 llama-server + TranslateGemma，或放入相同 tools/）；云端翻译可在上方配置，或读取 LUMAREEL_OPENAI_API_KEY / BASE_URL / MODEL。网页解析规则包位于 resolvers/，在下方管理。',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: LColors.muted2,
-                              height: 1.55,
-                            ),
+                          const LInfoDisclosure(
+                            label: '说明',
+                            text: '工具位于应用数据目录的 tools/（ffmpeg、yt-dlp、whisper.cpp 与模型；本地翻译可复用已安装的 Transub Player 的 llama-server + TranslateGemma，或放入相同 tools/）；云端翻译可在上方配置，或读取 LUMAREEL_OPENAI_API_KEY / BASE_URL / MODEL。网页解析规则包位于 resolvers/，在下方管理。',
                           ),
                         ],
                       ),
@@ -924,12 +912,16 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            '当前启用：${c.activeSubtitleProfile.name} · ${c.subtitleProfiles.length} 个配置。一个场景一个 JSON，按识别 / 翻译 / 译后三阶段配置；支持多包叠加（内置清理最先，自动匹配命中的包按 priority 降序叠加，手动包按顺序追加）、按文件名关键词自动匹配、导入 / 导出与删除。私人配置可填写「识别后校对」和「译后润色」的用户提示词：系统提示词固定要求等长同序 JSON 数组、不增删行、不改时间轴；提示词阶段跟随当前翻译引擎，云端会额外计费，失败时保留优化前文本。',
+                            '当前启用：${c.activeSubtitleProfile.name} · ${c.subtitleProfiles.length} 个配置',
                             style: const TextStyle(
-                              fontSize: 11.5,
-                              color: LColors.muted2,
-                              height: 1.55,
+                              fontSize: 12,
+                              color: LColors.text,
                             ),
+                          ),
+                          const SizedBox(height: 4),
+                          const LInfoDisclosure(
+                            label: '说明',
+                            text: '一个场景一个 JSON，按识别 / 翻译 / 译后三阶段配置；支持多包叠加（内置清理最先，自动匹配命中的包按 priority 降序叠加，手动包按顺序追加）、按文件名关键词自动匹配、导入 / 导出与删除。私人配置可填写「识别后校对」和「译后润色」的用户提示词：系统提示词固定要求等长同序 JSON 数组、不增删行、不改时间轴；提示词阶段跟随当前翻译引擎，云端会额外计费，失败时保留优化前文本。',
                           ),
                           const Divider(height: 20, color: LColors.line),
                           _SettingRow(
@@ -1007,13 +999,9 @@ class _SettingsPageState extends State<SettingsPage> {
                             ],
                           ),
                           const SizedBox(height: 8),
-                          const Text(
-                            'yt-dlp 不支持的自定义播放页，会按优先级尝试内置提供方与 resolvers/ 目录中的 JSON 规则包；规则包只做声明式匹配与提取，不执行代码。可管理启停、优先级、导入 / 删除规则包并测试 URL。',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: LColors.muted2,
-                              height: 1.55,
-                            ),
+                          const LInfoDisclosure(
+                            label: '说明',
+                            text: 'yt-dlp 不支持的自定义播放页，会按优先级尝试内置提供方与 resolvers/ 目录中的 JSON 规则包；规则包只做声明式匹配与提取，不执行代码。可管理启停、优先级、导入 / 删除规则包并测试 URL。',
                           ),
                         ],
                       ),
@@ -1049,13 +1037,9 @@ class _SettingsPageState extends State<SettingsPage> {
                             ],
                           ),
                           const SizedBox(height: 8),
-                          const Text(
-                            '暂停 / 继续沿用 yt-dlp 断点续传；同时下载的任务会共享带宽。普通 MP4 单文件仍是单连接，多段并行需要外部下载器，目前未接入。',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: LColors.muted2,
-                              height: 1.55,
-                            ),
+                          const LInfoDisclosure(
+                            label: '说明',
+                            text: '暂停 / 继续沿用 yt-dlp 断点续传；同时下载的任务会共享带宽。普通 MP4 单文件仍是单连接，多段并行需要外部下载器，目前未接入。',
                           ),
                           const SizedBox(height: 6),
                           _SettingRow(
@@ -1143,13 +1127,9 @@ class _SettingsPageState extends State<SettingsPage> {
                             ],
                           ),
                           const SizedBox(height: 7),
-                          const Text(
-                            '这里的 API Key / Base URL 同时供云端翻译与云端识别使用；字幕工坊顶部可分别切换「翻译引擎」和「识别引擎」。只有明确选择云端引擎时才会调用云端并计费。API Key 保存在系统安全存储（Windows DPAPI / macOS Keychain），不写入 SQLite；未保存时回退到 LUMAREEL_OPENAI_API_KEY 环境变量。',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: LColors.muted2,
-                              height: 1.5,
-                            ),
+                          const LInfoDisclosure(
+                            label: '说明',
+                            text: '这里的 API Key / Base URL 同时供云端翻译与云端识别使用；字幕工坊顶部可分别切换「翻译引擎」和「识别引擎」。只有明确选择云端引擎时才会调用云端并计费。API Key 保存在系统安全存储（Windows DPAPI / macOS Keychain），不写入 SQLite；未保存时回退到 LUMAREEL_OPENAI_API_KEY 环境变量。',
                           ),
                           const SizedBox(height: 10),
                           TextField(
@@ -1232,13 +1212,9 @@ class _SettingsPageState extends State<SettingsPage> {
                             ],
                           ),
                           const SizedBox(height: 5),
-                          const Text(
-                            '云端识别使用 OpenAI 兼容 POST /audio/transcriptions，模型需支持返回分段时间戳（如 whisper-1 / whisper-large-v3）。识别引擎在字幕工坊顶部切换；只在选择「云端 ASR」时上传音频并按服务商计费。',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              color: LColors.muted2,
-                              height: 1.45,
-                            ),
+                          const LInfoDisclosure(
+                            label: '说明',
+                            text: '云端识别使用 OpenAI 兼容 POST /audio/transcriptions，模型需支持返回分段时间戳（如 whisper-1 / whisper-large-v3）。识别引擎在字幕工坊顶部切换；只在选择「云端 ASR」时上传音频并按服务商计费。',
                           ),
                           const SizedBox(height: 9),
                           Row(
@@ -1483,7 +1459,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const _InfoLine(
                             label: '版本',
                             value:
-                                '$lumareelVersionShort · 修复画面优化播放黑屏、配置弹框点击外部关闭 / 固定标题、私有配置按文件夹备份',
+                                '$lumareelVersionShort · 配置说明可折叠查看、弹框固定标题 / 点击外部关闭、私有配置按文件夹备份',
                           ),
                           const _InfoLine(
                             label: 'Flutter',
@@ -1506,13 +1482,9 @@ class _SettingsPageState extends State<SettingsPage> {
                             value: '见 THIRD_PARTY_NOTICES.md',
                           ),
                           const SizedBox(height: 8),
-                          const Text(
-                            '本地/在线播放、字幕工坊（本地 Whisper 识别 + 本地 llama-server 翻译 / 云端翻译）、书签与字幕样式、音轨切换与逐帧步进、媒体库搜索筛选与排序、右键快捷菜单与鼠标手势、A-B 步骤条与长按倍速、工具与模型下载管理、视频列表与剧集、下载、播放工具、剪贴板与快速打开、极简全屏、悬停帧预览、录制片段、系统托盘、睡眠定时、迷你置顶小窗、Windows 安装程序（简体中文 / 英文向导）与视频文件“打开方式”注册均已接入。',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: LColors.muted2,
-                              height: 1.6,
-                            ),
+                          const LInfoDisclosure(
+                            label: '说明',
+                            text: '本地/在线播放、字幕工坊（本地 Whisper 识别 + 本地 llama-server 翻译 / 云端翻译）、书签与字幕样式、音轨切换与逐帧步进、媒体库搜索筛选与排序、右键快捷菜单与鼠标手势、A-B 步骤条与长按倍速、工具与模型下载管理、视频列表与剧集、下载、播放工具、剪贴板与快速打开、极简全屏、悬停帧预览、录制片段、系统托盘、睡眠定时、迷你置顶小窗、Windows 安装程序（简体中文 / 英文向导）与视频文件“打开方式”注册均已接入。',
                           ),
                           const SizedBox(height: 10),
                           LButton(
@@ -1536,7 +1508,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 }
 
-class _SettingRow extends StatelessWidget {
+class _SettingRow extends StatefulWidget {
   const _SettingRow({
     required this.title,
     required this.subtitle,
@@ -1548,30 +1520,104 @@ class _SettingRow extends StatelessWidget {
   final Widget trailing;
 
   @override
+  State<_SettingRow> createState() => _SettingRowState();
+}
+
+class _SettingRowState extends State<_SettingRow> {
+  bool _expanded = false;
+
+  @override
   Widget build(BuildContext context) {
+    final hasSubtitle = widget.subtitle.trim().isNotEmpty;
     return Row(
       children: [
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      widget.title,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  if (hasSubtitle) ...[
+                    const SizedBox(width: 3),
+                    Tooltip(
+                      message: _expanded ? '收起说明' : '查看说明',
+                      child: Material(
+                        color: Colors.transparent,
+                        borderRadius: BorderRadius.circular(6),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          mouseCursor: SystemMouseCursors.click,
+                          onTap: () => setState(() => _expanded = !_expanded),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 2,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  _expanded
+                                      ? Icons.expand_less_rounded
+                                      : Icons.info_outline_rounded,
+                                  size: 13,
+                                  color: _expanded
+                                      ? LColors.accent
+                                      : LColors.muted2,
+                                ),
+                                const SizedBox(width: 2),
+                                Text(
+                                  _expanded ? '收起' : '说明',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    color: _expanded
+                                        ? LColors.accent
+                                        : LColors.muted2,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              if (hasSubtitle && _expanded) ...[
+                const SizedBox(height: 4),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+                  decoration: BoxDecoration(
+                    color: LColors.panelSoft,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: LColors.line),
+                  ),
+                  child: Text(
+                    widget.subtitle,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: LColors.muted2,
+                      height: 1.45,
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: const TextStyle(fontSize: 12, color: LColors.muted2),
-              ),
+              ],
             ],
           ),
         ),
         const SizedBox(width: 10),
-        trailing,
+        widget.trailing,
       ],
     );
   }

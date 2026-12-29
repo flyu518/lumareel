@@ -4704,6 +4704,30 @@ void main() {
     });
   });
 
+  group('info disclosure', () {
+    testWidgets('shows details only after tapping and collapses again', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: LInfoDisclosure(label: '说明', text: '这里是详细说明'),
+          ),
+        ),
+      );
+      expect(find.text('查看说明'), findsOneWidget);
+      expect(find.text('这里是详细说明'), findsNothing);
+      await tester.tap(find.text('查看说明'));
+      await tester.pump();
+      expect(find.text('收起说明'), findsOneWidget);
+      expect(find.text('这里是详细说明'), findsOneWidget);
+      await tester.tap(find.text('收起说明'));
+      await tester.pump();
+      expect(find.text('查看说明'), findsOneWidget);
+      expect(find.text('这里是详细说明'), findsNothing);
+    });
+  });
+
   group('playback loop mode', () {
     test('cycles off -> list -> single -> off with distinct labels', () {
       expect(PlaybackLoopMode.off.next, PlaybackLoopMode.list);
