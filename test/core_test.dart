@@ -26,6 +26,7 @@ import 'package:lumareel/services/player_gestures.dart';
 import 'package:lumareel/services/playback_buffer.dart';
 import 'package:lumareel/services/playback_extras.dart';
 import 'package:lumareel/services/playback_loop_mode.dart';
+import 'package:lumareel/services/playback_shortcuts.dart';
 import 'package:lumareel/services/recording.dart';
 import 'package:lumareel/services/resolver_rule_examples.dart';
 import 'package:lumareel/services/series_parser.dart';
@@ -4621,6 +4622,47 @@ void main() {
         }
       },
     );
+  });
+
+  group('playback space shortcut', () {
+    test('toggles only during plain playback outside inputs and edits', () {
+      expect(
+        const PlaybackShortcutGuard(hasMedia: true).allowsSpaceToggle,
+        isTrue,
+      );
+      expect(
+        const PlaybackShortcutGuard(hasMedia: false).allowsSpaceToggle,
+        isFalse,
+      );
+      expect(
+        const PlaybackShortcutGuard(
+          hasMedia: true,
+          loopEditing: true,
+        ).allowsSpaceToggle,
+        isFalse,
+      );
+      expect(
+        const PlaybackShortcutGuard(
+          hasMedia: true,
+          segmentEditing: true,
+        ).allowsSpaceToggle,
+        isFalse,
+      );
+      expect(
+        const PlaybackShortcutGuard(
+          hasMedia: true,
+          editingText: true,
+        ).allowsSpaceToggle,
+        isFalse,
+      );
+      expect(
+        const PlaybackShortcutGuard(
+          hasMedia: true,
+          hasActiveModal: true,
+        ).allowsSpaceToggle,
+        isFalse,
+      );
+    });
   });
 
   group('draggable dialog', () {

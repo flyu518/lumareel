@@ -844,6 +844,7 @@ class _SettingsPageState extends State<SettingsPage> {
                               _KeyHint(keys: 'R', label: '开始 / 停止录制'),
                               _KeyHint(keys: 'S', label: '截图当前帧'),
                               _KeyHint(keys: 'M', label: '添加书签'),
+                              _KeyHint(keys: 'Space', label: '播放 / 暂停'),
                               _KeyHint(keys: '← / →', label: '后退 / 前进 10 秒'),
                               _KeyHint(keys: '↑ / ↓', label: '音量加 / 减 5%'),
                               _KeyHint(keys: ', / .', label: '逐帧后退 / 前进'),
@@ -1459,7 +1460,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const _InfoLine(
                             label: '版本',
                             value:
-                                '$lumareelVersionShort · 设置页与各配置弹框说明可折叠查看、弹框固定标题 / 点击外部关闭、私有配置按文件夹备份',
+                                '$lumareelVersionShort · 空格键播放 / 暂停（主界面 / 极简全屏 / 迷你窗）、说明可折叠、弹框可拖动 / 点击外部关闭',
                           ),
                           const _InfoLine(
                             label: 'Flutter',

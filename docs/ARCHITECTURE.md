@@ -276,6 +276,12 @@ packaging/               便携版说明模板
 - 其它弹框：`playback_extras_dialog.dart` 的倍速 / 章节 / 诊断底部说明改为 `LInfoDisclosure`；`video_tone_dialog.dart` 顶部 / 底部说明折叠（滤镜 / LUT 停用提示常驻）；`segments_dialog.dart` 高级 / 两点模式说明合并为「模式说明」（继承状态常驻）；`web_resolver_dialog.dart`、`quick_open.dart`、`tool_manager_dialog.dart` 的长说明改为「查看说明 / 来源说明」；`subtitle_profile_dialog.dart` 的提示词编辑弹窗系统提示词说明与回退说明改为折叠；「说明与示例」指南保持展开。
 - 验证：`flutter analyze` 0；`test/core_test.dart` 共 139 项（复用 `LInfoDisclosure` 组件测试）；`--ui-shot tools / player-tools-extras / video-tone / speed` 截图确认长说明收起、按钮与固定标题栏仍可见；README 更新 `tools_dialog.png`、`player_tools_extras.png`、`video_tone_dialog.png`、`speed_dialog.png`。主程序版本号 0.37.22+60。
 
+### 0.37.23 恢复空格键播放 / 暂停
+
+- 原因：`app_shell.dart` 三套 `CallbackShortcuts`（主界面、极简全屏、迷你窗户）只有 `Ctrl+Shift+Space` / `Meta+Shift+Space` 快速打开，没有普通 `LogicalKeyboardKey.space` 绑定。
+- 修复：三套绑定各加入 `SingleActivator(LogicalKeyboardKey.space, includeRepeats: false)` → `_spaceToggleBinding(controller, context)` → `controller.togglePlay()`；设置页「快捷键」总览与 Windows README 增加 Space 说明。防误触：新增 `services/playback_shortcuts.dart` 的 `PlaybackShortcutGuard`（无媒体 / A-B 编辑 / 片头片尾编辑 / 文本焦点 / 弹框遮罩时不触发），`app_shell.dart` 的 `_spaceShouldTogglePlayback()` 汇总焦点、ModalRoute 和控制器状态后调用该规则。快速打开快捷键不变。
+- 验证：`flutter analyze` 0；`test/core_test.dart` 共 140 项（新增 `PlaybackShortcutGuard` 纯规则测试）；实机以隔离 DB 启动 30 秒测试视频并向聚焦窗口发送 `VK_SPACE`：首次暂停并停在 00:05，再按空格恢复「播放中」并到 00:06（本地 `build/smoke034/shot_space_*.png` 冒烟截图）；未在迷你窗 / 极简全屏单独发送实机键事件；无自定义快捷键注册表与系统级全局热键。主程序版本号 0.37.23+61。
+
 ## 2. 能力提供方（Provider）与可选组件包（Pack）
 
 用户已确认的方向：字幕/语音识别、大模型、下载等能力可以**选择性安装或替换**，但不要把所有东西都做成不受控的任意代码插件。

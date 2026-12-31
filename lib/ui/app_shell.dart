@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:window_manager/legacy.dart' as wm;
 
 import '../app_controller.dart';
+import '../services/playback_shortcuts.dart';
 import '../services/sleep_timer.dart';
 import '../theme.dart';
 import 'dialogs.dart';
@@ -24,12 +25,49 @@ import 'url_resolve_flow.dart';
 import 'widgets.dart';
 import 'window_drag_region.dart';
 
+/// Space toggles playback in the main player, minimal fullscreen and mini
+/// window. Skip it while a text field / IME composition owns the keyboard, or
+/// while editing something that the space key should keep (menu open, inline
+/// editing, subtitle/LUT text field), so typing never pauses the video and
+/// buttons/sliders keep their normal behaviour.
+bool _spaceShouldTogglePlayback(
+  LumareelController controller,
+  BuildContext context,
+) {
+  var editingText = false;
+  final primary = FocusManager.instance.primaryFocus;
+  if (primary != null) {
+    final focusContext = primary.context;
+    if (focusContext != null) {
+      editingText =
+          focusContext.widget is EditableText ||
+          focusContext.findAncestorWidgetOfExactType<EditableText>() != null;
+    }
+  }
+  // An open/active modal is handled at the AppShell route level. Don't steal
+  // Space while any dialog/menu route is on top (PlayQuickOpen, tools, etc).
+  final route = ModalRoute.of(context);
+  return PlaybackShortcutGuard(
+    hasMedia: controller.current != null && controller.hasMedia,
+    loopEditing: controller.loopEditing,
+    segmentEditing: controller.segmentEditing,
+    editingText: editingText,
+    hasActiveModal: route != null && !route.isCurrent,
+  ).allowsSpaceToggle;
+}
+
+VoidCallback? _spaceToggleBinding(
+  LumareelController controller,
+  BuildContext context,
+) {
+  return () {
+    if (!_spaceShouldTogglePlayback(controller, context)) return;
+    unawaited(controller.togglePlay());
+  };
+}
+
 class LumareelApp extends StatelessWidget {
-  const LumareelApp({
-    super.key,
-    required this.controller,
-    this.navigatorKey,
-  });
+  const LumareelApp({super.key, required this.controller, this.navigatorKey});
 
   final LumareelController controller;
   final GlobalKey<NavigatorState>? navigatorKey;
@@ -69,6 +107,11 @@ class AppShell extends StatelessWidget {
                   controller.setMiniMode(false),
               const SingleActivator(LogicalKeyboardKey.keyP): () =>
                   controller.setMiniMode(false),
+              const SingleActivator(
+                LogicalKeyboardKey.space,
+                includeRepeats: false,
+              ): () =>
+                  _spaceToggleBinding(controller, context)?.call(),
               const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
                   controller.seekBy(-10),
               const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
@@ -133,6 +176,11 @@ class AppShell extends StatelessWidget {
                   controller.setMinimalMode(false),
               const SingleActivator(LogicalKeyboardKey.keyB): () =>
                   controller.setMinimalMode(false),
+              const SingleActivator(
+                LogicalKeyboardKey.space,
+                includeRepeats: false,
+              ): () =>
+                  _spaceToggleBinding(controller, context)?.call(),
               const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
                   controller.seekBy(-10),
               const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
@@ -171,8 +219,11 @@ class AppShell extends StatelessWidget {
                   controller.playNextInQueue(),
               const SingleActivator(LogicalKeyboardKey.f5): () =>
                   controller.reloadCurrentMedia(),
-              const SingleActivator(LogicalKeyboardKey.keyO, control: true):
-                  () => controller.openFilePicker(),
+              const SingleActivator(
+                LogicalKeyboardKey.keyO,
+                control: true,
+              ): () =>
+                  controller.openFilePicker(),
               const SingleActivator(LogicalKeyboardKey.keyO, meta: true): () =>
                   controller.openFilePicker(),
             },
@@ -203,6 +254,11 @@ class AppShell extends StatelessWidget {
                 controller.openFilePicker(),
             const SingleActivator(LogicalKeyboardKey.keyO, meta: true): () =>
                 controller.openFilePicker(),
+            const SingleActivator(
+              LogicalKeyboardKey.space,
+              includeRepeats: false,
+            ): () =>
+                _spaceToggleBinding(controller, context)?.call(),
             if (controller.section == AppSection.player &&
                 controller.current != null) ...{
               const SingleActivator(LogicalKeyboardKey.keyR): () =>
@@ -271,8 +327,7 @@ class AppShell extends StatelessWidget {
                           ),
                           if (controller.resolvingUrl)
                             _UrlResolveBar(
-                              label:
-                                  controller.resolvingUrlLabel ?? '正在解析链接…',
+                              label: controller.resolvingUrlLabel ?? '正在解析链接…',
                             ),
                           Expanded(
                             child: Row(
@@ -369,9 +424,7 @@ class _MinimalPlaybackViewState extends State<_MinimalPlaybackView> {
     super.dispose();
   }
 
-  void _scheduleHide([
-    Duration delay = const Duration(milliseconds: 2800),
-  ]) {
+  void _scheduleHide([Duration delay = const Duration(milliseconds: 2800)]) {
     _hideTimer?.cancel();
     _hideTimer = Timer(delay, () {
       if (!mounted) return;
@@ -400,17 +453,11 @@ class _MinimalPlaybackViewState extends State<_MinimalPlaybackView> {
       builder: (context, constraints) {
         return MouseRegion(
           onEnter: (event) {
-            _pointerOverChrome = _overChrome(
-              event.localPosition,
-              constraints,
-            );
+            _pointerOverChrome = _overChrome(event.localPosition, constraints);
             _showChrome();
           },
           onHover: (event) {
-            _pointerOverChrome = _overChrome(
-              event.localPosition,
-              constraints,
-            );
+            _pointerOverChrome = _overChrome(event.localPosition, constraints);
             _showChrome();
           },
           onExit: (_) {
@@ -480,12 +527,11 @@ class _MinimalPlaybackViewState extends State<_MinimalPlaybackView> {
                             child: child,
                           ),
                         ),
-                          child: WatchDownloadChip(
-                            task: controller.currentDownloadTask!,
-                            duration: controller.duration,
-                            followingRemote:
-                                controller.current?.isRemote == true,
-                          ),
+                        child: WatchDownloadChip(
+                          task: controller.currentDownloadTask!,
+                          duration: controller.duration,
+                          followingRemote: controller.current?.isRemote == true,
+                        ),
                       ),
                     ),
                   ),
@@ -1444,11 +1490,7 @@ class _PageHeader extends StatelessWidget {
         final desc = media == null
             ? '打开本地视频，字幕和进度会自动记住。'
             : '${media.title} · ${formatClock(c.position)} / ${formatClock(c.duration)} · ${c.subtitlesEnabled ? (c.hasSubtitles ? '字幕已加载' : '未加载字幕') : '字幕已隐藏'}';
-        return _SectionMeta(
-          eyebrow: '正在播放',
-          title: '正在播放',
-          description: desc,
-        );
+        return _SectionMeta(eyebrow: '正在播放', title: '正在播放', description: desc);
       case AppSection.library:
         return _SectionMeta(
           eyebrow: '我的媒体',
