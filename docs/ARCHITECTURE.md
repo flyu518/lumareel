@@ -282,6 +282,13 @@ packaging/               便携版说明模板
 - 修复：三套绑定各加入 `SingleActivator(LogicalKeyboardKey.space, includeRepeats: false)` → `_spaceToggleBinding(controller, context)` → `controller.togglePlay()`；设置页「快捷键」总览与 Windows README 增加 Space 说明。防误触：新增 `services/playback_shortcuts.dart` 的 `PlaybackShortcutGuard`（无媒体 / A-B 编辑 / 片头片尾编辑 / 文本焦点 / 弹框遮罩时不触发），`app_shell.dart` 的 `_spaceShouldTogglePlayback()` 汇总焦点、ModalRoute 和控制器状态后调用该规则。快速打开快捷键不变。
 - 验证：`flutter analyze` 0；`test/core_test.dart` 共 140 项（新增 `PlaybackShortcutGuard` 纯规则测试）；实机以隔离 DB 启动 30 秒测试视频并向聚焦窗口发送 `VK_SPACE`：首次暂停并停在 00:05，再按空格恢复「播放中」并到 00:06（本地 `build/smoke034/shot_space_*.png` 冒烟截图）；未在迷你窗 / 极简全屏单独发送实机键事件；无自定义快捷键注册表与系统级全局热键。主程序版本号 0.37.23+61。
 
+### 0.37.24 单屏全屏 / 迷你窗空闲自动隐藏控件与光标
+
+- 原因：极简全屏 `_MinimalPlaybackViewState._overChrome()` 把顶部 64px、底部 150px 当作“控制区”，`_pointerOverChrome` 为真时指针静止倒计时不断被 `_scheduleHide()` 重置，单屏全屏时鼠标粘在上下控件上就永不隐藏；隐藏后仅用 `AnimatedOpacity` + `IgnorePointer` 处理控件，未对鼠标指针应用 `SystemMouseCursors.none`。迷你窗 `_hovering` 同样阻止 `_scheduleHide()`，鼠标在窗内悬停时控件不会消失。
+- 修复（极简）：移除 `_pointerOverChrome` / `_overChrome()`，改为 `_pointerDown`（按住期间不隐藏）；`ValueListenableBuilder<bool>(_chromeVisible)` 包裹根 `MouseRegion`，隐藏时 `cursor: SystemMouseCursors.none`，显示时为 `MouseCursor.defer`；`onHover` / `onPointerMove` 重新 `_showChrome()` 并重置 2.8 秒计时，`onPointerSignal` 滚动也显示；`onPointerUp` / `onPointerCancel` 释放后重新计时。新增 `_StagePointer` 让画布内的 `_VideoHost` 也跟随 `chromeVisible` 切换 `SystemMouseCursors.click` / `none`。顶部退出按钮、底部控制栏、读性渐变均沿用原有 `AnimatedOpacity` + `IgnorePointer`。
+- 修复（迷你窗）：`_hovering` 改为 `_pointerDown`；`_showControls()` 重置隐藏计时；松开、退出、进度拖动结束调用 `_scheduleHide()`（仍约 2 秒）；鼠标在窗内静止也会隐藏顶部标题栏 / 底部进度与音量栏、淡出后不拦截点击；移动鼠标 / 悬停即可恢复。迷你窗内部保留正常指针（窗口很小，控件常驻其上）。
+- 验证：`flutter analyze` 0；`test/core_test.dart` 共 140 项；真实窗口隔离启动 30 秒样片，点击极简全屏按钮进入 3840×2160 全屏，指针停在底部控件，控件 / 退出按钮可见且 Win32 `GetCursorInfo(showing=True)`；静止约 4.4 秒后 `GetCursorInfo.flags=0` 指针不可见且控件 / 进度条 / 渐变淡出；底部轻移 5px 后指针与控件一起恢复（本地截图 `build/smoke034/shot_real2_visible.png`、`shot_real2_hidden.png`、`shot_real2_revealed.png`，不入库）。迷你窗 660×420 实机：静止 4.2 秒后标题栏和底栏淡出、移动恢复。主程序版本号 0.37.24+62。
+
 ## 2. 能力提供方（Provider）与可选组件包（Pack）
 
 用户已确认的方向：字幕/语音识别、大模型、下载等能力可以**选择性安装或替换**，但不要把所有东西都做成不受控的任意代码插件。

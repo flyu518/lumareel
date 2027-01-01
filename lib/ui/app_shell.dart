@@ -2,6 +2,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:window_manager/legacy.dart' as wm;
@@ -394,9 +395,11 @@ class AppShell extends StatelessWidget {
 }
 
 /// Fullscreen/minimal playback view with auto-hiding chrome. Moving the mouse
-/// shows the bottom controls and exit button; leaving the window (or keeping
-/// the pointer still over the video) hides them again. Recording/sleep
-/// indicators stay visible while active.
+/// shows the bottom controls and exit button again, casting shows the pointer;
+/// after a few seconds of stillness the chrome and pointer hide, also when the
+/// pointer stays over the top/bottom controls on a single display. A held
+/// mouse button keeps both visible until released. Recording/sleep indicators
+/// stay visible while active.
 class _MinimalPlaybackView extends StatefulWidget {
   const _MinimalPlaybackView({required this.controller});
 
@@ -409,7 +412,7 @@ class _MinimalPlaybackView extends StatefulWidget {
 class _MinimalPlaybackViewState extends State<_MinimalPlaybackView> {
   final ValueNotifier<bool> _chromeVisible = ValueNotifier<bool>(true);
   Timer? _hideTimer;
-  bool _pointerOverChrome = false;
+  bool _pointerDown = false;
 
   @override
   void initState() {
@@ -426,12 +429,9 @@ class _MinimalPlaybackViewState extends State<_MinimalPlaybackView> {
 
   void _scheduleHide([Duration delay = const Duration(milliseconds: 2800)]) {
     _hideTimer?.cancel();
+    if (_pointerDown) return;
     _hideTimer = Timer(delay, () {
-      if (!mounted) return;
-      if (_pointerOverChrome) {
-        _scheduleHide();
-        return;
-      }
+      if (!mounted || _pointerDown) return;
       if (_chromeVisible.value) _chromeVisible.value = false;
     });
   }
@@ -442,31 +442,43 @@ class _MinimalPlaybackViewState extends State<_MinimalPlaybackView> {
     _scheduleHide();
   }
 
-  bool _overChrome(Offset local, BoxConstraints constraints) {
-    return local.dy <= 64 || local.dy >= constraints.maxHeight - 150;
-  }
-
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
     return LayoutBuilder(
       builder: (context, constraints) {
-        return MouseRegion(
-          onEnter: (event) {
-            _pointerOverChrome = _overChrome(event.localPosition, constraints);
-            _showChrome();
-          },
-          onHover: (event) {
-            _pointerOverChrome = _overChrome(event.localPosition, constraints);
-            _showChrome();
-          },
-          onExit: (_) {
-            _pointerOverChrome = false;
-            _scheduleHide(const Duration(milliseconds: 420));
-          },
+        return ValueListenableBuilder<bool>(
+          valueListenable: _chromeVisible,
+          builder: (context, visible, child) => MouseRegion(
+            cursor: visible ? MouseCursor.defer : SystemMouseCursors.none,
+            onEnter: (_) => _showChrome(),
+            onHover: (_) => _showChrome(),
+            onExit: (_) {
+              _pointerDown = false;
+              _scheduleHide(const Duration(milliseconds: 420));
+            },
+            child: child,
+          ),
           child: Listener(
             behavior: HitTestBehavior.translucent,
-            onPointerDown: (_) => _showChrome(),
+            onPointerDown: (_) {
+              _pointerDown = true;
+              _showChrome();
+            },
+            onPointerMove: (_) => _showChrome(),
+            onPointerSignal: (event) {
+              if (event is PointerScrollEvent && event.scrollDelta.dy != 0) {
+                _showChrome();
+              }
+            },
+            onPointerUp: (_) {
+              _pointerDown = false;
+              _scheduleHide();
+            },
+            onPointerCancel: (_) {
+              _pointerDown = false;
+              _scheduleHide();
+            },
             child: Stack(
               fit: StackFit.expand,
               children: [

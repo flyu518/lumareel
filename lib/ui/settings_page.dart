@@ -1460,7 +1460,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const _InfoLine(
                             label: '版本',
                             value:
-                                '$lumareelVersionShort · 空格键播放 / 暂停（主界面 / 极简全屏 / 迷你窗）、说明可折叠、弹框可拖动 / 点击外部关闭',
+                                '$lumareelVersionShort · 极简全屏 / 迷你窗静止后自动隐藏控件与光标（极简）、空格键播放 / 暂停、说明可折叠',
                           ),
                           const _InfoLine(
                             label: 'Flutter',

@@ -261,8 +261,8 @@ class _Stage extends StatelessWidget {
                       minimal: minimal,
                     ),
                   ),
-                  child: MouseRegion(
-                    cursor: SystemMouseCursors.click,
+                  child: _StagePointer(
+                    chromeVisible: visibility,
                     child: _VideoHost(
                       key: ValueKey(
                         '${c.current?.path}|${c.videoSurfaceRevision}',
@@ -651,6 +651,31 @@ class _EmptyStage extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Pointer cursor over the video picture. In minimal fullscreen the cursor
+/// hides together with the chrome, and the next pointer move brings both back.
+class _StagePointer extends StatelessWidget {
+  const _StagePointer({required this.chromeVisible, required this.child});
+
+  final ValueListenable<bool>? chromeVisible;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = chromeVisible;
+    if (visible == null) {
+      return MouseRegion(cursor: SystemMouseCursors.click, child: child);
+    }
+    return ValueListenableBuilder<bool>(
+      valueListenable: visible,
+      child: child,
+      builder: (context, shown, child) => MouseRegion(
+        cursor: shown ? SystemMouseCursors.click : SystemMouseCursors.none,
+        child: child,
       ),
     );
   }
@@ -3150,7 +3175,7 @@ class MiniPlayerPage extends StatefulWidget {
 
 class _MiniPlayerPageState extends State<MiniPlayerPage> {
   bool _controlsVisible = true;
-  bool _hovering = false;
+  bool _pointerDown = false;
   Timer? _hideTimer;
   double? _dragValue;
   final FocusNode _progressFocus = FocusNode(
@@ -3180,9 +3205,9 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
 
   void _scheduleHide([Duration delay = const Duration(seconds: 2)]) {
     _hideTimer?.cancel();
-    if (_hovering || _dragValue != null) return;
+    if (_pointerDown || _dragValue != null) return;
     _hideTimer = Timer(delay, () {
-      if (!mounted || _hovering || _dragValue != null) return;
+      if (!mounted || _pointerDown || _dragValue != null) return;
       setState(() => _controlsVisible = false);
     });
   }
@@ -3190,16 +3215,15 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
   void _showControls() {
     _hideTimer?.cancel();
     if (!_controlsVisible) setState(() => _controlsVisible = true);
+    _scheduleHide();
   }
 
   void _onEnter(PointerEnterEvent event) {
-    _hovering = true;
-    _hideTimer?.cancel();
     _showControls();
   }
 
   void _onExit(PointerExitEvent event) {
-    _hovering = false;
+    _pointerDown = false;
     _scheduleHide();
   }
 
@@ -3346,7 +3370,7 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
                         ? (value) {
                             setState(() => _dragValue = null);
                             unawaited(c.seekToFraction(value));
-                            if (!_hovering) _scheduleHide();
+                            _scheduleHide();
                           }
                         : null,
                   ),
@@ -3462,6 +3486,10 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
     );
 
     return MouseRegion(
+      // The mini window lives entirely inside chrome, so its pointer ignores
+      // hover state. Casting or moving the mouse restarts the hide timer
+      // without needing the pointer to leave the window.
+      cursor: MouseCursor.defer,
       onEnter: _onEnter,
       onExit: _onExit,
       onHover: (_) => _showControls(),
@@ -3473,8 +3501,19 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
             unawaited(c.adjustVolumeByScroll(event.scrollDelta.dy));
           }
         },
-        onPointerDown: (_) => _showControls(),
+        onPointerDown: (_) {
+          _pointerDown = true;
+          _showControls();
+        },
         onPointerMove: (_) => _showControls(),
+        onPointerUp: (_) {
+          _pointerDown = false;
+          _scheduleHide();
+        },
+        onPointerCancel: (_) {
+          _pointerDown = false;
+          _scheduleHide();
+        },
         child: ColoredBox(
           color: Colors.black,
           child: Stack(
@@ -3488,7 +3527,7 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
                 onLongPressEnd: (_) => unawaited(c.endSpeedHold()),
                 onLongPressCancel: () => unawaited(c.endSpeedHold()),
                 child: MouseRegion(
-                  cursor: SystemMouseCursors.click,
+                  cursor: SystemMouseCursors.basic,
                   child: media != null
                       ? _VideoHost(
                           key: ValueKey(
