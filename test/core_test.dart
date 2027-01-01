@@ -26,7 +26,9 @@ import 'package:lumareel/services/player_gestures.dart';
 import 'package:lumareel/services/playback_buffer.dart';
 import 'package:lumareel/services/playback_extras.dart';
 import 'package:lumareel/services/playback_loop_mode.dart';
+import 'package:lumareel/services/playback_control_spec.dart';
 import 'package:lumareel/services/playback_shortcuts.dart';
+import 'package:lumareel/services/mini_window_geometry.dart';
 import 'package:lumareel/services/recording.dart';
 import 'package:lumareel/services/resolver_rule_examples.dart';
 import 'package:lumareel/services/series_parser.dart';
@@ -4786,6 +4788,98 @@ void main() {
         '单视频',
       ]);
       expect(PlaybackLoopMode.single.description, contains('重播'));
+    });
+  });
+
+  group('playback control specs', () {
+    PlaybackControlSpec spec({
+      bool enabled = true,
+      bool loaded = true,
+      PlaybackLoopMode loop = PlaybackLoopMode.off,
+    }) => PlaybackControlSpec.forState(
+      subtitlesEnabled: enabled,
+      hasSubtitles: loaded,
+      loopMode: loop,
+      accent: const Color(0xFF6FBAFF),
+      normal: const Color(0xFFFFFFFF),
+      muted: const Color(0x99FFFFFF),
+      disabled: const Color(0xFF7E858D),
+    );
+
+    test('separates loaded visible, hidden, and missing subtitles', () {
+      final active = spec();
+      final hidden = spec(enabled: false);
+      final missing = spec(loaded: false);
+      expect(active.subtitleState, SubtitleButtonState.active);
+      expect(hidden.subtitleState, SubtitleButtonState.hidden);
+      expect(missing.subtitleState, SubtitleButtonState.noSubtitle);
+      expect(active.subtitleIcon, isNot(hidden.subtitleIcon));
+      expect(hidden.subtitleIcon, isNot(missing.subtitleIcon));
+      expect(active.subtitleTooltip, startsWith('隐藏字幕'));
+      expect(hidden.subtitleTooltip, startsWith('显示字幕'));
+      expect(missing.subtitleTooltip, contains('未加载字幕'));
+    });
+
+    test('gives each loop mode a distinct icon and a menu hint', () {
+      final off = spec(loop: PlaybackLoopMode.off);
+      final list = spec(loop: PlaybackLoopMode.list);
+      final single = spec(loop: PlaybackLoopMode.single);
+      expect({off.loopIcon, list.loopIcon, single.loopIcon}.length, 3);
+      expect({off.loopColor, list.loopColor, single.loopColor}.length, 2);
+      expect(list.loopShortLabel, '列表循环');
+      expect(single.loopShortLabel, '单视频循环');
+      expect(single.loopTooltip, contains('右键 / 长按'));
+    });
+  });
+
+  group('mini window geometry', () {
+    test('round-trips finite bounds and rejects malformed settings', () {
+      const saved = MiniWindowGeometry(
+        width: 620,
+        height: 380,
+        left: 120,
+        top: 80,
+      );
+      expect(MiniWindowGeometry.fromMap(saved.toMap()), saved);
+      expect(MiniWindowGeometry.fromMap(null), isNull);
+      expect(MiniWindowGeometry.fromMap({'width': 1}), isNull);
+      expect(
+        MiniWindowGeometry.fromMap({
+          'width': double.nan,
+          'height': 200,
+          'left': 0,
+          'top': 0,
+        }),
+        isNull,
+      );
+    });
+
+    test('keeps a usable frame when the saved position is off-screen', () {
+      const saved = MiniWindowGeometry(
+        width: 600,
+        height: 360,
+        left: 3000,
+        top: -240,
+      );
+      final fitted = saved.fitTo(const Rect.fromLTWH(0, 0, 1920, 1040));
+      expect(fitted.size, const Size(600, 360));
+      expect(fitted.left, 1320);
+      expect(fitted.top, 0);
+    });
+
+    test('shrinks and moves a window restored onto a smaller monitor', () {
+      const saved = MiniWindowGeometry(
+        width: 2400,
+        height: 1300,
+        left: 400,
+        top: 300,
+      );
+      final fitted = saved.fitTo(const Rect.fromLTWH(-1280, 0, 1280, 720));
+      expect(fitted.width, 1280);
+      expect(fitted.height, 720);
+      expect(fitted.left, -1280);
+      expect(fitted.top, greaterThanOrEqualTo(0));
+      expect(fitted.left + fitted.width, lessThanOrEqualTo(0));
     });
   });
 

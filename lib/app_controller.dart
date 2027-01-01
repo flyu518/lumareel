@@ -12,6 +12,8 @@ import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:media_kit/media_kit.dart' hide SubtitleTrack;
 import 'package:media_kit/media_kit.dart' as mk show SubtitleTrack;
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:nativeapi/nativeapi.dart' as nativeapi;
+import 'package:nativeapi_flutter/nativeapi_flutter.dart' show RectangleToRect;
 import 'package:pasteboard/pasteboard.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -33,6 +35,7 @@ import 'services/local_translation.dart';
 import 'services/local_translation_installer.dart';
 import 'services/loop_range.dart';
 import 'services/media_cover.dart';
+import 'services/mini_window_geometry.dart';
 import 'services/playlist_queue.dart';
 import 'services/playback_extras.dart';
 import 'services/playback_loop_mode.dart';
@@ -130,6 +133,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
   bool autoLoadSubtitles = true;
   bool resumePlayback = true;
   bool screenshotWithSubtitles = false;
+  bool get shouldShowMinimalModeGuide => !minimalModeGuideSeen;
   double volume = 1.0;
   bool volumeMuted = false;
   double _volumeBeforeMute = 1.0;
@@ -451,6 +455,10 @@ class LumareelController extends ChangeNotifier with TrayListener {
   Size? _miniPrevSize;
   Offset? _miniPrevPosition;
   bool _miniPrevAlwaysOnTop = false;
+  MiniWindowGeometry? _savedMiniGeometry;
+  Timer? _miniGeometryTimer;
+  bool _persistingMiniGeometry = false;
+  bool minimalModeGuideSeen = false;
   Timer? _clipboardTimer;
   Timer? _clipboardHideTimer;
   String? _lastClipboardText;
@@ -866,6 +874,10 @@ class LumareelController extends ChangeNotifier with TrayListener {
     if (volume > 0.001) _volumeBeforeMute = volume;
     speed = ((settings['speed'] as num?)?.toDouble() ?? 1.0).clamp(0.25, 3.0);
     subtitlesEnabled = settings['subtitles'] as bool? ?? true;
+    minimalModeGuideSeen = settings['minimalModeGuideSeen'] as bool? ?? false;
+    _savedMiniGeometry = MiniWindowGeometry.fromMap(
+      settings['miniWindowGeometry'],
+    );
     loopMode = PlaybackLoopMode.values.firstWhere(
       (mode) => mode.name == settings['loopMode'],
       orElse: () => PlaybackLoopMode.off,
@@ -2897,9 +2909,14 @@ class LumareelController extends ChangeNotifier with TrayListener {
   }
 
   void toggleSubtitles() {
+    if (!hasSubtitles) {
+      _setNotice('还没有可显示的字幕，可导入 SRT 或到字幕工坊生成');
+      return;
+    }
     subtitlesEnabled = !subtitlesEnabled;
     unawaited(_saveSettings());
     _notify();
+    _setNotice(subtitlesEnabled ? '字幕已显示' : '字幕已隐藏');
   }
 
   Future<void> setLoopMode(PlaybackLoopMode mode) async {
@@ -6615,6 +6632,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     if (miniMode == value) return;
     if (value) {
       try {
+        await _flushMiniGeometry();
         if (minimalMode) {
           minimalMode = false;
           try {
@@ -6624,26 +6642,32 @@ class LumareelController extends ChangeNotifier with TrayListener {
         if (await wm.windowManager.isMaximized()) {
           await wm.windowManager.unmaximize();
         }
-        _miniPrevSize = await wm.windowManager.getSize();
-        _miniPrevPosition = await wm.windowManager.getPosition();
+        final beforeBounds = await wm.windowManager.getBounds();
+        _miniPrevSize = beforeBounds.size;
+        _miniPrevPosition = beforeBounds.topLeft;
         _miniPrevAlwaysOnTop = await wm.windowManager.isAlwaysOnTop();
         miniMode = true;
         _notify();
         await Future<void>.delayed(const Duration(milliseconds: 60));
-        await wm.windowManager.setMinimumSize(const Size(320, 180));
+        await wm.windowManager.setMinimumSize(
+          const Size(
+            MiniWindowGeometry.minimumWidth,
+            MiniWindowGeometry.minimumHeight,
+          ),
+        );
+        await wm.windowManager.setResizable(true);
         await wm.windowManager.setAlwaysOnTop(true);
-        await wm.windowManager.setSize(const Size(440, 280));
-        final previous = _miniPrevPosition;
-        final target = previous == null
-            ? const Offset(80, 80)
-            : Offset(math.max(40.0, previous.dx), math.max(40.0, previous.dy));
-        await wm.windowManager.setPosition(target);
+        final target = _fittedMiniGeometry();
+        await wm.windowManager.setBounds(
+          Rect.fromLTWH(target.left, target.top, target.width, target.height),
+        );
       } catch (_) {
         miniMode = false;
         _notify();
       }
     } else {
       try {
+        await _flushMiniGeometry();
         await wm.windowManager.setAlwaysOnTop(_miniPrevAlwaysOnTop);
         final size = _miniPrevSize;
         if (size != null) await wm.windowManager.setSize(size);
@@ -6659,6 +6683,127 @@ class LumareelController extends ChangeNotifier with TrayListener {
         _notify();
       }
     }
+  }
+
+  /// Last usable mini-window frame: the viewer's remembered size/position when
+  /// available, otherwise the familiar 440×280 near the current window origin.
+  MiniWindowGeometry _fittedMiniGeometry() {
+    final workArea = _miniWorkArea();
+    final remembered = _savedMiniGeometry;
+    final previous = _miniPrevPosition ?? const Offset(80, 80);
+    final fallbackSize = Size(
+      math.min(MiniWindowGeometry.defaultWidth, workArea.width),
+      math.min(MiniWindowGeometry.defaultHeight, workArea.height),
+    );
+    final base =
+        remembered ??
+        MiniWindowGeometry(
+          width: fallbackSize.width,
+          height: fallbackSize.height,
+          left: previous.dx
+              .clamp(
+                workArea.left,
+                math.max(workArea.left, workArea.right - fallbackSize.width),
+              )
+              .toDouble(),
+          top: previous.dy
+              .clamp(
+                workArea.top,
+                math.max(workArea.top, workArea.bottom - fallbackSize.height),
+              )
+              .toDouble(),
+        );
+    return base.fitTo(workArea);
+  }
+
+  /// Usable desktop area on the display containing the current mini window
+  /// (or the main window / primary display on first launch).
+  Rect _miniWorkArea() {
+    try {
+      final displays = nativeapi.DisplayManager.instance.getAll();
+      if (displays.isNotEmpty) {
+        final origin = _miniPrevPosition ?? Offset.zero;
+        final display = displays.firstWhere(
+          (display) {
+            final bounds = Rect.fromLTWH(
+              display.position.x,
+              display.position.y,
+              display.size.width,
+              display.size.height,
+            );
+            return bounds.contains(origin);
+          },
+          orElse: () =>
+              nativeapi.DisplayManager.instance.getPrimary() ?? displays.first,
+        );
+        final work = display.workArea.toRect();
+        if (work.width > 0 && work.height > 0) return work;
+      }
+    } catch (_) {}
+    final view = WidgetsBinding.instance.platformDispatcher.views.firstOrNull;
+    final physical = view?.physicalSize ?? const Size(1920, 1080);
+    final ratio = view?.devicePixelRatio ?? 1.0;
+    return Rect.fromLTWH(0, 0, physical.width / ratio, physical.height / ratio);
+  }
+
+  /// Persists the current mini frame after the user finishes moving or
+  /// resizing, so the next mini launch opens where it was left.
+  void _rememberMiniGeometry() {
+    if (!miniMode || _persistingMiniGeometry) return;
+    _miniGeometryTimer?.cancel();
+    _miniGeometryTimer = Timer(const Duration(milliseconds: 320), () async {
+      if (!miniMode || _disposed) return;
+      _persistingMiniGeometry = true;
+      try {
+        final bounds = await wm.windowManager.getBounds();
+        if (!miniMode || bounds.width <= 0 || bounds.height <= 0) return;
+        final next = MiniWindowGeometry(
+          width: bounds.width,
+          height: bounds.height,
+          left: bounds.left,
+          top: bounds.top,
+        ).fitTo(_miniWorkArea());
+        if (_savedMiniGeometry == next) return;
+        _savedMiniGeometry = next;
+        await _saveSettings();
+      } catch (_) {
+      } finally {
+        _persistingMiniGeometry = false;
+      }
+    });
+  }
+
+  /// Called from window move/resize listeners while in the compact window.
+  void noteMiniGeometryChanged() => _rememberMiniGeometry();
+
+  void noteWindowGeometryChanged() {
+    if (miniMode) _rememberMiniGeometry();
+  }
+
+  /// Saves the frame before leaving mini mode or closing the window so quick
+  /// close-right-after-drag still remembers the last position.
+  Future<void> _flushMiniGeometry() async {
+    _miniGeometryTimer?.cancel();
+    if (!miniMode) return;
+    try {
+      final bounds = await wm.windowManager.getBounds();
+      if (bounds.width <= 0 || bounds.height <= 0) return;
+      _savedMiniGeometry = MiniWindowGeometry(
+        width: bounds.width,
+        height: bounds.height,
+        left: bounds.left,
+        top: bounds.top,
+      ).fitTo(_miniWorkArea());
+      await _saveSettings();
+    } catch (_) {}
+  }
+
+  /// Marks the one-time minimal-fullscreen pointer / keyboard guide as seen.
+  Future<void> dismissMinimalModeGuide() async {
+    if (minimalModeGuideSeen) return;
+    minimalModeGuideSeen = true;
+    await _saveSettings();
+    _notify();
   }
 
   // ---------------------------------------------------------------------------
@@ -6957,12 +7102,16 @@ class LumareelController extends ChangeNotifier with TrayListener {
         'libraryDurationFilter': libraryDurationFilter,
         'librarySort': librarySort,
         'libraryGroupSeries': libraryGroupSeries,
+        'minimalModeGuideSeen': minimalModeGuideSeen,
+        if (_savedMiniGeometry != null)
+          'miniWindowGeometry': _savedMiniGeometry!.toMap(),
       });
     } catch (_) {}
   }
 
   /// Ensures the latest position is written before the window closes.
   Future<void> flush() async {
+    await _flushMiniGeometry();
     _syncCurrentPosition();
     if (current != null) _persistMedia(current!);
     await _saveSettings();
@@ -6985,6 +7134,7 @@ class LumareelController extends ChangeNotifier with TrayListener {
     _noticeTimer?.cancel();
     _sleepTimer?.cancel();
     _windowDragTimer?.cancel();
+    _miniGeometryTimer?.cancel();
     playheadTick.dispose();
     _clipboardTimer?.cancel();
     _clipboardHideTimer?.cancel();

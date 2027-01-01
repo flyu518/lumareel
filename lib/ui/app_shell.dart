@@ -133,6 +133,15 @@ class AppShell extends StatelessWidget {
                   controller.stepFrame(-1),
               const SingleActivator(LogicalKeyboardKey.period): () =>
                   controller.stepFrame(1),
+              const SingleActivator(LogicalKeyboardKey.pageUp): () =>
+                  controller.playPreviousInQueue(),
+              const SingleActivator(LogicalKeyboardKey.pageDown): () =>
+                  controller.playNextInQueue(),
+              const SingleActivator(
+                LogicalKeyboardKey.enter,
+                includeRepeats: false,
+              ): () =>
+                  MiniPlayerPageState.revealControls(),
             },
             child: Focus(
               autofocus: true,
@@ -182,6 +191,16 @@ class AppShell extends StatelessWidget {
                 includeRepeats: false,
               ): () =>
                   _spaceToggleBinding(controller, context)?.call(),
+              const SingleActivator(
+                LogicalKeyboardKey.enter,
+                includeRepeats: false,
+              ): () =>
+                  _MinimalPlaybackViewState.reveal(),
+              const SingleActivator(
+                LogicalKeyboardKey.numpadEnter,
+                includeRepeats: false,
+              ): () =>
+                  _MinimalPlaybackViewState.reveal(),
               const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
                   controller.seekBy(-10),
               const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
@@ -214,12 +233,12 @@ class AppShell extends StatelessWidget {
                   controller.setMiniMode(true),
               const SingleActivator(LogicalKeyboardKey.keyL): () =>
                   showSeriesForCurrent(context, controller),
+              const SingleActivator(LogicalKeyboardKey.f5): () =>
+                  controller.reloadCurrentMedia(),
               const SingleActivator(LogicalKeyboardKey.pageUp): () =>
                   controller.playPreviousInQueue(),
               const SingleActivator(LogicalKeyboardKey.pageDown): () =>
                   controller.playNextInQueue(),
-              const SingleActivator(LogicalKeyboardKey.f5): () =>
-                  controller.reloadCurrentMedia(),
               const SingleActivator(
                 LogicalKeyboardKey.keyO,
                 control: true,
@@ -410,21 +429,60 @@ class _MinimalPlaybackView extends StatefulWidget {
 }
 
 class _MinimalPlaybackViewState extends State<_MinimalPlaybackView> {
+  static _MinimalPlaybackViewState? _mountedState;
+
+  static void reveal() {
+    _mountedState?._showChrome();
+  }
+
   final ValueNotifier<bool> _chromeVisible = ValueNotifier<bool>(true);
   Timer? _hideTimer;
   bool _pointerDown = false;
+  Timer? _guideTimer;
+  bool _guideVisible = false;
+  bool _guideOpened = false;
 
   @override
   void initState() {
     super.initState();
+    _mountedState = this;
     _scheduleHide(const Duration(seconds: 3));
+    _scheduleGuide();
   }
 
   @override
   void dispose() {
+    if (identical(_mountedState, this)) _mountedState = null;
     _hideTimer?.cancel();
+    _guideTimer?.cancel();
     _chromeVisible.dispose();
     super.dispose();
+  }
+
+  void _scheduleGuide() {
+    if (!widget.controller.shouldShowMinimalModeGuide) return;
+    _guideTimer?.cancel();
+    _guideTimer = Timer(const Duration(milliseconds: 650), () {
+      if (!mounted || _guideOpened) return;
+      _guideOpened = true;
+      setState(() => _guideVisible = true);
+      _guideTimer = Timer(const Duration(seconds: 8), () {
+        if (mounted) unawaited(widget.controller.dismissMinimalModeGuide());
+      });
+    });
+  }
+
+  Future<void> _dismissGuide() async {
+    _guideTimer?.cancel();
+    if (_guideVisible && mounted) setState(() => _guideVisible = false);
+    await widget.controller.dismissMinimalModeGuide();
+  }
+
+  void _showChrome() {
+    _hideTimer?.cancel();
+    if (!_chromeVisible.value) _chromeVisible.value = true;
+    _scheduleHide();
+    if (_guideVisible) _dismissGuide();
   }
 
   void _scheduleHide([Duration delay = const Duration(milliseconds: 2800)]) {
@@ -434,12 +492,6 @@ class _MinimalPlaybackViewState extends State<_MinimalPlaybackView> {
       if (!mounted || _pointerDown) return;
       if (_chromeVisible.value) _chromeVisible.value = false;
     });
-  }
-
-  void _showChrome() {
-    _hideTimer?.cancel();
-    if (!_chromeVisible.value) _chromeVisible.value = true;
-    _scheduleHide();
   }
 
   @override
@@ -573,6 +625,48 @@ class _MinimalPlaybackViewState extends State<_MinimalPlaybackView> {
                             onTap: () =>
                                 unawaited(controller.setMinimalMode(false)),
                           ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 18,
+                  top: 16,
+                  child: IgnorePointer(
+                    ignoring: !_guideVisible,
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 180),
+                      opacity: _guideVisible ? 1 : 0,
+                      child: Container(
+                        key: const ValueKey('minimal-shortcut-guide'),
+                        constraints: const BoxConstraints(maxWidth: 420),
+                        padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
+                        decoration: BoxDecoration(
+                          color: const Color(0xE6101216),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: LColors.lineStrong),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.mouse_outlined,
+                              size: 17,
+                              color: LColors.accent,
+                            ),
+                            SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                '静止约 3 秒后自动隐藏控件与光标，移动鼠标或按 Enter 重新显示。Space 播放 / 暂停 · PageUp / PageDown 上 / 下一集 · Esc 退出全屏',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  height: 1.5,
+                                  color: LColors.text,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -1695,10 +1789,22 @@ class _WindowMoveListenerState extends State<_WindowMoveListener>
   }
 
   @override
-  void onWindowMove() => widget.controller.noteWindowMove();
+  void onWindowMove() {
+    widget.controller.noteWindowMove();
+    widget.controller.noteWindowGeometryChanged();
+  }
 
   @override
-  void onWindowMoved() => widget.controller.noteWindowMove();
+  void onWindowMoved() {
+    widget.controller.noteWindowMove();
+    widget.controller.noteWindowGeometryChanged();
+  }
+
+  @override
+  void onWindowResize() => widget.controller.noteWindowGeometryChanged();
+
+  @override
+  void onWindowResized() => widget.controller.noteWindowGeometryChanged();
 
   @override
   Widget build(BuildContext context) => const SizedBox.shrink();

@@ -13,6 +13,7 @@ import '../theme.dart';
 import 'player_tools.dart';
 import 'draggable_dialog.dart';
 import 'widgets.dart';
+import '../services/playback_control_spec.dart';
 
 Future<void> showSubtitleDialog(
   BuildContext context,
@@ -138,12 +139,24 @@ class _SubtitleCardState extends State<_SubtitleCard> {
                 ),
               ),
               if (c.hasSubtitles)
-                MiniIconButton(
-                  icon: c.subtitlesEnabled
-                      ? Icons.visibility_rounded
-                      : Icons.visibility_off_rounded,
-                  tooltip: c.subtitlesEnabled ? '隐藏字幕' : '显示字幕',
-                  onTap: c.toggleSubtitles,
+                Builder(
+                  builder: (anchorContext) {
+                    final spec = PlaybackControlSpec.forState(
+                      subtitlesEnabled: c.subtitlesEnabled,
+                      hasSubtitles: c.hasSubtitles,
+                      loopMode: c.loopMode,
+                      accent: LColors.accent,
+                      normal: LColors.text,
+                      muted: LColors.muted,
+                      disabled: LColors.muted2,
+                    );
+                    return MiniIconButton(
+                      icon: spec.subtitleIcon,
+                      tooltip: spec.subtitleTooltip,
+                      color: spec.subtitleColor,
+                      onTap: c.toggleSubtitles,
+                    );
+                  },
                 ),
               MiniIconButton(
                 icon: Icons.auto_awesome_rounded,

@@ -289,6 +289,16 @@ packaging/               便携版说明模板
 - 修复（迷你窗）：`_hovering` 改为 `_pointerDown`；`_showControls()` 重置隐藏计时；松开、退出、进度拖动结束调用 `_scheduleHide()`（仍约 2 秒）；鼠标在窗内静止也会隐藏顶部标题栏 / 底部进度与音量栏、淡出后不拦截点击；移动鼠标 / 悬停即可恢复。迷你窗内部保留正常指针（窗口很小，控件常驻其上）。
 - 验证：`flutter analyze` 0；`test/core_test.dart` 共 140 项；真实窗口隔离启动 30 秒样片，点击极简全屏按钮进入 3840×2160 全屏，指针停在底部控件，控件 / 退出按钮可见且 Win32 `GetCursorInfo(showing=True)`；静止约 4.4 秒后 `GetCursorInfo.flags=0` 指针不可见且控件 / 进度条 / 渐变淡出；底部轻移 5px 后指针与控件一起恢复（本地截图 `build/smoke034/shot_real2_visible.png`、`shot_real2_hidden.png`、`shot_real2_revealed.png`，不入库）。迷你窗 660×420 实机：静止 4.2 秒后标题栏和底栏淡出、移动恢复。主程序版本号 0.37.24+62。
 
+### 0.37.25 播放交互与小窗可用性
+
+- 字幕 CC：新增 `services/playback_control_spec.dart` 的 `PlaybackControlSpec.forState()`（纯状态映射：active / hidden / noSubtitle 对应图标、颜色、提示与循环图标 / 标签 / 右键文案）。主播放条与迷你窗 CC 左键执行 `toggleSubtitles()`（无字幕由 `_toggleSubtitleVisibility` / 迷你窗分支打开字幕面板，控制器 `toggleSubtitles()` 在无字幕时只发通知不改变状态）；CC 的右键 / 长按通过 `MiniIconButton.menu` 打开字幕菜单。主播放条、迷你窗、字幕弹窗均为同一套状态。
+- 极简全屏：`AppShell` 极简绑定新增 `Enter` / `numpadEnter` → `_MinimalPlaybackViewState.reveal()`（不改变播放状态）和 `PageUp` / `PageDown`；`_MinimalPlaybackViewState` 在 `minimalModeGuideSeen == false` 时首次进入 650ms 后显示引导条并在 8 秒或首次指针移动后调用 `dismissMinimalModeGuide()`。引导文本说明静止隐藏与键盘按键，底层设置存 SQLite `minimalModeGuideSeen`。
+- 循环与提示：`PlaybackControlSpec` 为 off / list / single 分别给出 `repeat_rounded` / `loop_rounded` / `repeat_one_rounded` 和颜色；主播放条左键切换、右键 / 长按 `_showLoopMenu` 直接选态，`setLoopMode` 的 notice 在 3.2 秒内显示在播放层与迷你窗内。迷你窗底栏移除循环图标，移入更多菜单并显示当前模式；倍速仍在更多菜单内打开。
+- 迷你窗布局：`MiniPlayerPageState` 将标题文案 / 恢复图标放进随 `_controlsVisible` 淡出的底部渐变控制层，取消固定 `topBar`；底栏改成上一集、后退 10s、播放（40px）、前进 10s、下一集、静音、音量（54px）、CC、更多（共 34–40px 热区）。小窗尺寸下限提升 `400×220`；队列无前后项时按钮禁用；`更多` 菜单提供字幕、轨道 / 样式、循环切换、倍速、极简全屏、恢复主窗口。`_MiniMessage` 在窗内显示通知与错误（错误带「主窗口」、通知支持打开文件 / 文件夹）；`_MiniPlaybackNotice` 保留播放完毕 / 睡眠遮罩。
+- 拖拽与持久化：`_MiniPlayerPageState` 将按压 / 拖动从整窗 `Listener` 拆到视频层：按住 ≥6px 调 `windowManager.startDragging()`，普通点击 380ms 双击判定切回主窗 / 单击播放暂停；控制条上的按钮不再触发视频点击。`MiniWindowGeometry`（`services/mini_window_geometry.dart`）是纯值对象（width / height / left / top，`fromMap` 检查有限数，`fitTo(Rect)` 在工作区内夹取并保证宽高；`MiniWindowGeometry.minimumWidth=400`、`minimumHeight=220`、默认 440×280）。`app_controller.dart` 在设置中读写 `miniWindowGeometry`；`setMiniMode` 进入前调用 `_flushMiniGeometry()` 并读取 `_fittedMiniGeometry()`（显示区来自 nativeapi `DisplayManager` 工作区，回退到物理像素 / DPR），用 `setBounds` 恢复上次大小和位置；`_rememberMiniGeometry()` 320ms 防抖写库，`AppShell._WindowMoveListener` 的 move / resize 事件触发 `noteWindowGeometryChanged()`；退出小窗 / 关闭应用 / `shutdown()` 时 flush，确保快速关闭不丢。
+- 快捷键 / 设置：`AppShell` 迷你绑定补 `PageUp / PageDown` 与 `Enter`（`MiniPlayerPageState.revealControls()`）；设置页快捷键总览加入 Enter、范围改为播放页 / 极简全屏 / 小窗，鼠标说明补充小窗拖动与 CC / 循环右键语义。
+- 测试：`test/core_test.dart` 145 项（新增 `PlaybackControlSpec` 3 状态 / 3 循环态测试与 `MiniWindowGeometry` 解析、离屏夹取、小屏缩放测试）。真实窗口隔离 smoke 覆盖小窗 3 集队列上下集切换、控件自动隐藏 / 移动恢复、画面拖动 + 缩放 + 重启记忆（760×480）、无字幕 CC 打开面板、循环菜单通知、极简首次引导、静止隐藏（`GetCursorInfo.flags=0`）与移动 / Enter 恢复。`ffmpeg` / 系统相关限制见 README。主程序版本号 0.37.25+63。
+
 ## 2. 能力提供方（Provider）与可选组件包（Pack）
 
 用户已确认的方向：字幕/语音识别、大模型、下载等能力可以**选择性安装或替换**，但不要把所有东西都做成不受控的任意代码插件。

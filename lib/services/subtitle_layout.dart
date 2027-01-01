@@ -29,7 +29,7 @@ class SubtitleDisplayMetrics {
 /// stage size and display mode while keeping the user's font-size preference
 /// ([baseFontSize], 16–44) as the base. Windowed playback scales gently with
 /// the stage, fullscreen uses a larger reference size, and the mini window
-/// (440×280 default, min 320×180) shrinks both the font and side padding so
+/// (440×280 default, min 400×220; also scales cleanly at 320×180 previews) shrinks both the font and side padding so
 /// lines fit instead of overflowing.
 SubtitleDisplayMetrics subtitleDisplayMetrics({
   required double baseFontSize,

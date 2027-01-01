@@ -372,6 +372,7 @@ class MiniIconButton extends StatelessWidget {
     required this.icon,
     required this.onTap,
     this.tooltip,
+    this.menu,
     this.size = 30,
     this.iconSize = 16,
     this.color = LColors.muted,
@@ -380,13 +381,19 @@ class MiniIconButton extends StatelessWidget {
   final IconData icon;
   final VoidCallback? onTap;
   final String? tooltip;
+
+  /// Optional menu wrapper. When supplied it wraps the finished button (with
+  /// its own build context) and can add right click / long press affordances
+  /// while keeping the tap target identical everywhere.
+  final Widget Function(BuildContext context, Widget child)? menu;
   final double size;
   final double iconSize;
   final Color color;
 
   @override
   Widget build(BuildContext context) {
-    final button = Material(
+    final menuBuilder = menu;
+    Widget button = Material(
       color: Colors.transparent,
       shape: const CircleBorder(),
       clipBehavior: Clip.antiAlias,
@@ -407,7 +414,14 @@ class MiniIconButton extends StatelessWidget {
         ),
       ),
     );
-    return tooltip == null ? button : Tooltip(message: tooltip!, child: button);
+    if (tooltip != null) button = Tooltip(message: tooltip!, child: button);
+    if (menuBuilder != null) {
+      final innerButton = button;
+      button = Builder(
+        builder: (anchorContext) => menuBuilder(anchorContext, innerButton),
+      );
+    }
+    return button;
   }
 }
 

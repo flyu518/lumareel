@@ -829,7 +829,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           const Divider(height: 22, color: LColors.line),
                           const Text(
-                            '快捷键（播放页与极简模式）',
+                            '快捷键（播放页、极简全屏与小窗）',
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
@@ -863,12 +863,13 @@ class _SettingsPageState extends State<SettingsPage> {
                                 label: '快速打开链接',
                               ),
                               _KeyHint(keys: 'Esc', label: '退出极简 / 关闭弹层'),
+                              _KeyHint(keys: 'Enter', label: '显示极简全屏 / 小窗控件'),
                             ],
                           ),
                           const SizedBox(height: 8),
                           const LInfoDisclosure(
                             label: '说明',
-                            text: '鼠标：双击画面进入 / 退出极简全屏 · 长按画面 2× 快进 · 右键画面打开快捷菜单 · 滚轮调节音量 · 单击画面暂停 / 播放',
+                            text: '鼠标：双击画面进入 / 退出极简全屏（小窗双击返回主窗口）· 小窗按住画面拖动窗口、拖动边角改大小 · 长按画面 2× 快进 · 右键画面打开快捷菜单 · 滚轮调节音量 · 单击画面暂停 / 播放。字幕 CC：左键显示 / 隐藏，右键 / 长按打开轨道与样式；循环按钮：左键切换，右键 / 长按直接选择循环方式。',
                           ),
                           const SizedBox(height: 10),
                           const LInfoDisclosure(
@@ -1460,7 +1461,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const _InfoLine(
                             label: '版本',
                             value:
-                                '$lumareelVersionShort · 极简全屏 / 迷你窗静止后自动隐藏控件与光标（极简）、空格键播放 / 暂停、说明可折叠',
+                                '$lumareelVersionShort · 统一字幕开关与全屏 / 小窗快捷操作、循环状态、迷你窗提示与尺寸记忆',
                           ),
                           const _InfoLine(
                             label: 'Flutter',

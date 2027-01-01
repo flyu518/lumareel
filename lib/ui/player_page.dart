@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:window_manager/legacy.dart' as wm;
 
 import '../app_controller.dart';
 import '../models/download_task.dart';
@@ -18,6 +19,7 @@ import '../models/playback_segments.dart';
 import '../services/download_utils.dart';
 import '../services/playback_extras.dart';
 import '../services/playback_buffer.dart';
+import '../services/playback_control_spec.dart';
 import '../services/playback_loop_mode.dart';
 import '../services/series_grouping.dart';
 import '../services/subtitle_layout.dart';
@@ -38,7 +40,6 @@ import 'subtitle_overlay.dart';
 import 'subtitle_dialog.dart';
 import 'video_tone_dialog.dart';
 import 'widgets.dart';
-import 'window_drag_region.dart';
 
 IconData _remoteDownloadIcon(DownloadTask? task) {
   if (task == null) return Icons.download_rounded;
@@ -75,6 +76,8 @@ Future<void> _handleRemoteDownload(
   if (media == null || !media.isRemote) return;
   await showDownloadForCurrentRemote(context, controller);
 }
+
+enum _SubtitleControlAction { toggle, dialog }
 
 class PlayerPage extends StatefulWidget {
   const PlayerPage({
@@ -991,6 +994,138 @@ class _PlayerControlsState extends State<_PlayerControls> {
     super.dispose();
   }
 
+  PlaybackControlSpec _controlSpec(BuildContext context, LumareelController c) {
+    return PlaybackControlSpec.forState(
+      subtitlesEnabled: c.subtitlesEnabled,
+      hasSubtitles: c.hasSubtitles,
+      loopMode: c.loopMode,
+      accent: LColors.accent,
+      normal: const Color(0xCCFFFFFF),
+      muted: const Color(0x99FFFFFF),
+      disabled: LColors.muted2,
+    );
+  }
+
+  Future<void> _showLoopMenu(
+    BuildContext anchorContext,
+    LumareelController controller,
+  ) async {
+    final result = await showMenu<PlaybackLoopMode>(
+      context: anchorContext,
+      position: _menuPositionFor(anchorContext),
+      color: LColors.panel,
+      items: [
+        for (final mode in PlaybackLoopMode.values)
+          PopupMenuItem<PlaybackLoopMode>(
+            value: mode,
+            height: 38,
+            child: Row(
+              children: [
+                Icon(
+                  mode == PlaybackLoopMode.single
+                      ? Icons.repeat_one_rounded
+                      : mode == PlaybackLoopMode.list
+                      ? Icons.loop_rounded
+                      : Icons.repeat_rounded,
+                  size: 17,
+                  color: mode == controller.loopMode
+                      ? LColors.accent
+                      : LColors.muted,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    mode.label,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: mode == controller.loopMode
+                          ? LColors.accent
+                          : LColors.text,
+                      fontWeight: mode == controller.loopMode
+                          ? FontWeight.w600
+                          : FontWeight.w400,
+                    ),
+                  ),
+                ),
+                if (mode == controller.loopMode)
+                  const Icon(
+                    Icons.check_rounded,
+                    size: 15,
+                    color: LColors.accent,
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+    if (result == null || !mounted) return;
+    await controller.setLoopMode(result);
+  }
+
+  Future<void> _showSubtitleMenu(
+    BuildContext anchorContext,
+    LumareelController controller,
+  ) async {
+    final selected = await showMenu<_SubtitleControlAction>(
+      context: anchorContext,
+      position: _menuPositionFor(anchorContext),
+      color: LColors.panel,
+      items: const [
+        PopupMenuItem<_SubtitleControlAction>(
+          value: _SubtitleControlAction.toggle,
+          height: 38,
+          child: Text('显示 / 隐藏字幕', style: TextStyle(fontSize: 12.5)),
+        ),
+        PopupMenuItem<_SubtitleControlAction>(
+          value: _SubtitleControlAction.dialog,
+          height: 38,
+          child: Text('字幕轨道、导入与样式…', style: TextStyle(fontSize: 12.5)),
+        ),
+      ],
+    );
+    if (selected == null || !anchorContext.mounted) return;
+    if (selected == _SubtitleControlAction.toggle) {
+      if (controller.hasSubtitles) {
+        controller.toggleSubtitles();
+      } else {
+        await showSubtitleDialog(anchorContext, controller);
+      }
+    } else {
+      await showSubtitleDialog(anchorContext, controller);
+    }
+  }
+
+  RelativeRect _menuPositionFor(BuildContext anchorContext) {
+    final anchor = anchorContext.findRenderObject() as RenderBox?;
+    final origin = anchor != null
+        ? anchor.localToGlobal(
+            Offset(anchor.size.width / 2, anchor.size.height),
+          )
+        : Offset(
+            MediaQuery.sizeOf(anchorContext).width - 220,
+            MediaQuery.sizeOf(anchorContext).height - 190,
+          );
+    return RelativeRect.fromLTRB(
+      origin.dx,
+      origin.dy,
+      MediaQuery.sizeOf(anchorContext).width - origin.dx,
+      MediaQuery.sizeOf(anchorContext).height - origin.dy,
+    );
+  }
+
+  Future<void> _toggleSubtitleVisibility(
+    LumareelController controller,
+    BuildContext context,
+  ) async {
+    if (controller.hasSubtitles) {
+      controller.toggleSubtitles();
+      return;
+    }
+    // Without a loaded subtitle there is nothing to hide. Give the viewer a
+    // non-destructive path to import / generate instead of a dead CC click.
+    await showSubtitleDialog(context, controller);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
@@ -1154,12 +1289,16 @@ class _PlayerControlsState extends State<_PlayerControls> {
               ),
               const SizedBox(width: 2),
               MiniIconButton(
-                icon: Icons.closed_caption_rounded,
-                tooltip: '字幕轨道 / 导入 / 样式设置',
-                color: (c.subtitlesEnabled && c.hasSubtitles)
-                    ? LColors.accent
-                    : const Color(0xCCFFFFFF),
-                onTap: () => showSubtitleDialog(context, c),
+                key: const ValueKey('subtitle-visibility-toggle'),
+                icon: _controlSpec(context, c).subtitleIcon,
+                tooltip: _controlSpec(context, c).subtitleTooltip,
+                color: _controlSpec(context, c).subtitleColor,
+                onTap: () => _toggleSubtitleVisibility(c, context),
+                menu: (anchorContext, child) => GestureDetector(
+                  onLongPress: () => _showSubtitleMenu(anchorContext, c),
+                  onSecondaryTap: () => _showSubtitleMenu(anchorContext, c),
+                  child: child,
+                ),
               ),
               const SizedBox(width: 2),
               if (c.current?.isRemote == true)
@@ -1176,14 +1315,15 @@ class _PlayerControlsState extends State<_PlayerControls> {
               if (c.current?.isRemote == true) const SizedBox(width: 2),
               MiniIconButton(
                 key: const ValueKey('playlist-loop-toggle'),
-                icon: c.loopMode == PlaybackLoopMode.single
-                    ? Icons.repeat_one_rounded
-                    : Icons.repeat_rounded,
-                tooltip: c.loopMode.cycleTooltip,
-                color: c.loopMode == PlaybackLoopMode.off
-                    ? const Color(0xCCFFFFFF)
-                    : LColors.accent,
+                icon: _controlSpec(context, c).loopIcon,
+                tooltip: _controlSpec(context, c).loopTooltip,
+                color: _controlSpec(context, c).loopColor,
                 onTap: () => unawaited(c.cycleLoopMode()),
+                menu: (anchorContext, child) => GestureDetector(
+                  onLongPress: () => _showLoopMenu(anchorContext, c),
+                  onSecondaryTap: () => _showLoopMenu(anchorContext, c),
+                  child: child,
+                ),
               ),
               const SizedBox(width: 2),
               if (widget.onToggleSidePanel != null) ...[
@@ -3170,14 +3310,25 @@ class MiniPlayerPage extends StatefulWidget {
   final LumareelController controller;
 
   @override
-  State<MiniPlayerPage> createState() => _MiniPlayerPageState();
+  State<MiniPlayerPage> createState() => MiniPlayerPageState();
 }
 
-class _MiniPlayerPageState extends State<MiniPlayerPage> {
+class MiniPlayerPageState extends State<MiniPlayerPage> {
+  static MiniPlayerPageState? _mountedState;
+
+  static void revealControls() {
+    _mountedState?._showControls();
+  }
+
   bool _controlsVisible = true;
   bool _pointerDown = false;
   Timer? _hideTimer;
   double? _dragValue;
+  Offset? _miniPressStart;
+  bool _miniDragging = false;
+  DateTime? _lastMiniTapAt;
+  Offset? _lastMiniTapPosition;
+  Timer? _miniTapTimer;
   final FocusNode _progressFocus = FocusNode(
     canRequestFocus: false,
     skipTraversal: true,
@@ -3192,12 +3343,15 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
   @override
   void initState() {
     super.initState();
+    _mountedState = this;
     _scheduleHide(const Duration(seconds: 3));
   }
 
   @override
   void dispose() {
+    if (identical(_mountedState, this)) _mountedState = null;
     _hideTimer?.cancel();
+    _miniTapTimer?.cancel();
     _progressFocus.dispose();
     _volumeFocus.dispose();
     super.dispose();
@@ -3224,7 +3378,74 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
 
   void _onExit(PointerExitEvent event) {
     _pointerDown = false;
+    _miniPressStart = null;
+    _miniDragging = false;
+    widget.controller.endWindowDrag();
     _scheduleHide();
+  }
+
+  void _beginMiniPress(PointerDownEvent event) {
+    _pointerDown = true;
+    _showControls();
+  }
+
+  void _beginVideoPress(PointerDownEvent event) {
+    if (event.buttons != 1) return;
+    _miniPressStart = event.position;
+    _miniDragging = false;
+  }
+
+  void _moveVideoPress(PointerMoveEvent event) {
+    if (_miniPressStart == null || event.buttons != 1) return;
+    if (!_miniDragging && (event.position - _miniPressStart!).distance >= 6) {
+      _miniDragging = true;
+      widget.controller.beginWindowDrag();
+      unawaited(wm.windowManager.startDragging());
+    }
+  }
+
+  void _endMiniPress() {
+    _pointerDown = false;
+    _scheduleHide();
+  }
+
+  void _endVideoPress(PointerEvent event) {
+    final wasDragging = _miniDragging;
+    final start = _miniPressStart;
+    _miniPressStart = null;
+    _miniDragging = false;
+    if (wasDragging) {
+      _lastMiniTapAt = null;
+      widget.controller.endWindowDrag();
+    } else if (event is PointerUpEvent && start != null) {
+      _handleMiniVideoTap(event.position);
+    }
+  }
+
+  void _handleMiniVideoTap(Offset position) {
+    final now = DateTime.now();
+    final lastAt = _lastMiniTapAt;
+    final lastPosition = _lastMiniTapPosition;
+    if (lastAt != null &&
+        lastPosition != null &&
+        now.difference(lastAt) <= const Duration(milliseconds: 380) &&
+        (position - lastPosition).distance <= 14) {
+      _miniTapTimer?.cancel();
+      _lastMiniTapAt = null;
+      _lastMiniTapPosition = null;
+      unawaited(widget.controller.setMiniMode(false));
+      return;
+    }
+    _lastMiniTapAt = now;
+    _lastMiniTapPosition = position;
+    _miniTapTimer?.cancel();
+    _miniTapTimer = Timer(const Duration(milliseconds: 380), () {
+      if (!mounted) return;
+      _lastMiniTapAt = null;
+      _lastMiniTapPosition = null;
+      final c = widget.controller;
+      unawaited(c.current == null ? c.openFilePicker() : c.togglePlay());
+    });
   }
 
   SliderThemeData _progressTheme(BuildContext context) {
@@ -3263,6 +3484,105 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
     );
   }
 
+  PlaybackControlSpec _miniControlSpec(LumareelController c) {
+    return PlaybackControlSpec.forState(
+      subtitlesEnabled: c.subtitlesEnabled,
+      hasSubtitles: c.hasSubtitles,
+      loopMode: c.loopMode,
+      accent: LColors.accent,
+      normal: const Color(0xE6FFFFFF),
+      muted: const Color(0x99FFFFFF),
+      disabled: LColors.muted2,
+    );
+  }
+
+  Future<void> _showMiniMoreMenu(BuildContext anchorContext) async {
+    final c = widget.controller;
+    final spec = _miniControlSpec(c);
+    final anchor = anchorContext.findRenderObject() as RenderBox?;
+    final origin = anchor != null
+        ? anchor.localToGlobal(
+            Offset(anchor.size.width / 2, anchor.size.height),
+          )
+        : Offset(
+            MediaQuery.sizeOf(anchorContext).width - 160,
+            MediaQuery.sizeOf(anchorContext).height - 150,
+          );
+    final selected = await showMenu<String>(
+      context: anchorContext,
+      position: RelativeRect.fromLTRB(
+        origin.dx,
+        origin.dy,
+        MediaQuery.sizeOf(anchorContext).width - origin.dx,
+        MediaQuery.sizeOf(anchorContext).height - origin.dy,
+      ),
+      color: LColors.panel,
+      items: [
+        PopupMenuItem<String>(
+          value: 'subtitles',
+          height: 38,
+          child: Text(
+            c.hasSubtitles
+                ? (c.subtitlesEnabled ? '隐藏字幕' : '显示字幕')
+                : '字幕轨道与导入…',
+            style: const TextStyle(fontSize: 12.5),
+          ),
+        ),
+        PopupMenuItem<String>(
+          value: 'subtitle_dialog',
+          height: 38,
+          child: const Text('字幕轨道与样式…', style: TextStyle(fontSize: 12.5)),
+        ),
+        PopupMenuItem<String>(
+          value: 'loop',
+          height: 38,
+          child: Text(
+            '${spec.loopShortLabel} · 点击切换',
+            style: const TextStyle(fontSize: 12.5),
+          ),
+        ),
+        PopupMenuItem<String>(
+          value: 'speed',
+          height: 38,
+          child: Text(
+            '播放速度 ${formatPlaybackSpeed(c.speed)}…',
+            style: const TextStyle(fontSize: 12.5),
+          ),
+        ),
+        const PopupMenuDivider(height: 8, color: LColors.line),
+        const PopupMenuItem<String>(
+          value: 'minimal',
+          height: 38,
+          child: Text('极简全屏 · B', style: TextStyle(fontSize: 12.5)),
+        ),
+        const PopupMenuItem<String>(
+          value: 'main',
+          height: 38,
+          child: Text('恢复主窗口 · Esc', style: TextStyle(fontSize: 12.5)),
+        ),
+      ],
+    );
+    if (selected == null || !anchorContext.mounted) return;
+    switch (selected) {
+      case 'subtitles':
+        if (c.hasSubtitles) {
+          c.toggleSubtitles();
+        } else {
+          await showSubtitleDialog(anchorContext, c);
+        }
+      case 'subtitle_dialog':
+        await showSubtitleDialog(anchorContext, c);
+      case 'loop':
+        await c.cycleLoopMode();
+      case 'speed':
+        await showSpeedDialog(anchorContext, c);
+      case 'minimal':
+        await c.setMinimalMode(true);
+      case 'main':
+        await c.setMiniMode(false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
@@ -3276,58 +3596,8 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
         ? (_dragValue ?? c.progress).clamp(0.0, 1.0).toDouble()
         : 0.0;
 
-    final topBar = Container(
-      height: 34,
-      padding: const EdgeInsets.only(left: 10, right: 3),
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xCC000000), Color(0x00000000)],
-        ),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: WindowDragRegion(
-              controller: c,
-              onDoubleTap: () => c.setMiniMode(false),
-              child: Container(
-                height: 34,
-                alignment: Alignment.centerLeft,
-                child: const Row(
-                  children: [
-                    LumareelMark(size: 18, radius: 5),
-                    SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        'Lumareel · 迷你小窗',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xD9FFFFFF),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          MiniIconButton(
-            icon: Icons.open_in_full_rounded,
-            tooltip: '恢复主窗口 · Esc',
-            onTap: () => c.setMiniMode(false),
-            size: 26,
-            iconSize: 14,
-            color: const Color(0xD9FFFFFF),
-          ),
-        ],
-      ),
-    );
-
     final bottomBar = Container(
-      padding: const EdgeInsets.fromLTRB(10, 30, 10, 8),
+      padding: const EdgeInsets.fromLTRB(8, 26, 8, 8),
       decoration: const BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
@@ -3338,6 +3608,34 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    media == null ? 'Lumareel · 迷你小窗' : media.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xD9FFFFFF),
+                    ),
+                  ),
+                ),
+                MiniIconButton(
+                  icon: Icons.open_in_full_rounded,
+                  tooltip: '恢复主窗口 · Esc',
+                  onTap: () => c.setMiniMode(false),
+                  size: 30,
+                  iconSize: 14,
+                  color: const Color(0xD9FFFFFF),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 3),
           Row(
             children: [
               SizedBox(
@@ -3390,45 +3688,64 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
               ),
             ],
           ),
-          const SizedBox(height: 2),
+          const SizedBox(height: 4),
           Row(
             children: [
+              MiniIconButton(
+                icon: Icons.skip_previous_rounded,
+                tooltip: '上一${c.currentSeries != null ? '集' : '项'} · PageUp',
+                onTap: c.queuedPreviousItem == null
+                    ? null
+                    : c.playPreviousInQueue,
+                size: 34,
+                iconSize: 18,
+                color: const Color(0xE6FFFFFF),
+              ),
               MiniIconButton(
                 icon: Icons.replay_10_rounded,
                 tooltip: '后退 10 秒',
                 onTap: () => c.seekBy(-10),
-                size: 30,
-                iconSize: 17,
+                size: 34,
+                iconSize: 18,
                 color: const Color(0xE6FFFFFF),
               ),
-              const SizedBox(width: 2),
               Material(
                 color: LColors.accent,
                 shape: const CircleBorder(),
                 clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  mouseCursor: SystemMouseCursors.click,
-                  onTap: c.togglePlay,
-                  child: SizedBox(
-                    width: 34,
-                    height: 34,
-                    child: Icon(
-                      c.playing
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded,
-                      size: 20,
-                      color: LColors.onAccent,
+                child: Tooltip(
+                  message: c.playing ? '暂停 · Space' : '播放 · Space',
+                  child: InkWell(
+                    mouseCursor: SystemMouseCursors.click,
+                    onTap: c.togglePlay,
+                    child: SizedBox(
+                      width: 40,
+                      height: 40,
+                      child: Icon(
+                        c.playing
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
+                        size: 22,
+                        color: LColors.onAccent,
+                      ),
                     ),
                   ),
                 ),
               ),
-              const SizedBox(width: 2),
               MiniIconButton(
                 icon: Icons.forward_10_rounded,
                 tooltip: '前进 10 秒',
                 onTap: () => c.seekBy(10),
-                size: 30,
-                iconSize: 17,
+                size: 34,
+                iconSize: 18,
+                color: const Color(0xE6FFFFFF),
+              ),
+              MiniIconButton(
+                icon: Icons.skip_next_rounded,
+                tooltip: '下一${c.currentSeries != null ? '集' : '项'} · PageDown',
+                onTap: c.queuedNextItem == null ? null : c.playNextInQueue,
+                size: 34,
+                iconSize: 18,
                 color: const Color(0xE6FFFFFF),
               ),
               const SizedBox(width: 4),
@@ -3438,12 +3755,12 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
                     : Icons.volume_up_rounded,
                 tooltip: c.volumeMuted ? '恢复音量' : '静音',
                 onTap: c.toggleMute,
-                size: 28,
-                iconSize: 16,
+                size: 34,
+                iconSize: 17,
                 color: c.volumeMuted ? LColors.accent : const Color(0xE6FFFFFF),
               ),
               SizedBox(
-                width: 56,
+                width: 54,
                 child: SliderTheme(
                   data: _volumeTheme(context),
                   child: Slider(
@@ -3455,29 +3772,37 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
               ),
               const Spacer(),
               MiniIconButton(
-                icon: c.subtitlesEnabled
-                    ? Icons.closed_caption_rounded
-                    : Icons.closed_caption_off_rounded,
-                tooltip: '显示 / 隐藏字幕',
-                onTap: c.toggleSubtitles,
-                size: 28,
-                iconSize: 16,
-                color: c.subtitlesEnabled
-                    ? LColors.accent
-                    : const Color(0x99FFFFFF),
+                key: const ValueKey('mini-subtitle-visibility-toggle'),
+                icon: _miniControlSpec(c).subtitleIcon,
+                tooltip: _miniControlSpec(c).subtitleTooltip,
+                onTap: () {
+                  if (c.hasSubtitles) {
+                    c.toggleSubtitles();
+                  } else {
+                    unawaited(showSubtitleDialog(context, c));
+                  }
+                },
+                menu: (anchorContext, child) => GestureDetector(
+                  onLongPress: () =>
+                      unawaited(showSubtitleDialog(anchorContext, c)),
+                  onSecondaryTap: () =>
+                      unawaited(showSubtitleDialog(anchorContext, c)),
+                  child: child,
+                ),
+                size: 36,
+                iconSize: 18,
+                color: _miniControlSpec(c).subtitleColor,
               ),
-              const SizedBox(width: 2),
               MiniIconButton(
-                icon: c.loopMode == PlaybackLoopMode.single
-                    ? Icons.repeat_one_rounded
-                    : Icons.repeat_rounded,
-                tooltip: c.loopMode.cycleTooltip,
-                onTap: c.cycleLoopMode,
-                size: 28,
-                iconSize: 16,
+                key: const ValueKey('mini-more-toggle'),
+                icon: Icons.more_horiz_rounded,
+                tooltip: '更多：字幕 / 循环（${c.loopMode.shortLabel}）/ 倍速 / 极简全屏',
+                onTap: () => unawaited(_showMiniMoreMenu(context)),
+                size: 36,
+                iconSize: 20,
                 color: c.loopMode == PlaybackLoopMode.off
-                    ? const Color(0x99FFFFFF)
-                    : LColors.accent,
+                    ? const Color(0xCCFFFFFF)
+                    : _miniControlSpec(c).loopColor,
               ),
             ],
           ),
@@ -3501,50 +3826,45 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
             unawaited(c.adjustVolumeByScroll(event.scrollDelta.dy));
           }
         },
-        onPointerDown: (_) {
-          _pointerDown = true;
-          _showControls();
-        },
-        onPointerMove: (_) => _showControls(),
-        onPointerUp: (_) {
-          _pointerDown = false;
-          _scheduleHide();
-        },
-        onPointerCancel: (_) {
-          _pointerDown = false;
-          _scheduleHide();
-        },
+        onPointerDown: _beginMiniPress,
+        onPointerUp: (_) => _endMiniPress(),
+        onPointerCancel: (_) => _endMiniPress(),
         child: ColoredBox(
           color: Colors.black,
           child: Stack(
             fit: StackFit.expand,
             children: [
-              GestureDetector(
+              Listener(
                 behavior: HitTestBehavior.opaque,
-                onTap: media == null ? c.openFilePicker : c.togglePlay,
-                onDoubleTap: () => c.setMiniMode(false),
-                onLongPressStart: (_) => unawaited(c.startSpeedHold()),
-                onLongPressEnd: (_) => unawaited(c.endSpeedHold()),
-                onLongPressCancel: () => unawaited(c.endSpeedHold()),
-                child: MouseRegion(
-                  cursor: SystemMouseCursors.basic,
-                  child: media != null
-                      ? _VideoHost(
-                          key: ValueKey(
-                            '${c.current?.path}|${c.videoSurfaceRevision}',
-                          ),
-                          controller: c,
-                        )
-                      : const ColoredBox(
-                          color: Color(0xFF0D0E11),
-                          child: Center(
-                            child: Icon(
-                              Icons.movie_outlined,
-                              size: 42,
-                              color: LColors.muted2,
+                onPointerDown: _beginVideoPress,
+                onPointerMove: _moveVideoPress,
+                onPointerUp: _endVideoPress,
+                onPointerCancel: _endVideoPress,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onLongPressStart: (_) => unawaited(c.startSpeedHold()),
+                  onLongPressEnd: (_) => unawaited(c.endSpeedHold()),
+                  onLongPressCancel: () => unawaited(c.endSpeedHold()),
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.basic,
+                    child: media != null
+                        ? _VideoHost(
+                            key: ValueKey(
+                              '${c.current?.path}|${c.videoSurfaceRevision}',
+                            ),
+                            controller: c,
+                          )
+                        : const ColoredBox(
+                            color: Color(0xFF0D0E11),
+                            child: Center(
+                              child: Icon(
+                                Icons.movie_outlined,
+                                size: 42,
+                                color: LColors.muted2,
+                              ),
                             ),
                           ),
-                        ),
+                  ),
                 ),
               ),
               if (media != null && (c.playbackEnded || c.sleepPaused))
@@ -3560,6 +3880,36 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
                       accent: LColors.accent,
                       dot: true,
                     ),
+                  ),
+                ),
+              if (media != null && c.hasError && !c.playbackEnded)
+                Positioned(
+                  left: 10,
+                  right: 10,
+                  top: 38,
+                  child: _MiniMessage(
+                    icon: Icons.error_outline_rounded,
+                    color: LColors.danger,
+                    message: c.error!,
+                    onRestore: () => unawaited(c.setMiniMode(false)),
+                  ),
+                )
+              else if (media != null && c.notice != null)
+                Positioned(
+                  left: 10,
+                  right: 10,
+                  top: 38,
+                  child: _MiniMessage(
+                    icon: Icons.info_outline_rounded,
+                    color: LColors.accent,
+                    message: c.notice!,
+                    onAction: c.noticeFilePath == null
+                        ? null
+                        : () => unawaited(c.openNoticeFile()),
+                    actionLabel: c.noticeFileActionLabel,
+                    onReveal: c.noticeFilePath == null
+                        ? null
+                        : () => unawaited(c.revealNoticeFile()),
                   ),
                 ),
               if (media != null && cue != null)
@@ -3611,19 +3961,6 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
                   ),
                 ),
               Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: IgnorePointer(
-                  ignoring: !_controlsVisible,
-                  child: AnimatedOpacity(
-                    duration: const Duration(milliseconds: 180),
-                    opacity: _controlsVisible ? 1 : 0,
-                    child: topBar,
-                  ),
-                ),
-              ),
-              Positioned(
                 left: 0,
                 right: 0,
                 bottom: 0,
@@ -3638,6 +3975,98 @@ class _MiniPlayerPageState extends State<MiniPlayerPage> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact in-window transient message for the mini player. Errors keep an
+/// action to restore the main window for the full details; notices show the
+/// same text as the main player and can open a saved file/screenshot inline.
+class _MiniMessage extends StatelessWidget {
+  const _MiniMessage({
+    required this.icon,
+    required this.color,
+    required this.message,
+    this.onRestore,
+    this.onAction,
+    this.actionLabel,
+    this.onReveal,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String message;
+  final VoidCallback? onRestore;
+  final VoidCallback? onAction;
+  final String? actionLabel;
+  final VoidCallback? onReveal;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(9, 6, 5, 6),
+        decoration: BoxDecoration(
+          color: const Color(0xF016181B),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: color.withValues(alpha: 0.35)),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x88000000),
+              blurRadius: 16,
+              offset: Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 15, color: color),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                message,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 11.5, color: LColors.text),
+              ),
+            ),
+            if (onAction != null)
+              MiniIconButton(
+                icon: Icons.open_in_new_rounded,
+                tooltip: actionLabel ?? '打开',
+                onTap: onAction,
+                size: 30,
+                iconSize: 15,
+                color: LColors.accent,
+              ),
+            if (onReveal != null)
+              MiniIconButton(
+                icon: Icons.folder_open_rounded,
+                tooltip: '在文件夹中显示',
+                onTap: onReveal,
+                size: 30,
+                iconSize: 15,
+                color: LColors.muted,
+              ),
+            if (onRestore != null)
+              TextButton(
+                onPressed: onRestore,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 30),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  foregroundColor: LColors.accent,
+                  textStyle: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                child: const Text('主窗口'),
+              ),
+          ],
         ),
       ),
     );

@@ -23,11 +23,22 @@ class WindowDragRegion extends StatefulWidget {
     required this.controller,
     required this.child,
     this.onDoubleTap,
+    this.ignoreButtons = false,
+    this.dragSurface = false,
   });
 
   final LumareelController controller;
   final Widget child;
   final VoidCallback? onDoubleTap;
+
+  /// True when a control (button / slider) sits inside this region and must
+  /// keep receiving clicks instead of starting a native window drag.
+  final bool ignoreButtons;
+
+  /// For immersive windows without a visible title bar: drag starts after the
+  /// pointer moves beyond a small threshold, so a normal click (play / pause)
+  /// and double-click (restore) still reach the underlying gesture.
+  final bool dragSurface;
 
   @override
   State<WindowDragRegion> createState() => _WindowDragRegionState();
@@ -39,9 +50,33 @@ class _WindowDragRegionState extends State<WindowDragRegion> {
 
   DateTime? _lastDownAt;
   Offset? _lastDownPosition;
+  Offset? _downPosition;
+  bool _dragging = false;
+
+  void _handlePointerMove(PointerMoveEvent event) {
+    if (event.buttons != kPrimaryButton || _downPosition == null || _dragging) {
+      return;
+    }
+    final moved = (event.position - _downPosition!).distance;
+    if (moved < 6) return;
+    _dragging = true;
+    widget.controller.beginWindowDrag();
+    unawaited(wm.windowManager.startDragging());
+  }
+
+  void _release(PointerEvent event) {
+    _downPosition = null;
+    _dragging = false;
+    widget.controller.endWindowDrag();
+  }
 
   void _handlePointerDown(PointerDownEvent event) {
     if (event.buttons != kPrimaryButton) return;
+    if (widget.ignoreButtons) return;
+    if (widget.dragSurface) {
+      _downPosition = event.position;
+      return;
+    }
     final now = DateTime.now();
     final lastAt = _lastDownAt;
     final lastPosition = _lastDownPosition;
@@ -65,8 +100,9 @@ class _WindowDragRegionState extends State<WindowDragRegion> {
     return Listener(
       behavior: HitTestBehavior.opaque,
       onPointerDown: _handlePointerDown,
-      onPointerUp: (_) => widget.controller.endWindowDrag(),
-      onPointerCancel: (_) => widget.controller.endWindowDrag(),
+      onPointerMove: widget.dragSurface ? _handlePointerMove : null,
+      onPointerUp: _release,
+      onPointerCancel: _release,
       child: widget.child,
     );
   }
