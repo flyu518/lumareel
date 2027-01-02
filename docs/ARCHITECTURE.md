@@ -307,6 +307,12 @@ packaging/               便携版说明模板
 - 字幕优化管理层（`ui/subtitle_profile_dialog.dart`）新增「AI 配置说明」「粘贴 JSON 导入」按钮，原「说明与示例」弹窗头部也加入同一入口；`subtitle_profile_store.dart` 新增 `importSubtitleProfileJson()`，与文件导入共用 `_parseProfile` 和重复检查，保存普通 JSON 到私人配置目录；管理弹窗粘贴导入成功后调用 `reloadSubtitleProfiles` / `setSubtitleProfiles` 自动启用新配置。纯 JSON / 围栏输入都被接受，JSON 语法、字段类型或非法正则显示具体错误。
 - 测试：`test/core_test.dart` 共 149 项，新增 4 项检查 AI 提示词包含 JSON 约束与能力边界、公开文档与 Flutter 资产一致、粘贴字幕配置成功导入与非法配置拒绝、粘贴网页规则非法 JSON 拒绝。`flutter analyze` 0。主程序版本号 0.37.26+64。
 
+### 0.37.27 极简全屏底栏按钮往返切换与顶栏本地播放说明
+
+- `app_controller.dart` 新增 `toggleMinimalMode()`：按当前 `minimalMode` 调用 `setMinimalMode(!minimalMode)`，避免全屏内再次 `setMinimalMode(true)` 被状态相同直接返回。`ui/player_page.dart` 的 `_Stage` / `_PlayerControls` 传入切换回调；底栏最右按钮 `fullscreen-toggle` 在普通布局显示 `open_in_full_rounded` 与「进入极简全屏模式 · B」，全屏内改显示 `close_fullscreen_rounded` 与「退出极简全屏 · Esc / B」。全屏内点击后恢复窗口化，并回到普通播放页两侧布局。
+- `ui/app_shell.dart` 的极简 `Esc`、`B` 快捷键和右上角关闭按钮统一走 `toggleMinimalMode()`；顶栏固定提示 `_LocalStatus` 从「本地引擎就绪」更名为「本地播放模式」，读屏文案注明不代表云端或全部本地工具已就绪。此提示不是引擎探测结果，设置页仍提供实际本地翻译 / 云端配置和模型检测。
+- 验证：`flutter analyze` 0 问题；原有 149 项测试通过。隔离测试数据下，真实鼠标点击普通窗口底栏全屏按钮后进入极简全屏，点击全屏底栏同一位置的退出按钮后恢复到 1770×1080 普通布局与右侧选集栏；顶栏可见「本地播放模式」。主程序版本号 0.37.27+65。
+
 ## 2. 能力提供方（Provider）与可选组件包（Pack）
 
 用户已确认的方向：字幕/语音识别、大模型、下载等能力可以**选择性安装或替换**，但不要把所有东西都做成不受控的任意代码插件。

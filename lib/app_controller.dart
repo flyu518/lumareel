@@ -6626,6 +6626,11 @@ class LumareelController extends ChangeNotifier with TrayListener {
     } catch (_) {}
   }
 
+  /// Single toggle used by every fullscreen button / shortcut. Calling
+  /// `setMinimalMode(true)` while already fullscreen is intentionally a no-op,
+  /// so the control layer must route through this state-aware toggle.
+  Future<void> toggleMinimalMode() => setMinimalMode(!minimalMode);
+
   /// Toggles the small always-on-top window. The previous window size,
   /// position, always-on-top state and minimum size are restored on exit.
   Future<void> setMiniMode(bool value) async {

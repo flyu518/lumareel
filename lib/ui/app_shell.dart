@@ -183,9 +183,9 @@ class AppShell extends StatelessWidget {
           return CallbackShortcuts(
             bindings: {
               const SingleActivator(LogicalKeyboardKey.escape): () =>
-                  controller.setMinimalMode(false),
+                  controller.toggleMinimalMode(),
               const SingleActivator(LogicalKeyboardKey.keyB): () =>
-                  controller.setMinimalMode(false),
+                  controller.toggleMinimalMode(),
               const SingleActivator(
                 LogicalKeyboardKey.space,
                 includeRepeats: false,
@@ -623,7 +623,7 @@ class _MinimalPlaybackViewState extends State<_MinimalPlaybackView> {
                             iconSize: 18,
                             color: const Color(0xE6FFFFFF),
                             onTap: () =>
-                                unawaited(controller.setMinimalMode(false)),
+                                unawaited(controller.toggleMinimalMode()),
                           ),
                         ),
                       ),
@@ -1207,13 +1207,16 @@ class _LocalStatus extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _PulseDot(),
-        SizedBox(width: 7),
-        Text('本地引擎就绪', style: TextStyle(fontSize: 12, color: LColors.muted)),
-      ],
+    return Semantics(
+      label: '本地播放模式，不代表云端或全部本地工具已就绪',
+      child: const Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _PulseDot(),
+          SizedBox(width: 7),
+          Text('本地播放模式', style: TextStyle(fontSize: 12, color: LColors.muted)),
+        ],
+      ),
     );
   }
 }

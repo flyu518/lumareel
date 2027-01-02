@@ -110,6 +110,7 @@ class _PlayerPageState extends State<PlayerPage> {
           controller: c,
           minimal: true,
           chromeVisible: widget.chromeVisible,
+          onToggleMinimalMode: () => unawaited(c.toggleMinimalMode()),
         ),
       );
     }
@@ -126,6 +127,7 @@ class _PlayerPageState extends State<PlayerPage> {
             minimal: false,
             sidePanelOpen: showPanel,
             chromeVisible: widget.chromeVisible,
+            onToggleMinimalMode: () => unawaited(c.toggleMinimalMode()),
             onToggleSidePanel: () {
               setState(() => _sidePanelOpen = !_sidePanelOpen);
             },
@@ -197,6 +199,7 @@ class _Stage extends StatelessWidget {
     this.sidePanelOpen = false,
     this.chromeVisible,
     this.onToggleSidePanel,
+    this.onToggleMinimalMode,
   });
 
   final LumareelController controller;
@@ -204,6 +207,7 @@ class _Stage extends StatelessWidget {
   final bool sidePanelOpen;
   final ValueListenable<bool>? chromeVisible;
   final VoidCallback? onToggleSidePanel;
+  final VoidCallback? onToggleMinimalMode;
 
   @override
   Widget build(BuildContext context) {
@@ -499,6 +503,8 @@ class _Stage extends StatelessWidget {
       controller: c,
       sidePanelOpen: sidePanelOpen,
       onToggleSidePanel: onToggleSidePanel,
+      onToggleMinimalMode:
+          onToggleMinimalMode ?? () => unawaited(c.toggleMinimalMode()),
     );
     final visible = chromeVisible;
     if (visible == null) return controls;
@@ -970,11 +976,13 @@ class _PlayerControls extends StatefulWidget {
     required this.controller,
     this.sidePanelOpen = false,
     this.onToggleSidePanel,
+    this.onToggleMinimalMode,
   });
 
   final LumareelController controller;
   final bool sidePanelOpen;
   final VoidCallback? onToggleSidePanel;
+  final VoidCallback? onToggleMinimalMode;
 
   @override
   State<_PlayerControls> createState() => _PlayerControlsState();
@@ -1352,10 +1360,13 @@ class _PlayerControlsState extends State<_PlayerControls> {
               ),
               const SizedBox(width: 2),
               MiniIconButton(
-                icon: Icons.open_in_full_rounded,
-                tooltip: '进入极简全屏模式',
+                key: const ValueKey('fullscreen-toggle'),
+                icon: c.minimalMode
+                    ? Icons.close_fullscreen_rounded
+                    : Icons.open_in_full_rounded,
+                tooltip: c.minimalMode ? '退出极简全屏 · Esc / B' : '进入极简全屏模式 · B',
                 color: const Color(0xCCFFFFFF),
-                onTap: () => c.setMinimalMode(true),
+                onTap: () => widget.onToggleMinimalMode?.call(),
               ),
             ],
           ),
