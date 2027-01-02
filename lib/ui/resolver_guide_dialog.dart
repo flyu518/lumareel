@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import '../services/resolver_rule_examples.dart';
 import '../theme.dart';
+import 'ai_config_guides.dart';
 import 'widgets.dart';
 
 /// In-app guide with copyable rule-pack templates and a save-as-file action.
@@ -140,6 +141,13 @@ class _ResolverGuideDialogState extends State<_ResolverGuideDialog> {
                 size: 30,
                 iconSize: 17,
                 onTap: widget.onClose,
+              ),
+              const SizedBox(width: 6),
+              LButton(
+                label: 'AI 配置说明',
+                icon: Icons.auto_awesome_rounded,
+                height: 30,
+                onTap: () => showResolverAiGuideDialog(context),
               ),
             ],
           ),

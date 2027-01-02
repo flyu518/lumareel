@@ -29,8 +29,10 @@ class WebPlaybackSource {
   /// (built-in providers and rule packs leave these null themselves).
   final String? providerId;
   final String? providerName;
+
   /// Series name when the page carries a whole episode list.
   final String? seriesTitle;
+
   /// Episodes discovered on the page, sorted by number. Empty when the page
   /// does not expose an episode list.
   final List<WebPlaybackEpisode> episodes;
@@ -76,11 +78,7 @@ class NinePlaybackRequest {
 /// Origin, JSON content type) and same-origin cookies are added by the
 /// resolver's request transport, so rule packs never control arbitrary headers.
 class WebPlaybackRequest {
-  const WebPlaybackRequest({
-    required this.uri,
-    this.method = 'GET',
-    this.body,
-  });
+  const WebPlaybackRequest({required this.uri, this.method = 'GET', this.body});
 
   final Uri uri;
   final String method;
@@ -257,9 +255,7 @@ class WebPlaybackRulePack {
   static WebPlaybackRulePack fromJson(Map<String, dynamic> json) {
     final id = _requireText(json['id'], 'id');
     if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$').hasMatch(id)) {
-      throw const WebPlaybackException(
-        '规则包 id 只能包含字母、数字、点、下划线和连字符，长度 2–64。',
-      );
+      throw const WebPlaybackException('规则包 id 只能包含字母、数字、点、下划线和连字符，长度 2–64。');
     }
     if (id.startsWith('builtin.')) {
       throw const WebPlaybackException('规则包 id 不能使用 builtin. 前缀。');
@@ -338,7 +334,9 @@ class WebPlaybackRulePack {
       case WebPlaybackRuleMode.postJson:
         scriptId = _requireText(extract['scriptId'], 'extract.scriptId');
         final endpointKeyValue = _optionalText(extract['endpointKey']);
-        endpointKey = endpointKeyValue.isEmpty ? 'playbackEndpoint' : endpointKeyValue;
+        endpointKey = endpointKeyValue.isEmpty
+            ? 'playbackEndpoint'
+            : endpointKeyValue;
         final endpointValue = _optionalText(extract['endpoint']);
         endpoint = endpointValue.isEmpty ? null : endpointValue;
         if (endpointKey.isEmpty && endpoint == null) {
@@ -377,9 +375,10 @@ class WebPlaybackRulePack {
           throw const WebPlaybackException('episodes.hrefRegex 不是合法的正则表达式。');
         }
         episodeHrefRegex = hrefRegex;
-        episodeNumberGroup = _toInt(episodes['numberGroup'], 1)
-            .clamp(1, 9)
-            .toInt();
+        episodeNumberGroup = _toInt(
+          episodes['numberGroup'],
+          1,
+        ).clamp(1, 9).toInt();
       }
     }
 
@@ -488,9 +487,7 @@ class WebPlaybackRulePack {
           encrypt != 0 &&
           encrypt != '0' &&
           encrypt != false) {
-        throw WebPlaybackException(
-          '规则包「$name」标记该页面已加密，暂不支持直接在线播放。',
-        );
+        throw WebPlaybackException('规则包「$name」标记该页面已加密，暂不支持直接在线播放。');
       }
     }
     final rawValue = _jsonPath(config, jsonPath ?? '');
@@ -502,11 +499,7 @@ class WebPlaybackRulePack {
     return WebPlaybackSource(
       pageUrl: context.pageUri.toString(),
       streamUrl: stream.toString(),
-      title: _ruleTitle(
-        context.html,
-        config: config,
-        titlePath: titlePath,
-      ),
+      title: _ruleTitle(context.html, config: config, titlePath: titlePath),
       episode: _episodeForPage(context.pageUri, config),
       seriesTitle: _seriesTitleFromHtml(context.html),
       episodes: _ruleEpisodes(context),
@@ -550,9 +543,7 @@ class WebPlaybackRulePack {
       throw const WebPlaybackException('网页播放接口请求失败，请检查网络或稍后重试。');
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw WebPlaybackException(
-        '网页播放地址解析失败（HTTP ${response.statusCode}）。',
-      );
+      throw WebPlaybackException('网页播放地址解析失败（HTTP ${response.statusCode}）。');
     }
     dynamic decoded;
     try {
@@ -572,11 +563,7 @@ class WebPlaybackRulePack {
     return WebPlaybackSource(
       pageUrl: context.pageUri.toString(),
       streamUrl: stream.toString(),
-      title: _ruleTitle(
-        context.html,
-        config: config,
-        titlePath: titlePath,
-      ),
+      title: _ruleTitle(context.html, config: config, titlePath: titlePath),
       episode: episode,
       seriesTitle: _seriesTitleFromHtml(context.html),
       episodes: _ruleEpisodes(context),
@@ -671,11 +658,7 @@ class NinePlayDataProvider implements MediaResolverProvider {
     final WebPlaybackResponse response;
     try {
       response = await context.request(
-        WebPlaybackRequest(
-          uri: request.endpoint,
-          method: 'POST',
-          body: '{}',
-        ),
+        WebPlaybackRequest(uri: request.endpoint, method: 'POST', body: '{}'),
       );
     } on WebPlaybackException {
       rethrow;
@@ -683,9 +666,7 @@ class NinePlayDataProvider implements MediaResolverProvider {
       throw const WebPlaybackException('网页播放接口请求失败，请检查网络或稍后重试。');
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw WebPlaybackException(
-        '网页播放地址解析失败（HTTP ${response.statusCode}）。',
-      );
+      throw WebPlaybackException('网页播放地址解析失败（HTTP ${response.statusCode}）。');
     }
     Map<String, dynamic>? root;
     try {
@@ -821,8 +802,7 @@ class WebPlaybackResolver {
         } on WebPlaybackException catch (exception) {
           firstError ??= exception.message;
         } catch (_) {
-          firstError ??=
-              '网页解析提供方「${provider.name}」请求失败，请检查网络或稍后重试。';
+          firstError ??= '网页解析提供方「${provider.name}」请求失败，请检查网络或稍后重试。';
         }
       }
       if (firstError != null) throw WebPlaybackException(firstError);
@@ -861,9 +841,7 @@ class WebPlaybackResolver {
   /// Loads built-in providers plus JSON rule packs from the resolver
   /// directory. The directory can be overridden by `LUMAREEL_RESOLVERS_DIR`
   /// (handy for tests and portable setups).
-  static Future<WebPlaybackProviderCatalog> loadCatalog({
-    bool reload = false,
-  }) {
+  static Future<WebPlaybackProviderCatalog> loadCatalog({bool reload = false}) {
     if (!reload && _catalog != null) {
       return Future.value(_catalog!);
     }
@@ -1052,7 +1030,30 @@ class WebPlaybackResolver {
     if (!await source.exists()) {
       throw const WebPlaybackException('找不到规则包文件。');
     }
-    final decoded = jsonDecode(await source.readAsString());
+    final ruleText = await source.readAsString();
+    return _saveImportedRuleText(ruleText);
+  }
+
+  /// Imports a rule pack from JSON pasted in the UI. The body is validated with
+  /// the same parser and duplicate checks as a file import, then written under
+  /// the rule directory and returned as a refreshed catalog.
+  static Future<WebPlaybackProviderCatalog> importRuleJson(
+    String rawJson,
+  ) async => _saveImportedRuleText(rawJson);
+
+  static Future<WebPlaybackProviderCatalog> _saveImportedRuleText(
+    String rawJson,
+  ) async {
+    final normalized = _normalizeJsonMarkdown(rawJson);
+    if (normalized.isEmpty) {
+      throw const WebPlaybackException('规则包内容为空。');
+    }
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(normalized);
+    } catch (exception) {
+      throw WebPlaybackException('JSON 语法错误：$exception');
+    }
     if (decoded is! Map) {
       throw const WebPlaybackException('规则包顶层必须是 JSON 对象。');
     }
@@ -1069,15 +1070,23 @@ class WebPlaybackResolver {
     final safeName = rule.id.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
     final target = File(p.join(directory.path, '$safeName.json'));
     if (await target.exists()) {
-      throw WebPlaybackException(
-        '规则目录中已存在同名文件：${p.basename(target.path)}',
-      );
+      throw WebPlaybackException('规则目录中已存在同名文件：${p.basename(target.path)}');
     }
-    if (p.equals(p.canonicalize(source.path), p.canonicalize(target.path))) {
-      return reloadCatalog();
-    }
-    await source.copy(target.path);
+    await target.writeAsString(normalized, flush: true);
     return reloadCatalog();
+  }
+
+  /// AI chats often wrap JSON in a ```json fence; accept that convenience while
+  /// keeping the stored file plain JSON. Anything beyond one fenced block is
+  /// rejected as malformed JSON.
+  static String _normalizeJsonMarkdown(String raw) {
+    var text = raw.replaceAll('\uFEFF', '').trim();
+    final fence = RegExp(
+      r'^```(?:json)?\s*\n([\s\S]*?)\n```$',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (fence != null) text = fence.group(1)!.trim();
+    return text;
   }
 
   static Future<WebPlaybackProviderCatalog> removeRulePack(String id) async {
@@ -1105,7 +1114,9 @@ class WebPlaybackResolver {
     final entry = _findEntry(catalog, id);
     if (entry == null) throw WebPlaybackException('未找到解析提供方：$id');
     if (entry.builtIn) {
-      throw const WebPlaybackException('内置提供方由代码实现，没有可导出的 JSON 规则文件；可在「说明与示例」查看对应示例。');
+      throw const WebPlaybackException(
+        '内置提供方由代码实现，没有可导出的 JSON 规则文件；可在「说明与示例」查看对应示例。',
+      );
     }
     final sourcePath = entry.filePath;
     if (sourcePath == null) {
@@ -1168,12 +1179,10 @@ class WebPlaybackResolver {
         data = null;
       }
       if (data == null) {
-        final urlMatch = RegExp(
-          r'''["']url["']\s*:\s*["']([^"']+)["']''',
-        ).firstMatch(raw);
-        final encryptMatch = RegExp(
-          r'''["']encrypt["']\s*:\s*(\d+)''',
-        ).firstMatch(raw);
+        final urlMatch = RegExp(r'''["']url["']\s*:\s*["']([^"']+)["']''')
+            .firstMatch(raw);
+        final encryptMatch = RegExp(r'''["']encrypt["']\s*:\s*(\d+)''')
+            .firstMatch(raw);
         if (urlMatch != null) {
           data = <String, dynamic>{
             'url': _unescapeJsString(urlMatch.group(1)!),
@@ -1254,7 +1263,9 @@ class WebPlaybackResolver {
       }
     }
     if (endpoint.isEmpty) return null;
-    endpoint = endpoint.replaceAll('__EP__', '$episode').replaceAll('{ep}', '$episode');
+    endpoint = endpoint
+        .replaceAll('__EP__', '$episode')
+        .replaceAll('{ep}', '$episode');
     final endpointUri = pageUri.resolve(endpoint);
     if (endpointUri.scheme != 'http' && endpointUri.scheme != 'https') {
       return null;
@@ -1339,10 +1350,7 @@ class WebPlaybackResolver {
     return WebPlaybackResponse(statusCode: response.statusCode, body: text);
   }
 
-  static Future<_FetchedPage?> _fetchPage(
-    HttpClient client,
-    Uri uri,
-  ) async {
+  static Future<_FetchedPage?> _fetchPage(HttpClient client, Uri uri) async {
     var cookies = <String>[];
     const maxAttempts = 3;
     for (var attempt = 0; attempt < maxAttempts; attempt++) {
@@ -1401,9 +1409,7 @@ class WebPlaybackResolver {
         // Slow CDN / transient connection errors: retry briefly before giving
         // up so an intermittent stall does not abort the whole parse.
         if (attempt + 1 >= maxAttempts) return null;
-        await Future<void>.delayed(
-          Duration(milliseconds: 350 * (attempt + 1)),
-        );
+        await Future<void>.delayed(Duration(milliseconds: 350 * (attempt + 1)));
       }
     }
     return null;
@@ -1423,7 +1429,9 @@ class WebPlaybackResolver {
     for (final pair in pairs) {
       final index = pair.indexOf('=');
       if (index <= 0) continue;
-      values[pair.substring(0, index).trim()] = pair.substring(index + 1).trim();
+      values[pair.substring(0, index).trim()] = pair
+          .substring(index + 1)
+          .trim();
     }
     return [for (final entry in values.entries) '${entry.key}=${entry.value}'];
   }
@@ -1680,11 +1688,7 @@ List<WebPlaybackEpisode> _episodesFromLinks(
     final number = int.tryParse(match.group(groupIndex) ?? '');
     if (number == null || number <= 0 || !seen.add(number)) continue;
     episodes.add(
-      WebPlaybackEpisode(
-        number: number,
-        label: '第$number集',
-        url: url,
-      ),
+      WebPlaybackEpisode(number: number, label: '第$number集', url: url),
     );
   }
   episodes.sort((a, b) => a.number.compareTo(b.number));

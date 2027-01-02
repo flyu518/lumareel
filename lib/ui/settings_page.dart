@@ -1461,7 +1461,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           const _InfoLine(
                             label: '版本',
                             value:
-                                '$lumareelVersionShort · 统一字幕开关与全屏 / 小窗快捷操作、循环状态、迷你窗提示与尺寸记忆',
+                                '$lumareelVersionShort · AI 配置说明与粘贴 JSON 导入（网页解析 / 字幕优化）、公开规则文档与可复制提示词',
                           ),
                           const _InfoLine(
                             label: 'Flutter',

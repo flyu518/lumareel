@@ -11,6 +11,7 @@ import '../app_controller.dart';
 import '../services/subtitle_filter.dart';
 import '../services/subtitle_profile_store.dart';
 import '../theme.dart';
+import 'ai_config_guides.dart';
 import 'draggable_dialog.dart';
 import 'widgets.dart';
 
@@ -119,6 +120,38 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
       ];
       await controller.setSubtitleProfiles(next);
       _showMessage('已导入并启用优化配置：$importedId（可在管理中与其他包叠加）');
+    } catch (exception) {
+      _showMessage('导入失败：${_errorText(exception)}', error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _importPastedProfile() async {
+    if (_busy) return;
+    var importedId = '';
+    final imported = await showPastedJsonImportDialog(
+      context,
+      title: '粘贴 JSON 导入字幕优化配置',
+      hint: '把外部 AI 返回的 JSON 粘贴到这里；也会校验 JSON、版本、字段、正则和重复 id。导入后自动启用。',
+      confirmLabel: '校验并导入配置',
+      onImport: (raw) async {
+        importedId = await importSubtitleProfileJson(raw);
+        return importedId;
+      },
+    );
+    if (!mounted || !imported || importedId.isEmpty) return;
+    if (!mounted) return;
+    setState(() => _busy = true);
+    try {
+      await controller.reloadSubtitleProfiles(announce: false);
+      final next = <String>[
+        ...controller.subtitleProfileIds.where((id) => id != importedId),
+        importedId,
+      ];
+      await controller.setSubtitleProfiles(next);
+      _showMessage('已粘贴导入并启用优化配置：$importedId（可在管理中与其他包叠加）');
+      if (mounted) setState(() {});
     } catch (exception) {
       _showMessage('导入失败：${_errorText(exception)}', error: true);
     } finally {
@@ -513,11 +546,27 @@ class _SubtitleProfileDialogState extends State<_SubtitleProfileDialog> {
                     runSpacing: 6,
                     children: [
                       LButton(
+                        key: const ValueKey('subtitle-profile-ai-guide'),
+                        label: 'AI 配置说明',
+                        icon: Icons.auto_awesome_rounded,
+                        height: 30,
+                        kind: LButtonKind.primary,
+                        tooltip: '查看公开文档、复制发给外部 AI 的提示词、复制 / 保存 JSON 示例',
+                        onTap: () => showSubtitleAiGuideDialog(context),
+                      ),
+                      LButton(
+                        key: const ValueKey('subtitle-profile-paste-json'),
+                        label: '粘贴 JSON 导入',
+                        icon: Icons.content_paste_rounded,
+                        height: 30,
+                        tooltip: '把外部 AI 生成的 JSON 直接粘贴进来并校验',
+                        onTap: _busy ? null : _importPastedProfile,
+                      ),
+                      LButton(
                         key: const ValueKey('subtitle-profile-new-prompts'),
                         label: '新建提示词配置',
                         icon: Icons.add_rounded,
                         height: 30,
-                        kind: LButtonKind.primary,
                         tooltip: '不用手工写 JSON：填写用户提示词并创建一个可用的私人配置',
                         onTap: _busy ? null : _newPromptProfile,
                       ),
@@ -1301,6 +1350,13 @@ class _SubtitleProfileGuideDialogState
                     icon: Icons.close_rounded,
                     tooltip: '关闭',
                     onTap: () => Navigator.of(context).pop(),
+                  ),
+                  const SizedBox(width: 5),
+                  LButton(
+                    label: 'AI 配置说明',
+                    icon: Icons.auto_awesome_rounded,
+                    height: 30,
+                    onTap: () => showSubtitleAiGuideDialog(context),
                   ),
                 ],
               ),

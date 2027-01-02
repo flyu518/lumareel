@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import '../app_controller.dart';
 import '../services/web_playback_resolver.dart';
 import '../theme.dart';
+import 'ai_config_guides.dart';
 import 'dialogs.dart';
 import 'resolver_guide_dialog.dart';
 import 'widgets.dart';
@@ -169,6 +170,23 @@ class _WebResolverDialogState extends State<_WebResolverDialog> {
       () => WebPlaybackResolver.importRulePack(file!.path),
       successMessage: '已导入规则包：$name',
     );
+  }
+
+  Future<void> _importPastedRulePack() async {
+    if (_busy) return;
+    final imported = await showPastedJsonImportDialog(
+      context,
+      title: '粘贴 JSON 导入网页规则',
+      hint: '把外部 AI 返回的 JSON 或代码块粘贴到这里；也会校验 JSON、匹配条件、正则和重复 id。',
+      confirmLabel: '校验并导入规则',
+      onImport: (raw) async {
+        await WebPlaybackResolver.importRuleJson(raw);
+        return '已导入网页规则';
+      },
+    );
+    if (!mounted || !imported) return;
+    await _reload(force: true);
+    _showMessage('已粘贴导入网页规则；可在下方「自定义规则包」中查看。');
   }
 
   Future<void> _removeRulePack(WebPlaybackProviderInfo entry) async {
@@ -337,47 +355,65 @@ class _WebResolverDialogState extends State<_WebResolverDialog> {
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: SelectableText(
-                  catalog == null
-                      ? '规则目录读取中…'
-                      : '规则目录：${_displayResolverDirectory(catalog.directoryPath)}',
-                  style: const TextStyle(fontSize: 11, color: LColors.muted2),
-                  maxLines: 2,
-                ),
+              SelectableText(
+                catalog == null
+                    ? '规则目录读取中…'
+                    : '规则目录：${_displayResolverDirectory(catalog.directoryPath)}',
+                style: const TextStyle(fontSize: 11, color: LColors.muted2),
+                maxLines: 2,
               ),
-              const SizedBox(width: 8),
-              LButton(
-                label: '说明与示例',
-                icon: Icons.menu_book_outlined,
-                height: 28,
-                kind: LButtonKind.quiet,
-                onTap: () => showResolverGuideDialog(context),
-              ),
-              const SizedBox(width: 6),
-              LButton(
-                label: '导入规则包',
-                icon: Icons.file_upload_outlined,
-                height: 28,
-                onTap: _busy ? null : _importRulePack,
-              ),
-              const SizedBox(width: 6),
-              LButton(
-                label: '打开目录',
-                icon: Icons.folder_open_rounded,
-                height: 28,
-                kind: LButtonKind.quiet,
-                onTap: _openDirectory,
-              ),
-              const SizedBox(width: 6),
-              LButton(
-                label: '重新加载',
-                icon: Icons.refresh_rounded,
-                height: 28,
-                kind: LButtonKind.quiet,
-                onTap: _busy ? null : () => _reload(force: true),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  LButton(
+                    key: const ValueKey('resolver-ai-guide'),
+                    label: 'AI 配置说明',
+                    icon: Icons.auto_awesome_rounded,
+                    height: 30,
+                    kind: LButtonKind.primary,
+                    onTap: () => showResolverAiGuideDialog(context),
+                  ),
+                  LButton(
+                    key: const ValueKey('resolver-paste-json'),
+                    label: '粘贴 JSON 导入',
+                    icon: Icons.content_paste_rounded,
+                    height: 30,
+                    onTap: _busy ? null : _importPastedRulePack,
+                  ),
+                  LButton(
+                    label: '导入规则包',
+                    icon: Icons.file_upload_outlined,
+                    height: 30,
+                    kind: LButtonKind.quiet,
+                    onTap: _busy ? null : _importRulePack,
+                  ),
+                  LButton(
+                    label: '说明与示例',
+                    icon: Icons.menu_book_outlined,
+                    height: 30,
+                    kind: LButtonKind.quiet,
+                    onTap: () => showResolverGuideDialog(context),
+                  ),
+                  LButton(
+                    label: '打开目录',
+                    icon: Icons.folder_open_rounded,
+                    height: 30,
+                    kind: LButtonKind.quiet,
+                    onTap: _openDirectory,
+                  ),
+                  LButton(
+                    label: '重新加载',
+                    icon: Icons.refresh_rounded,
+                    height: 30,
+                    kind: LButtonKind.quiet,
+                    onTap: _busy ? null : () => _reload(force: true),
+                  ),
+                ],
               ),
             ],
           ),

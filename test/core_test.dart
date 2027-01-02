@@ -29,6 +29,7 @@ import 'package:lumareel/services/playback_loop_mode.dart';
 import 'package:lumareel/services/playback_control_spec.dart';
 import 'package:lumareel/services/playback_shortcuts.dart';
 import 'package:lumareel/services/mini_window_geometry.dart';
+import 'package:lumareel/services/ai_config_guides.dart';
 import 'package:lumareel/services/recording.dart';
 import 'package:lumareel/services/resolver_rule_examples.dart';
 import 'package:lumareel/services/series_parser.dart';
@@ -4881,6 +4882,127 @@ void main() {
       expect(fitted.top, greaterThanOrEqualTo(0));
       expect(fitted.left + fitted.width, lessThanOrEqualTo(0));
     });
+  });
+
+  group('AI configuration guides and pasted JSON import', () {
+    test('prompts explain strict JSON and do not claim code execution', () {
+      expect(AiHelpCopy.genericOpening, contains('只输出一个合法 JSON 对象'));
+      expect(AiHelpCopy.genericOpening, contains('Markdown'));
+      for (final prompt in [
+        ResolverAiGuide.copyPrompt,
+        SubtitleAiGuide.copyPrompt,
+      ]) {
+        expect(prompt, contains('只输出一个合法 JSON 对象'));
+        expect(prompt, contains('不要解释'));
+        expect(prompt, contains('不要输出 Markdown'));
+        expect(prompt, contains('不能'));
+      }
+      expect(ResolverAiGuide.copyPrompt, contains('htmlRegex'));
+      expect(ResolverAiGuide.copyPrompt, contains('jsonScript'));
+      expect(ResolverAiGuide.copyPrompt, contains('postJson'));
+      expect(ResolverAiGuide.copyPrompt, contains('htmlLinks'));
+      expect(SubtitleAiGuide.copyPrompt, contains('recognize'));
+      expect(SubtitleAiGuide.copyPrompt, contains('translate'));
+      expect(SubtitleAiGuide.copyPrompt, contains('postTranslate'));
+      expect(SubtitleAiGuide.copyPrompt, contains('userPrompt'));
+      expect(SubtitleAiGuide.copyPrompt, contains('glossary'));
+    });
+
+    test('public subtitle docs and bundled asset stay in sync', () {
+      final doc = File('docs/SUBTITLE_PROFILE_RULES.md').readAsStringSync();
+      final asset = File('assets/docs/SUBTITLE_PROFILE_RULES.md')
+          .readAsStringSync();
+      expect(asset, doc);
+      expect(doc, contains('AI 生成提示词（可复制）'));
+      expect(doc, contains('private.cleanup-demo'));
+      expect(doc, contains('private.drama-style'));
+      expect(doc, contains('private.prompt-polish'));
+      expect(doc, contains('只输出一个合法 JSON 对象'));
+      final resolverDoc = File('docs/RESOLVER_RULES.md').readAsStringSync();
+      final resolverAsset = File('assets/docs/RESOLVER_RULES.md')
+          .readAsStringSync();
+      expect(resolverAsset, resolverDoc);
+    });
+
+    test(
+      'pasted subtitle profile imports with validation and rejects duplicates',
+      () async {
+        final temp = await Directory.systemTemp.createTemp(
+          'lumareel-ai-profile-',
+        );
+        try {
+          final id = await importSubtitleProfileJson(
+            '```json\n${jsonEncode({
+              'version': 2,
+              'id': 'private.ai-cleanup',
+              'name': 'AI 生成清理',
+              'stages': {
+                'recognize': {
+                  'stripPatterns': [r'^◆\s*'],
+                  'noisePhrases': ['广告时间'],
+                },
+                'translate': {'promptSuffix': '保持自然口语。'},
+                'postTranslate': {},
+              },
+            })}\n```',
+            directory: temp,
+          );
+          expect(id, 'private.ai-cleanup');
+          final saved = File(p.join(temp.path, 'private.ai-cleanup.json'))
+              .readAsStringSync();
+          expect(saved, isNot(contains('```')));
+          final catalog = await loadSubtitleProfileCatalog(directory: temp);
+          final profile = catalog.profiles.firstWhere(
+            (candidate) => candidate.id == 'private.ai-cleanup',
+          );
+          expect(profile.name, 'AI 生成清理');
+          expect(profile.stripPatterns, hasLength(1));
+          expect(profile.translationPromptSuffix, '保持自然口语。');
+          await expectLater(
+            importSubtitleProfileJson(
+              jsonEncode({
+                'version': 2,
+                'id': 'private.ai-cleanup',
+                'stages': {},
+              }),
+              directory: temp,
+            ),
+            throwsA(isA<SubtitleProfileException>()),
+          );
+          await expectLater(
+            importSubtitleProfileJson(
+              '{"version": 2, "id": "private.bad", "stages": {"recognize": {"stripPatterns": "[unclosed"}}}',
+              directory: temp,
+            ),
+            throwsA(isA<SubtitleProfileException>()),
+          );
+        } finally {
+          await temp.delete(recursive: true);
+        }
+      },
+    );
+
+    test(
+      'pasted web rule validates malformed JSON with a clear error',
+      () async {
+        await expectLater(
+          WebPlaybackResolver.importRuleJson('not json'),
+          throwsA(isA<WebPlaybackException>()),
+        );
+        await expectLater(
+          WebPlaybackResolver.importRuleJson(
+            jsonEncode({
+              'id': 'example.ai-paste-bad',
+              'match': {
+                'hosts': ['example.com'],
+              },
+              'extract': {'mode': 'htmlRegex', 'pattern': '[unclosed'},
+            }),
+          ),
+          throwsA(isA<WebPlaybackException>()),
+        );
+      },
+    );
   });
 
   group('subtitle layout', () {

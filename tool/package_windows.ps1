@@ -60,6 +60,10 @@ $resolverGuide = Join-Path $root 'docs\RESOLVER_RULES.md'
 if (Test-Path -LiteralPath $resolverGuide) {
     Copy-Item -LiteralPath $resolverGuide -Destination (Join-Path $stage 'RESOLVER_RULES.md') -Force
 }
+$subtitleGuide = Join-Path $root 'docs\SUBTITLE_PROFILE_RULES.md'
+if (Test-Path -LiteralPath $subtitleGuide) {
+    Copy-Item -LiteralPath $subtitleGuide -Destination (Join-Path $stage 'SUBTITLE_PROFILE_RULES.md') -Force
+}
 $stageTool = Join-Path $stage 'tool'
 New-Item -ItemType Directory -Path $stageTool -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $root 'tool\fetch_tools.ps1') -Destination (Join-Path $stageTool 'fetch_tools.ps1') -Force

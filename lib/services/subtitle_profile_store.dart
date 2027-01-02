@@ -425,16 +425,40 @@ Future<String> importSubtitleProfile(
   if (!await source.exists()) {
     throw const SubtitleProfileException('找不到配置文件。');
   }
+  final raw = await source.readAsString();
+  return importSubtitleProfileJson(
+    raw,
+    directory: directory,
+    fileName: p.basename(source.path),
+  );
+}
+
+/// Imports an optimization profile from JSON pasted in the UI. The body uses
+/// the same validation and duplicate checks as a file import, and is saved as
+/// plain JSON under the private profile directory.
+Future<String> importSubtitleProfileJson(
+  String rawJson, {
+  Directory? directory,
+  String fileName = 'pasted-profile.json',
+}) async {
+  var normalized = rawJson.replaceAll('\uFEFF', '').trim();
+  final fence = RegExp(
+    r'^```(?:json)?\s*\n([\s\S]*?)\n```$',
+    caseSensitive: false,
+  ).firstMatch(normalized);
+  if (fence != null) normalized = fence.group(1)!.trim();
+  if (normalized.isEmpty) {
+    throw const SubtitleProfileException('请先粘贴包含配置内容的 JSON。');
+  }
   dynamic decoded;
   try {
-    decoded = jsonDecode(await source.readAsString());
+    decoded = jsonDecode(normalized);
   } catch (exception) {
     throw SubtitleProfileException('JSON 解析失败：$exception');
   }
   if (decoded is! Map<String, dynamic>) {
     throw const SubtitleProfileException('配置顶层必须是 JSON 对象。');
   }
-  final fileName = p.basename(source.path);
   final issues = <String>[];
   final profile = _parseProfile(decoded, fileName, issues);
   if (profile == null) {
@@ -453,9 +477,7 @@ Future<String> importSubtitleProfile(
   if (await target.exists()) {
     throw SubtitleProfileException('优化配置目录中已存在同名文件：${p.basename(target.path)}');
   }
-  if (!p.equals(p.canonicalize(source.path), p.canonicalize(target.path))) {
-    await source.copy(target.path);
-  }
+  await target.writeAsString(normalized, flush: true);
   return profile.id;
 }
 

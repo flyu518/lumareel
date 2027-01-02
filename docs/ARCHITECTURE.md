@@ -299,6 +299,14 @@ packaging/               便携版说明模板
 - 快捷键 / 设置：`AppShell` 迷你绑定补 `PageUp / PageDown` 与 `Enter`（`MiniPlayerPageState.revealControls()`）；设置页快捷键总览加入 Enter、范围改为播放页 / 极简全屏 / 小窗，鼠标说明补充小窗拖动与 CC / 循环右键语义。
 - 测试：`test/core_test.dart` 145 项（新增 `PlaybackControlSpec` 3 状态 / 3 循环态测试与 `MiniWindowGeometry` 解析、离屏夹取、小屏缩放测试）。真实窗口隔离 smoke 覆盖小窗 3 集队列上下集切换、控件自动隐藏 / 移动恢复、画面拖动 + 缩放 + 重启记忆（760×480）、无字幕 CC 打开面板、循环菜单通知、极简首次引导、静止隐藏（`GetCursorInfo.flags=0`）与移动 / Enter 恢复。`ffmpeg` / 系统相关限制见 README。主程序版本号 0.37.25+63。
 
+### 0.37.26 应用内 AI 配置说明、公开文档与粘贴 JSON 导入
+
+- 新增 `docs/SUBTITLE_PROFILE_RULES.md`：字幕优化配置的字段速查、正则与术语表语义、3 个完整 v2 示例（清理 / 翻译风格与术语 / 校对与润色）、可直接复制的 AI 提示与能力边界；README 文档索引加入链接。与 `docs/RESOLVER_RULES.md` 一起复制到 `assets/docs/` 并登记到 `pubspec.yaml` 的 Flutter assets，供应用弹窗离线查看 / 复制 / 保存为 `.md`。`tool/package_windows.ps1` 也将这两份文档复制到发布目录根下。
+- 新增 `services/ai_config_guides.dart`（`ResolverAiGuide`、`SubtitleAiGuide`、`AiHelpCopy`）提供两条面向外部 AI 的提示词、字段快照和步骤文案，不包含模型调用；`ui/ai_config_guides.dart` 提供 `showResolverAiGuideDialog()` / `showSubtitleAiGuideDialog()`（复制提示词 / 复制文档副本 / 保存文档 / 3 个可复制 / 可保存的 JSON 示例）与 `showPastedJsonImportDialog()`（多行代码样式输入、空输入与校验错误提示、导入成功后关闭）。
+- 网页解析管理层（`ui/web_resolver_dialog.dart`）工具栏改为 `Wrap` 以适应窄宽度：新增主按钮「AI 配置说明」「粘贴 JSON 导入」，保留原有「导入规则包 / 说明与示例 / 打开目录 / 重新加载」；原「说明与示例」弹窗头部也加入「AI 配置说明」入口。粘贴导入调用 `WebPlaybackResolver.importRuleJson()`，与 `importRulePack()` 共用 `_saveImportedRuleText()`：校验 id / match / extract / 正则，拒绝重复 id 或已有文件，写入规则目录后刷新目录；允许去除 ```json 围栏。
+- 字幕优化管理层（`ui/subtitle_profile_dialog.dart`）新增「AI 配置说明」「粘贴 JSON 导入」按钮，原「说明与示例」弹窗头部也加入同一入口；`subtitle_profile_store.dart` 新增 `importSubtitleProfileJson()`，与文件导入共用 `_parseProfile` 和重复检查，保存普通 JSON 到私人配置目录；管理弹窗粘贴导入成功后调用 `reloadSubtitleProfiles` / `setSubtitleProfiles` 自动启用新配置。纯 JSON / 围栏输入都被接受，JSON 语法、字段类型或非法正则显示具体错误。
+- 测试：`test/core_test.dart` 共 149 项，新增 4 项检查 AI 提示词包含 JSON 约束与能力边界、公开文档与 Flutter 资产一致、粘贴字幕配置成功导入与非法配置拒绝、粘贴网页规则非法 JSON 拒绝。`flutter analyze` 0。主程序版本号 0.37.26+64。
+
 ## 2. 能力提供方（Provider）与可选组件包（Pack）
 
 用户已确认的方向：字幕/语音识别、大模型、下载等能力可以**选择性安装或替换**，但不要把所有东西都做成不受控的任意代码插件。
